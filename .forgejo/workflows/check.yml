@@ -30,7 +30,7 @@ jobs:
 
       - name: No secrets in the repository
         run: |
-          if git ls-files | grep -E '(^|/)(client_secret.*\.json|\.env|keystore\.properties|key\.properties)$|\.(jks|keystore|p12|pfx)$'; then
+          if git ls-files | grep -E '^local-files/|(^|/)(client_secret.*\.json|\.env|keystore\.properties|key\.properties)$|\.(jks|keystore|p12|pfx|pem|p8|key)$'; then
             echo "A secret file is committed" && exit 1
           fi
 
