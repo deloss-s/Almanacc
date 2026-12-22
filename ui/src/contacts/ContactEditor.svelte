@@ -347,7 +347,7 @@
     flex: 1;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .detail input,
     .address input,
     .kind {

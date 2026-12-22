@@ -372,8 +372,8 @@ select {
   }
 }
 
-/* Phones: iOS and Android zoom in on inputs with smaller text. */
-@media (max-width: 720px) {
+/* Fingers, and phones, which zoom in on inputs with smaller text. */
+@media (max-width: 600px), (max-width: 720px) and (pointer: fine), (pointer: coarse) {
   /* Fingers need more room than a mouse. */
   .icon-button {
     width: 40px;

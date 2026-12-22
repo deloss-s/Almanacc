@@ -243,11 +243,19 @@ pub fn run() {
                     })
             };
             window.build()?;
+            let network_app = app.handle().clone();
             // Reading passwords can wait for the user, so the window must not wait for it.
             tauri::async_runtime::spawn(async move {
-                #[cfg(target_os = "android")]
-                let _turn = crate::android::take_over(&hub).await;
-                if let Err(error) = hub.restart() {
+                let started = {
+                    #[cfg(target_os = "android")]
+                    let _turn = crate::android::take_over(&hub).await;
+                    hub.restart()
+                };
+                let ready = match started {
+                    Ok(()) => commands::open_local_network(&network_app, &hub).await,
+                    error => error,
+                };
+                if let Err(error) = ready {
                     eprintln!("accounts could not be started: {error}");
                 }
             });

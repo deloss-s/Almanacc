@@ -31,7 +31,7 @@ use crate::{
     caldav::{self, export, import, vcard},
     demo,
     google::{self, Endpoints, gmail::Gmail},
-    imap,
+    imap, local,
     profile::{Profile, Store},
     secrets::{self, Secrets},
     transfer::{self, Contents, MovedAccount},
@@ -362,6 +362,17 @@ impl Hub {
         database.set_account_problem(id, None)?;
         self.restart_account(&store, id)?;
         Ok(id)
+    }
+
+    /// Whether an account has a server in the user's own network.
+    pub async fn has_local_server(&self) -> Result<bool> {
+        let database = &self.profile.active()?.database;
+        for account in database.accounts()? {
+            if local::has_local_server(&database.mail_settings(account.id)?).await {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn restart_account(&self, store: &Arc<Store>, id: i64) -> Result<()> {

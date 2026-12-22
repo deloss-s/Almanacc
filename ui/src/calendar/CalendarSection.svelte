@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, attempt, sections, type CalendarView } from '../lib/app.svelte'
+  import { app, attempt, sections, type CalendarView, tasksApart } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t, type MessageKey } from '../lib/i18n'
@@ -62,7 +62,7 @@
     {#if !app.narrow}
       {@render period()}
       <span class="space"></span>
-      {#if hasTasks}
+      {#if hasTasks && !tasksApart()}
         <button
           type="button"
           class={['button', 'toggle', { on: app.prefs.tasksOpen }]}
@@ -107,7 +107,7 @@
         {/if}
       </div>
     </section>
-    {#if !app.narrow && hasTasks && app.prefs.tasksOpen}
+    {#if !tasksApart() && hasTasks && app.prefs.tasksOpen}
       <Resizer
         label={t('panel.resize')}
         bind:value={app.prefs.tasksWidth}
@@ -238,7 +238,7 @@
     min-height: 0;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     header {
       height: 56px;
       padding: 0 12px 0 16px;

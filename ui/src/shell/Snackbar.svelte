@@ -51,7 +51,7 @@
     font-weight: 650;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .region {
       right: 12px;
       /* Above the bottom bar and the round button. */

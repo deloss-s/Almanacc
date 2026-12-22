@@ -416,7 +416,7 @@
     background: var(--surface-4);
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .toolbar {
       padding: 0 4px;
     }

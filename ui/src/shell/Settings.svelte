@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { app, attempt, mailAccounts, type SwipeAction } from '../lib/app.svelte'
+  import { app, attempt, mailAccounts, type SwipeAction, hasDrawer } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Dialog from '../lib/Dialog.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -99,7 +99,7 @@
         {/each}
       </select>
     </label>
-    {#if app.narrow}
+    {#if hasDrawer()}
       <label class="row">
         <span>{t('settings.swipeRight')}</span>
         <select bind:value={app.prefs.swipeRight}>
@@ -204,7 +204,7 @@
   <footer>
     {app.info?.name}
     {app.info?.version}
-    {#if !app.narrow}
+    {#if !hasDrawer()}
       <button
         type="button"
         class="button text"

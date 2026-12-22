@@ -141,7 +141,7 @@
     color: var(--text-2);
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     input {
       font-size: 16px;
     }

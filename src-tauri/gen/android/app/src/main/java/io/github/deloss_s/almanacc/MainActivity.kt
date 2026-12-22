@@ -50,7 +50,12 @@ class MainActivity : TauriActivity() {
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       )
       val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-      view.updateLayoutParams<MarginLayoutParams> { bottomMargin = keyboard }
+      view.updateLayoutParams<MarginLayoutParams> {
+        bottomMargin = keyboard
+        // Buttons or a camera at the side of a phone that lies.
+        leftMargin = bars.left
+        rightMargin = bars.right
+      }
       val density = resources.displayMetrics.density
       sendInsets(webView, bars.top / density, if (keyboard > 0) 0f else bars.bottom / density)
       WindowInsetsCompat.CONSUMED

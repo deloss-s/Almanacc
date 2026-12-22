@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as api from '../lib/api'
   import { lacks } from '../lib/accounts'
-  import { accountTitle, app, attempt } from '../lib/app.svelte'
+  import { accountTitle, app, attempt, hasDrawer } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import Menu, { type MenuItem, type MenuState } from '../lib/Menu.svelte'
@@ -80,7 +80,7 @@
 </script>
 
 <SidePanel label={t('contacts.lists')}>
-  {#if !app.narrow}
+  {#if !hasDrawer()}
     <button type="button" class="new-button" onclick={() => editContact(newContact())}>
       <Icon name="add" />
       {t('contacts.new')}

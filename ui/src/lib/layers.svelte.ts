@@ -3,8 +3,6 @@
  * take. MainActivity.kt calls the functions on `window`.
  */
 
-import { app } from "./app.svelte";
-
 declare global {
   interface Window {
     almanaccBack?: () => boolean;
@@ -35,7 +33,7 @@ window.almanaccInsets = (top, bottom) => {
 export function backCloses(open: () => boolean, close: () => void) {
   const isOpen = $derived(open());
   $effect(() => {
-    if (!app.narrow || !isOpen) return;
+    if (!isOpen) return;
     const layer = { close };
     layers.push(layer);
     return () => {

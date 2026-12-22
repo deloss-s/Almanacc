@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Conversation } from '../lib/api'
-  import { account, app } from '../lib/app.svelte'
+  import { account, app, hasDrawer } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -42,7 +42,7 @@
 
   function ontouchstart(event: TouchEvent) {
     const touch = event.touches[0]
-    if (!app.narrow || outgoing || !touch || event.touches.length > 1) return
+    if (!hasDrawer() || outgoing || !touch || event.touches.length > 1) return
     start = { x: touch.clientX, y: touch.clientY }
     direction = undefined
   }
@@ -89,7 +89,7 @@
       type="button"
       class="open"
       aria-label={t('mail.open', { name, subject: thread.subject })}
-      onclick={() => (app.narrow && mail.checked.length > 0 ? toggle() : open(thread))}
+      onclick={() => (hasDrawer() && mail.checked.length > 0 ? toggle() : open(thread))}
     ></button>
     <button
       type="button"
@@ -125,7 +125,7 @@
         onclick={() => toggleStar(thread)}
       />
     </div>
-    {#if !app.narrow && mail.mailbox !== 'drafts'}
+    {#if !hasDrawer() && mail.mailbox !== 'drafts'}
       <div class="quick">
         {#each quick as item (item.id)}
           <IconButton icon={item.icon} label={item.label} onclick={item.run} />
