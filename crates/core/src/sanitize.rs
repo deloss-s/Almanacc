@@ -1,7 +1,7 @@
 //! Turns untrusted email HTML into a document that is safe to show in the message frame.
 //!
 //! This is the first of three layers. The frame's `sandbox` attribute and the Content Security
-//! Policy below must each hold on their own; see `docs/html-mail.md`.
+//! Policy below must each hold on their own; see `notes/html-mail.md`.
 
 use std::{
     borrow::Cow,

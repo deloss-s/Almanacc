@@ -27,12 +27,53 @@ There are no ready installers yet. Build the app as described in [Development](#
 3. Open **Hostile message (demo)** to see how the app treats dangerous mail.
 4. To go back, press **Leave demo** at the bottom.
 
-## 3 to 7. Account setup
+## 3. Google setup
 
-The setup guides for Google, Outlook, iCloud, self-hosted mail and CalDAV are written together with
+Google sign-in arrives in milestone 4, together with the full step-by-step guide.
+
+### Optional: stop the weekly sign-in
+
+While your Google project has the status **Testing**, Google asks you to sign in again every 7 days. To
+stop that, publish the project. Google first wants links to a public home page and a privacy policy. The
+app itself never uses these pages. They are ready in the `docs` folder.
+
+**Put the pages on the web with GitHub Pages**
+
+1. Open this repository on GitHub. On a free plan it must be **public**.
+2. Open **Settings → Pages**.
+3. Under **Source**, choose **Deploy from a branch**.
+4. Choose the branch `main` and the folder `/docs`.
+5. Press **Save** and wait a few minutes.
+6. Open <https://deloss-s.github.io/Almanacc/> and check that the page appears.
+
+**Fill in the links**
+
+1. Open <https://console.cloud.google.com/auth/branding> and check that your project is selected at the
+   top.
+2. Enter these values:
+
+   | Field | Value |
+   |---|---|
+   | Home page | `https://deloss-s.github.io/Almanacc/` |
+   | Privacy policy | `https://deloss-s.github.io/Almanacc/privacy.html` |
+   | Terms of service | `https://deloss-s.github.io/Almanacc/terms.html` |
+   | Authorized domain | `deloss-s.github.io` |
+   | Logo | leave empty, because it triggers verification |
+
+3. Press **Save**.
+
+**Publish**
+
+1. Open **Audience** and press **Publish app**. The status should change to **In production**.
+2. In Almanacc, sign in to Google again once. Only a new sign-in gets the long-lived access.
+
+> Not tested yet: whether Google accepts a `github.io` address as an authorized domain. If it does not,
+> put the same three files on a domain of your own and enter its addresses instead.
+
+## 4 to 7. Other accounts
+
+The setup guides for Outlook, iCloud, self-hosted mail and CalDAV are written together with
 the milestones that add them.
-
-`/local-files` is for private local files, such as the Google client JSON, and is never committed.
 
 ## 8. Android background sync
 
@@ -134,4 +175,8 @@ Windows version yet.**
 | `src-tauri` | the Tauri app, its commands and the Android project |
 | `plugins/android` | Kotlin code: background sync |
 | `ui` | the Svelte interface |
-| `docs` | [architecture](docs/architecture.md), [decisions](docs/decisions.md) and the milestone 0 proofs: [background sync](docs/android-background.md), [hostile mail](docs/html-mail.md) |
+| `notes` | [architecture](notes/architecture.md), [decisions](notes/decisions.md) and the milestone 0 proofs: [background sync](notes/android-background.md), [hostile mail](notes/html-mail.md) |
+| `docs` | public web pages for Google's console; the app does not use them, so put nothing else there |
+| `SPEC.md` | the development specification |
+
+`/local-files` is for private local files, such as the Google client JSON, and is never committed.

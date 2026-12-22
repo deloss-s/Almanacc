@@ -1,4 +1,4 @@
-//! Hostile mail test in the real system WebView. See `docs/html-mail.md`.
+//! Hostile mail test in the real system WebView. See `notes/html-mail.md`.
 //!
 //! One hostile document is loaded several times, each time with a different set of protections.
 //! Everything it manages to do reaches a canary: a local listener for network requests, or the
