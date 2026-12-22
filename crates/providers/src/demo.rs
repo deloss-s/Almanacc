@@ -2,62 +2,175 @@
 
 use almanacc_core::{
     Error, Result,
-    model::NewMessage,
+    model::{Attachment, Event, EventTime, NewMessage, Task, mailbox},
     provider::{MailCapabilities, MailChanges, MailProvider},
     storage::Database,
     sync,
 };
 use async_trait::async_trait;
+use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
 
 pub const KIND: &str = "demo";
 
-const INITIAL_MESSAGES: u64 = 120;
+/// Increase after changing the generated data. Existing demo data is then created again.
+const DATA_VERSION: &str = "3";
+const VERSION_KEY: &str = "demo_data_version";
+
 const HOUR: i64 = 3600;
+/// How many ordinary threads each account starts with.
+const THREADS: u64 = 90;
 
-const ACCOUNTS: &[(&str, &str, &str)] = &[
-    ("Personal", "alex@example.com", "#0b57d0"),
-    ("Work", "alex@work.example", "#1e8e3e"),
+struct DemoAccount {
+    name: &'static str,
+    address: &'static str,
+    color: &'static str,
+    folders: &'static [&'static str],
+}
+
+const ACCOUNTS: &[DemoAccount] = &[
+    DemoAccount {
+        name: "Personal",
+        address: "alex@example.com",
+        color: "#0b57d0",
+        folders: &["Receipts", "Travel"],
+    },
+    DemoAccount {
+        name: "Work",
+        address: "alex@work.example",
+        color: "#1e8e3e",
+        folders: &["Projects"],
+    },
 ];
 
-const PEOPLE: &[(&str, &str)] = &[
-    ("Maya Lindqvist", "maya@example.com"),
-    ("Tomas Berg", "tomas@example.net"),
-    ("City Library", "notices@library.example"),
-    ("Priya Nair", "priya@work.example"),
-    ("Northwind Rail", "tickets@rail.example"),
-    ("Jonas Weber", "jonas@example.org"),
-    ("Home Server", "alerts@home.example"),
+struct Topic {
+    sender: (&'static str, &'static str),
+    subject: &'static str,
+    text: &'static [&'static str],
+    folder: Option<&'static str>,
+    attachment: Option<(&'static str, u64)>,
+}
+
+const PERSONAL: &[Topic] = &[
+    Topic {
+        sender: ("Maya Lindqvist", "maya@example.com"),
+        subject: "Dinner on Friday",
+        text: &[
+            "Does half past seven still work for you?",
+            "I can book the table today.",
+        ],
+        folder: None,
+        attachment: None,
+    },
+    Topic {
+        sender: ("City Library", "notices@library.example"),
+        subject: "Your books are due next week",
+        text: &[
+            "Two items are due on Tuesday.",
+            "You can renew them online.",
+        ],
+        folder: None,
+        attachment: None,
+    },
+    Topic {
+        sender: ("Northwind Rail", "tickets@rail.example"),
+        subject: "Your ticket to Gothenburg",
+        text: &[
+            "Coach 4, seat 32.",
+            "The platform is announced 20 minutes before departure.",
+        ],
+        folder: Some("Travel"),
+        attachment: Some(("Ticket.pdf", 184_320)),
+    },
+    Topic {
+        sender: ("Анна Смирнова", "anna@example.org"),
+        subject: "Фотографии с выходных",
+        text: &[
+            "Наконец разобрала снимки с озера.",
+            "Лучшие отправляю во вложении.",
+        ],
+        folder: None,
+        attachment: Some(("lake.zip", 48_234_496)),
+    },
+    Topic {
+        sender: ("Home Server", "alerts@home.example"),
+        subject: "Backup finished",
+        text: &[
+            "All volumes were copied.",
+            "The next backup starts on Sunday at 03:00.",
+        ],
+        folder: None,
+        attachment: None,
+    },
+    Topic {
+        sender: ("Green Grocer", "orders@grocer.example"),
+        subject: "Receipt for your order",
+        text: &[
+            "Thank you for shopping with us.",
+            "Your order arrives between 18:00 and 20:00.",
+        ],
+        folder: Some("Receipts"),
+        attachment: Some(("Receipt.pdf", 73_728)),
+    },
+    Topic {
+        sender: ("Jonas Weber", "jonas@example.org"),
+        subject: "Bike route for spring",
+        text: &[
+            "I found a quieter road along the river.",
+            "It adds four kilometres, but no hills.",
+        ],
+        folder: None,
+        attachment: None,
+    },
 ];
 
-const TOPICS: &[(&str, &str)] = &[
-    (
-        "Dinner on Friday",
-        "Does half past seven still work for you? I can book the table today.",
-    ),
-    (
-        "Your books are due next week",
-        "Two items are due on Tuesday. You can renew them online.",
-    ),
-    (
-        "Notes from the planning call",
-        "Here are the decisions and the open questions from today.",
-    ),
-    (
-        "Your ticket to Gothenburg",
-        "Coach 4, seat 32. The platform is announced 20 minutes before.",
-    ),
-    (
-        "Photos from the weekend",
-        "I finally sorted them. The ones from the lake turned out best.",
-    ),
-    (
-        "Backup finished",
-        "All volumes were copied. The next backup starts on Sunday at 03:00.",
-    ),
-    (
-        "Draft for review",
-        "Could you read section two before Thursday? The rest can wait.",
-    ),
+const WORK: &[Topic] = &[
+    Topic {
+        sender: ("Priya Nair", "priya@work.example"),
+        subject: "Notes from the planning call",
+        text: &[
+            "Here are the decisions and the open questions from today.",
+            "Please add what I missed.",
+        ],
+        folder: Some("Projects"),
+        attachment: Some(("Planning notes.docx", 32_768)),
+    },
+    Topic {
+        sender: ("Tomas Berg", "tomas@work.example"),
+        subject: "Draft for review",
+        text: &[
+            "Could you read section two before Thursday?",
+            "The rest can wait until next week.",
+        ],
+        folder: None,
+        attachment: Some(("Draft v3.pdf", 912_384)),
+    },
+    Topic {
+        sender: ("Lena Fischer", "lena@work.example"),
+        subject: "New meeting room booking",
+        text: &[
+            "The small room is closed for repairs until Monday.",
+            "I moved us to the third floor.",
+        ],
+        folder: None,
+        attachment: None,
+    },
+    Topic {
+        sender: ("Build Service", "ci@work.example"),
+        subject: "Build passed on main",
+        text: &["All 214 tests passed.", "The run took six minutes."],
+        folder: None,
+        attachment: None,
+    },
+    Topic {
+        sender: ("Omar Haddad", "omar@work.example"),
+        subject: "Budget for the next quarter",
+        text: &[
+            "The table has two versions.",
+            "I prefer the second one, because it keeps a reserve.",
+        ],
+        folder: Some("Projects"),
+        attachment: Some(("Budget.xlsx", 58_112)),
+    },
 ];
 
 /// A message that tries what hostile mail tries. It is part of the demo so that anyone can see
@@ -86,39 +199,125 @@ impl DemoMail {
         }
     }
 
+    fn history(&self) -> MailChanges {
+        let now = sync::now();
+        // Accounts are shifted against each other, so that the unified inbox mixes them.
+        let shift = self.address.len() as i64 * 700;
+        let mut messages: Vec<_> = (0..THREADS)
+            .flat_map(|number| {
+                let age = (THREADS - number) as i64;
+                self.past_thread(number, now - age * 7 * HOUR - shift)
+            })
+            .collect();
+        if self.address == ACCOUNTS[0].address {
+            messages.push(self.hostile(now - HOUR));
+        }
+        MailChanges {
+            messages,
+            cursor: THREADS.to_string(),
+        }
+    }
+
+    fn topic(&self, number: u64) -> &'static Topic {
+        let topics = if self.address == ACCOUNTS[0].address {
+            PERSONAL
+        } else {
+            WORK
+        };
+        &topics[(number as usize) % topics.len()]
+    }
+
     fn message(&self, number: u64, received_at: i64) -> NewMessage {
-        // Different accounts get different sequences.
-        let seed = number
-            .wrapping_mul(31)
-            .wrapping_add(self.address.len() as u64) as usize;
-        let (sender_name, sender_address) = PEOPLE[seed % PEOPLE.len()];
-        let (subject, text) = TOPICS[(seed / 3) % TOPICS.len()];
+        let topic = self.topic(number);
+        let (name, address) = topic.sender;
+        let paragraphs: String = topic
+            .text
+            .iter()
+            .map(|line| format!("<p>{line}</p>"))
+            .collect();
         NewMessage {
             remote_id: number.to_string(),
-            sender_name: sender_name.into(),
-            sender_address: sender_address.into(),
-            subject: subject.into(),
-            snippet: text.into(),
+            thread_id: number.to_string(),
+            mailbox: mailbox::INBOX.into(),
+            sender_name: name.into(),
+            sender_address: address.into(),
+            recipients: self.address.clone(),
+            subject: topic.subject.into(),
+            snippet: topic.text.join(" "),
             body_html: format!(
-                "<p>Hi Alex,</p><p>{text}</p>\
-                 <p>More at <a href=\"https://example.com/\">example.com</a>.</p>\
-                 <p>{sender_name}</p>"
+                "<p>Hi Alex,</p>{paragraphs}<p>Details: <a href=\"https://example.com/\">example.com\
+                 </a></p><p>{name}</p>"
             ),
             received_at,
-            unread: number.is_multiple_of(4),
+            unread: true,
+            starred: false,
+            attachments: topic
+                .attachment
+                .map(|(name, size)| Attachment {
+                    name: name.into(),
+                    size,
+                })
+                .into_iter()
+                .collect(),
         }
+    }
+
+    /// A thread from the past: read, filed or answered in a repeating pattern.
+    fn past_thread(&self, number: u64, received_at: i64) -> Vec<NewMessage> {
+        let mut first = self.message(number, received_at);
+        let age = THREADS - number;
+        first.unread = age <= 9 && age % 3 == 1;
+        first.starred = age % 8 == 3;
+        first.mailbox = match (self.topic(number).folder, age) {
+            (_, 0..=12) => mailbox::INBOX.into(),
+            (Some(folder), _) => format!("{}{folder}", mailbox::FOLDER),
+            (None, _) if age.is_multiple_of(11) => mailbox::TRASH.into(),
+            (None, _) if age.is_multiple_of(13) => mailbox::SPAM.into(),
+            (None, _) if age.is_multiple_of(3) => mailbox::ARCHIVE.into(),
+            _ => mailbox::INBOX.into(),
+        };
+        if age % 6 != 2 {
+            return vec![first];
+        }
+        // An answered thread: my reply, then theirs.
+        let part = |suffix: &str, delay: i64, text: &str| NewMessage {
+            remote_id: format!("{number}-{suffix}"),
+            snippet: text.into(),
+            body_html: format!("<p>{text}</p>"),
+            received_at: received_at + delay,
+            subject: format!("Re: {}", first.subject),
+            attachments: Vec::new(),
+            starred: false,
+            ..first.clone()
+        };
+        let mut reply = part(
+            "reply",
+            HOUR / 2,
+            "Thanks, that works for me. I will look at it tonight.",
+        );
+        reply.sender_name = "Alex".into();
+        reply.sender_address.clone_from(&self.address);
+        reply.recipients.clone_from(&first.sender_address);
+        reply.mailbox = mailbox::SENT.into();
+        reply.unread = false;
+        let answer = part("answer", HOUR, "Great, talk to you soon!");
+        vec![first, reply, answer]
     }
 
     fn hostile(&self, received_at: i64) -> NewMessage {
         NewMessage {
             remote_id: "hostile".into(),
+            thread_id: "hostile".into(),
+            mailbox: mailbox::INBOX.into(),
             sender_name: "Mailbox Support".into(),
             sender_address: "support@phish.invalid".into(),
+            recipients: self.address.clone(),
             subject: "Hostile message (demo)".into(),
             snippet: "This demo message tries to run scripts and load trackers.".into(),
             body_html: HOSTILE_HTML.into(),
             received_at,
             unread: true,
+            ..NewMessage::default()
         }
     }
 }
@@ -131,37 +330,213 @@ impl MailProvider for DemoMail {
 
     /// The first call returns a history. Every later call returns one new message.
     async fn changes(&self, cursor: Option<&str>) -> Result<MailChanges> {
-        let now = sync::now();
         let Some(cursor) = cursor else {
-            let mut messages: Vec<_> = (0..INITIAL_MESSAGES)
-                .map(|number| {
-                    self.message(number, now - (INITIAL_MESSAGES - number) as i64 * 5 * HOUR)
-                })
-                .collect();
-            messages.push(self.hostile(now - HOUR));
-            return Ok(MailChanges {
-                messages,
-                cursor: INITIAL_MESSAGES.to_string(),
-            });
+            return Ok(self.history());
         };
         let number: u64 = cursor
             .parse()
             .map_err(|_| Error::Provider("invalid demo cursor".into()))?;
-        let mut message = self.message(number, now);
-        message.unread = true;
         Ok(MailChanges {
-            messages: vec![message],
+            messages: vec![self.message(number, sync::now())],
             cursor: (number + 1).to_string(),
         })
     }
 }
 
-/// Adds the demo accounts. Calling it again changes nothing.
-pub fn add_accounts(database: &Database) -> Result<()> {
-    for (name, address, color) in ACCOUNTS {
-        database.ensure_account(KIND, name, address, color)?;
+/// Creates the demo accounts, mail, calendars and tasks, unless this version of them already exists.
+pub fn prepare(database: &Database) -> Result<()> {
+    if database.setting(VERSION_KEY)?.as_deref() == Some(DATA_VERSION) {
+        return Ok(());
+    }
+    database.clear_accounts()?;
+    let today = Local::now().date_naive();
+    for (index, account) in ACCOUNTS.iter().enumerate() {
+        let id = database.ensure_account(KIND, account.name, account.address, account.color)?;
+        for folder in account.folders {
+            database.add_folder(id, folder)?;
+        }
+        let mail = DemoMail::new(account.address).history();
+        database.apply_mail_changes(id, &mail.messages, &mail.cursor)?;
+        if index == 0 {
+            add_personal_plans(database, id, today)?;
+        } else {
+            add_work_plans(database, id, today)?;
+        }
+    }
+    database.set_setting(VERSION_KEY, DATA_VERSION)
+}
+
+fn date(day: NaiveDate, offset: i64) -> NaiveDate {
+    let days = Days::new(offset.unsigned_abs());
+    if offset < 0 { day - days } else { day + days }
+}
+
+fn event(calendar_id: i64, title: &str, time: EventTime, location: &str) -> Event {
+    Event {
+        id: None,
+        calendar_id,
+        title: title.into(),
+        time,
+        location: location.into(),
+        description: String::new(),
+        guests: String::new(),
+        reminder_minutes: Some(10),
+    }
+}
+
+fn timed(day: NaiveDate, (hour, minute): (u32, u32), minutes: i64) -> EventTime {
+    let start = day
+        .and_hms_opt(hour, minute, 0)
+        .expect("demo times are valid");
+    // A time skipped by a clock change moves with the day instead of failing.
+    let starts_at = Local
+        .from_local_datetime(&start)
+        .earliest()
+        .map_or(start.and_utc().timestamp(), |time| time.timestamp());
+    EventTime::Timed {
+        starts_at,
+        ends_at: starts_at + minutes * 60,
+    }
+}
+
+fn all_day(start: NaiveDate, end: NaiveDate) -> EventTime {
+    EventTime::AllDay {
+        start_date: start.to_string(),
+        end_date: end.to_string(),
+    }
+}
+
+fn add_tasks(
+    database: &Database,
+    list_id: i64,
+    today: NaiveDate,
+    tasks: &[(&str, &str, Option<i64>, bool)],
+) -> Result<()> {
+    for (title, notes, due, completed) in tasks {
+        database.save_task(&Task {
+            id: None,
+            list_id,
+            title: (*title).into(),
+            notes: (*notes).into(),
+            due_date: due.map(|offset| date(today, offset).to_string()),
+            completed: *completed,
+        })?;
     }
     Ok(())
+}
+
+fn add_personal_plans(database: &Database, account: i64, today: NaiveDate) -> Result<()> {
+    let home = database.add_calendar(account, "Home", "#0b57d0", false)?;
+    let sport = database.add_calendar(account, "Sport", "#e37400", false)?;
+    let holidays = database.add_calendar(account, "Holidays", "#8430ce", true)?;
+    let monday = date(today, -i64::from(today.weekday().num_days_from_monday()));
+    for week in -4..=8 {
+        let day = |weekday: i64| date(monday, week * 7 + weekday);
+        database.save_event(&event(
+            sport,
+            "Swimming",
+            timed(day(1), (18, 30), 60),
+            "City pool",
+        ))?;
+        database.save_event(&event(
+            sport,
+            "Running",
+            timed(day(5), (9, 0), 45),
+            "River park",
+        ))?;
+        database.save_event(&event(
+            home,
+            "Call with parents",
+            timed(day(6), (17, 0), 30),
+            "",
+        ))?;
+    }
+    let mut dinner = event(
+        home,
+        "Dinner with Maya",
+        timed(date(monday, 4), (19, 30), 120),
+        "Trattoria Lago",
+    );
+    dinner.guests = "maya@example.com".into();
+    database.save_event(&dinner)?;
+    database.save_event(&event(
+        home,
+        "Dentist",
+        timed(today, (8, 30), 45),
+        "Main street 12",
+    ))?;
+    let trip = all_day(date(monday, 10), date(monday, 13));
+    database.save_event(&event(home, "Trip to Gothenburg", trip, ""))?;
+    let new_year = |year| NaiveDate::from_ymd_opt(year, 1, 1).expect("1 January exists");
+    for year in today.year()..=today.year() + 1 {
+        let day = new_year(year);
+        database.import_event(&event(holidays, "New Year's Day", all_day(day, day), ""))?;
+    }
+    let free = date(monday, 2);
+    database.import_event(&event(holidays, "Founders' Day", all_day(free, free), ""))?;
+
+    let list = database.add_task_list(account, "Home")?;
+    add_tasks(
+        database,
+        list,
+        today,
+        &[
+            ("Renew library books", "Two items", Some(1), false),
+            ("Buy train snacks", "", Some(9), false),
+            ("Water the plants", "", Some(-1), false),
+            ("Sort lake photos", "", None, false),
+            ("Pay the electricity bill", "", Some(-3), true),
+        ],
+    )
+}
+
+fn add_work_plans(database: &Database, account: i64, today: NaiveDate) -> Result<()> {
+    let work = database.add_calendar(account, "Work", "#1e8e3e", false)?;
+    let team = database.add_calendar(account, "Team", "#d01884", false)?;
+    let monday = date(today, -i64::from(today.weekday().num_days_from_monday()));
+    for week in -4..=8 {
+        let day = |weekday: i64| date(monday, week * 7 + weekday);
+        for weekday in 0..5 {
+            let time = timed(day(weekday), (9, 30), 15);
+            database.save_event(&event(team, "Daily check-in", time, "Video call"))?;
+        }
+        let mut planning = event(work, "Planning", timed(day(0), (11, 0), 90), "Room 3.2");
+        planning.guests = "priya@work.example, omar@work.example".into();
+        planning.description = "Decide what goes into the next release.".into();
+        database.save_event(&planning)?;
+        database.save_event(&event(
+            team,
+            "Team lunch",
+            timed(day(2), (12, 30), 60),
+            "Canteen",
+        ))?;
+        database.save_event(&event(
+            work,
+            "Review with Tomas",
+            timed(day(3), (14, 0), 60),
+            "",
+        ))?;
+        database.save_event(&event(work, "Focus time", timed(day(3), (14, 30), 120), ""))?;
+    }
+    database.save_event(&event(
+        work,
+        "Budget draft",
+        timed(today, (15, 0), 75),
+        "Room 1.1",
+    ))?;
+
+    let list = database.add_task_list(account, "Work")?;
+    add_tasks(
+        database,
+        list,
+        today,
+        &[
+            ("Read section two", "Tomas needs comments", Some(0), false),
+            ("Send the budget table", "Second version", Some(2), false),
+            ("Book a meeting room", "", None, false),
+            ("Update the build image", "", Some(-2), true),
+        ],
+    )
 }
 
 #[cfg(test)]
@@ -170,21 +545,63 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
-    async fn first_sync_fills_the_inbox_and_later_ones_add_new_mail() {
-        let database = Database::open_in_memory().unwrap();
-        add_accounts(&database).unwrap();
-        add_accounts(&database).unwrap();
-        assert_eq!(database.accounts().unwrap().len(), ACCOUNTS.len());
+    const DAY: i64 = 24 * HOUR;
 
-        let accounts = ACCOUNTS.len() as i64;
-        let first = crate::sync_all(&database, SyncTrigger::App, true)
+    #[tokio::test]
+    async fn mailboxes_are_filled_and_a_sync_adds_new_mail() {
+        let database = Database::open_in_memory().unwrap();
+        prepare(&database).unwrap();
+        for place in [
+            "inbox",
+            "sent",
+            "archive",
+            "spam",
+            "trash",
+            "starred",
+            "folder:Travel",
+        ] {
+            assert!(
+                !database
+                    .conversations(place, None, 5, 0)
+                    .unwrap()
+                    .is_empty(),
+                "{place}"
+            );
+        }
+        let added = crate::sync_all(&database, SyncTrigger::App, true)
             .await
             .unwrap();
-        assert_eq!(first, accounts * (INITIAL_MESSAGES as i64 + 1));
-        let second = crate::sync_all(&database, SyncTrigger::App, true)
-            .await
+        assert_eq!(added, ACCOUNTS.len() as i64);
+    }
+
+    #[test]
+    fn preparing_twice_keeps_what_the_user_changed() {
+        let database = Database::open_in_memory().unwrap();
+        prepare(&database).unwrap();
+        let tasks = database.tasks().unwrap();
+        database.delete_task(tasks[0].id.unwrap()).unwrap();
+        prepare(&database).unwrap();
+        assert_eq!(database.tasks().unwrap().len(), tasks.len() - 1);
+        assert_eq!(database.accounts().unwrap().len(), ACCOUNTS.len());
+    }
+
+    #[test]
+    fn this_week_has_events() {
+        let database = Database::open_in_memory().unwrap();
+        prepare(&database).unwrap();
+        let now = sync::now();
+        let today = Local::now().date_naive();
+        let found = database
+            .events(
+                (now - 7 * DAY, now + 7 * DAY),
+                (&date(today, -7).to_string(), &date(today, 7).to_string()),
+            )
             .unwrap();
-        assert_eq!(second, accounts);
+        assert!(found.len() > 20);
+        assert!(
+            found
+                .iter()
+                .any(|event| matches!(event.time, EventTime::AllDay { .. }))
+        );
     }
 }

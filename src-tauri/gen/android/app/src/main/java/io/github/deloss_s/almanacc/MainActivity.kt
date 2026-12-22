@@ -1,11 +1,72 @@
 package io.github.deloss_s.almanacc
 
 import android.os.Bundle
+import android.view.ViewGroup.MarginLayoutParams
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
 
 class MainActivity : TauriActivity() {
+  /** The page decides what Back closes. See ui/src/lib/layers.svelte.ts. */
+  override val handleBackNavigation = false
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+  }
+
+  /**
+   * The theme of the page can differ from the system's, and the icons of the system bars must fit it.
+   * Messages could reach this object only with scripts, which their frame never runs.
+   */
+  private inner class ThemeBridge {
+    @JavascriptInterface
+    fun setDark(dark: Boolean) = runOnUiThread {
+      WindowCompat.getInsetsController(window, window.decorView).run {
+        isAppearanceLightStatusBars = !dark
+        isAppearanceLightNavigationBars = !dark
+      }
+    }
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    webView.addJavascriptInterface(ThemeBridge(), "almanaccTheme")
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        webView.evaluateJavascript("window.almanaccBack?.() ?? false") { handled ->
+          if (handled != "true") moveTaskToBack(true)
+        }
+      }
+    })
+
+    // Not every WebView version reports the gesture bar and the keyboard to the page.
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+      val bars = insets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      )
+      val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      view.updateLayoutParams<MarginLayoutParams> { bottomMargin = keyboard }
+      val density = resources.displayMetrics.density
+      sendInsets(webView, bars.top / density, if (keyboard > 0) 0f else bars.bottom / density)
+      WindowInsetsCompat.CONSUMED
+    }
+  }
+
+  private var latestInsets = 0
+
+  /** Repeats until the page has loaded, unless newer insets replace these. */
+  private fun sendInsets(webView: WebView, top: Float, bottom: Float) {
+    val current = ++latestInsets
+    fun send() {
+      webView.evaluateJavascript("window.almanaccInsets?.($top, $bottom) ?? false") { done ->
+        if (done != "true" && current == latestInsets) webView.postDelayed(::send, 100)
+      }
+    }
+    send()
   }
 }

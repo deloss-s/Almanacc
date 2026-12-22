@@ -75,13 +75,10 @@ mod tests {
             let next = cursor.map_or(1, |cursor| cursor.parse::<i64>().unwrap() + 1);
             let message = NewMessage {
                 remote_id: next.to_string(),
-                sender_name: String::new(),
-                sender_address: String::new(),
-                subject: String::new(),
-                snippet: String::new(),
-                body_html: String::new(),
+                thread_id: next.to_string(),
+                mailbox: "inbox".into(),
                 received_at: next,
-                unread: true,
+                ..NewMessage::default()
             };
             Ok(MailChanges {
                 messages: vec![message],
@@ -121,7 +118,10 @@ mod tests {
             );
         }
 
-        assert_eq!(database.messages(10, 0).unwrap().len(), 2);
+        assert_eq!(
+            database.conversations("inbox", None, 10, 0).unwrap().len(),
+            2
+        );
         let run = &database.sync_runs(1).unwrap()[0];
         assert_eq!(
             (run.trigger.as_str(), run.ui_started, run.new_messages),

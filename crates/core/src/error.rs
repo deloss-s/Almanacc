@@ -10,6 +10,10 @@ pub enum Error {
     SchemaTooNew { found: i64, supported: i64 },
     #[error("not found")]
     NotFound,
+    #[error("this calendar is read-only")]
+    ReadOnly,
+    #[error("{0}")]
+    Invalid(&'static str),
     #[error("provider error: {0}")]
     Provider(String),
 }

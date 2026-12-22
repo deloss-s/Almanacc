@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Seconds since the Unix epoch.
 pub type Timestamp = i64;
@@ -12,32 +12,205 @@ pub struct Account {
     pub color: String,
 }
 
+pub mod mailbox {
+    pub const INBOX: &str = "inbox";
+    pub const DRAFTS: &str = "drafts";
+    pub const SENT: &str = "sent";
+    pub const ARCHIVE: &str = "archive";
+    pub const SPAM: &str = "spam";
+    pub const TRASH: &str = "trash";
+    /// Not a place: every starred message outside spam and trash.
+    pub const STARRED: &str = "starred";
+    /// Prefix of the account's own folders.
+    pub const FOLDER: &str = "folder:";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub name: String,
+    pub size: u64,
+}
+
 /// A message as a provider delivers it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewMessage {
     /// Identifier that is stable within the account. Syncing the same id again updates the row.
     pub remote_id: String,
+    pub thread_id: String,
+    pub mailbox: String,
     pub sender_name: String,
     pub sender_address: String,
+    pub recipients: String,
     pub subject: String,
     pub snippet: String,
     pub body_html: String,
     pub received_at: Timestamp,
     pub unread: bool,
+    pub starred: bool,
+    pub attachments: Vec<Attachment>,
 }
 
-/// A message row for the list. It has no body, so that lists stay cheap.
+/// A message without its body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MessageSummary {
+pub struct Message {
     pub id: i64,
     pub account_id: i64,
+    pub mailbox: String,
     pub sender_name: String,
     pub sender_address: String,
+    pub recipients: String,
     pub subject: String,
     pub snippet: String,
     pub received_at: Timestamp,
     pub unread: bool,
+    pub starred: bool,
+    pub attachments: Vec<Attachment>,
+}
+
+/// One row of the message list: a thread, described by its newest message in the mailbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub account_id: i64,
+    pub thread_id: String,
+    /// The newest message. For drafts, the draft itself.
+    pub message_id: i64,
+    pub sender_name: String,
+    pub sender_address: String,
+    pub recipients: String,
+    pub subject: String,
+    pub snippet: String,
+    pub received_at: Timestamp,
+    pub message_count: i64,
+    pub unread: bool,
+    pub starred: bool,
+    pub has_attachments: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadRef {
+    pub account_id: i64,
+    pub thread_id: String,
+}
+
+/// A change to whole threads. Fields that are `None` stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MailChange {
+    pub mailbox: Option<String>,
+    pub unread: Option<bool>,
+    pub starred: Option<bool>,
+}
+
+/// What a message was like before a change, for undo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageState {
+    pub id: i64,
+    pub mailbox: String,
+    pub unread: bool,
+    pub starred: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnreadCount {
+    pub account_id: i64,
+    pub mailbox: String,
+    pub unread: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    pub account_id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Draft {
+    pub id: Option<i64>,
+    pub account_id: i64,
+    pub to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub subject: String,
+    pub html: String,
+    pub attachments: Vec<Attachment>,
+    /// The message this one answers or forwards. It is quoted when the draft is sent.
+    pub quoted_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Contact {
+    pub name: String,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Calendar {
+    pub id: i64,
+    pub account_id: i64,
+    pub name: String,
+    pub color: String,
+    pub visible: bool,
+    pub read_only: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum EventTime {
+    Timed {
+        starts_at: Timestamp,
+        ends_at: Timestamp,
+    },
+    /// ISO dates. The end is the last day, inclusive.
+    AllDay {
+        start_date: String,
+        end_date: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    /// `None` for an event that is not saved yet.
+    pub id: Option<i64>,
+    pub calendar_id: i64,
+    pub title: String,
+    pub time: EventTime,
+    pub location: String,
+    pub description: String,
+    pub guests: String,
+    pub reminder_minutes: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskList {
+    pub id: i64,
+    pub account_id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    /// `None` for a task that is not saved yet.
+    pub id: Option<i64>,
+    pub list_id: i64,
+    pub title: String,
+    pub notes: String,
+    pub due_date: Option<String>,
+    pub completed: bool,
 }
 
 /// What started a sync run.

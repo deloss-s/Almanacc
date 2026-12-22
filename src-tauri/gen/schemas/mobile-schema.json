@@ -357,16 +357,94 @@
           "markdownDescription": "Enables the app_info command without any pre-configured scope."
         },
         {
+          "description": "Enables the calendars command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-calendars",
+          "markdownDescription": "Enables the calendars command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the change_threads command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-change-threads",
+          "markdownDescription": "Enables the change_threads command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the contacts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-contacts",
+          "markdownDescription": "Enables the contacts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the conversations command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-conversations",
+          "markdownDescription": "Enables the conversations command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-draft",
+          "markdownDescription": "Enables the delete_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_event command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-event",
+          "markdownDescription": "Enables the delete_event command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the delete_task command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-task",
+          "markdownDescription": "Enables the delete_task command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-draft",
+          "markdownDescription": "Enables the draft command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the events command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-events",
+          "markdownDescription": "Enables the events command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the folders command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-folders",
+          "markdownDescription": "Enables the folders command without any pre-configured scope."
+        },
+        {
           "description": "Enables the message_frame command without any pre-configured scope.",
           "type": "string",
           "const": "allow-message-frame",
           "markdownDescription": "Enables the message_frame command without any pre-configured scope."
         },
         {
-          "description": "Enables the messages command without any pre-configured scope.",
+          "description": "Enables the restore_messages command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-messages",
-          "markdownDescription": "Enables the messages command without any pre-configured scope."
+          "const": "allow-restore-messages",
+          "markdownDescription": "Enables the restore_messages command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-draft",
+          "markdownDescription": "Enables the save_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_event command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-event",
+          "markdownDescription": "Enables the save_event command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_task command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-task",
+          "markdownDescription": "Enables the save_task command without any pre-configured scope."
         },
         {
           "description": "Enables the search_messages command without any pre-configured scope.",
@@ -375,10 +453,28 @@
           "markdownDescription": "Enables the search_messages command without any pre-configured scope."
         },
         {
+          "description": "Enables the send_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-send-draft",
+          "markdownDescription": "Enables the send_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_calendar_visible command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-calendar-visible",
+          "markdownDescription": "Enables the set_calendar_visible command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_demo_mode command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-demo-mode",
           "markdownDescription": "Enables the set_demo_mode command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_ui_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-ui-state",
+          "markdownDescription": "Enables the set_ui_state command without any pre-configured scope."
         },
         {
           "description": "Enables the sync_now command without any pre-configured scope.",
@@ -393,6 +489,36 @@
           "markdownDescription": "Enables the sync_runs command without any pre-configured scope."
         },
         {
+          "description": "Enables the task_lists command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-task-lists",
+          "markdownDescription": "Enables the task_lists command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tasks command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tasks",
+          "markdownDescription": "Enables the tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the thread command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-thread",
+          "markdownDescription": "Enables the thread command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the ui_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-ui-state",
+          "markdownDescription": "Enables the ui_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the unread_counts command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-unread-counts",
+          "markdownDescription": "Enables the unread_counts command without any pre-configured scope."
+        },
+        {
           "description": "Denies the accounts command without any pre-configured scope.",
           "type": "string",
           "const": "deny-accounts",
@@ -405,16 +531,94 @@
           "markdownDescription": "Denies the app_info command without any pre-configured scope."
         },
         {
+          "description": "Denies the calendars command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-calendars",
+          "markdownDescription": "Denies the calendars command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the change_threads command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-change-threads",
+          "markdownDescription": "Denies the change_threads command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the contacts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-contacts",
+          "markdownDescription": "Denies the contacts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the conversations command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-conversations",
+          "markdownDescription": "Denies the conversations command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-draft",
+          "markdownDescription": "Denies the delete_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_event command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-event",
+          "markdownDescription": "Denies the delete_event command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_task command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-task",
+          "markdownDescription": "Denies the delete_task command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-draft",
+          "markdownDescription": "Denies the draft command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the events command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-events",
+          "markdownDescription": "Denies the events command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the folders command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-folders",
+          "markdownDescription": "Denies the folders command without any pre-configured scope."
+        },
+        {
           "description": "Denies the message_frame command without any pre-configured scope.",
           "type": "string",
           "const": "deny-message-frame",
           "markdownDescription": "Denies the message_frame command without any pre-configured scope."
         },
         {
-          "description": "Denies the messages command without any pre-configured scope.",
+          "description": "Denies the restore_messages command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-messages",
-          "markdownDescription": "Denies the messages command without any pre-configured scope."
+          "const": "deny-restore-messages",
+          "markdownDescription": "Denies the restore_messages command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-draft",
+          "markdownDescription": "Denies the save_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_event command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-event",
+          "markdownDescription": "Denies the save_event command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_task command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-task",
+          "markdownDescription": "Denies the save_task command without any pre-configured scope."
         },
         {
           "description": "Denies the search_messages command without any pre-configured scope.",
@@ -423,10 +627,28 @@
           "markdownDescription": "Denies the search_messages command without any pre-configured scope."
         },
         {
+          "description": "Denies the send_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-send-draft",
+          "markdownDescription": "Denies the send_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_calendar_visible command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-calendar-visible",
+          "markdownDescription": "Denies the set_calendar_visible command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_demo_mode command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-demo-mode",
           "markdownDescription": "Denies the set_demo_mode command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_ui_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-ui-state",
+          "markdownDescription": "Denies the set_ui_state command without any pre-configured scope."
         },
         {
           "description": "Denies the sync_now command without any pre-configured scope.",
@@ -439,6 +661,36 @@
           "type": "string",
           "const": "deny-sync-runs",
           "markdownDescription": "Denies the sync_runs command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the task_lists command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-task-lists",
+          "markdownDescription": "Denies the task_lists command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tasks command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tasks",
+          "markdownDescription": "Denies the tasks command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the thread command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-thread",
+          "markdownDescription": "Denies the thread command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the ui_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-ui-state",
+          "markdownDescription": "Denies the ui_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the unread_counts command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-unread-counts",
+          "markdownDescription": "Denies the unread_counts command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

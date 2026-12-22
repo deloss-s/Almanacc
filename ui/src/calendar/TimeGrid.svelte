@@ -1,0 +1,472 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import type { CalendarEvent, EventTime } from '../lib/api'
+  import { app } from '../lib/app.svelte'
+  import {
+    addDays,
+    atMinutes,
+    days as daysFrom,
+    fromSeconds,
+    MINUTES_PER_DAY,
+    minutesOfDay,
+    sameDay,
+    startOfDay,
+    toIso,
+    toSeconds,
+  } from '../lib/dates'
+  import { formats, t } from '../lib/i18n'
+  import { placeOverlaps } from '../lib/layout'
+  import { tasksOn } from '../tasks/tasks.svelte'
+  import {
+    calendar,
+    calendarOf,
+    canEdit,
+    isOn,
+    minutesOn,
+    newEvent,
+    openDay,
+    openFrom,
+    openPopover,
+    reschedule,
+    timeText,
+  } from './calendar.svelte'
+  import EventChip from './EventChip.svelte'
+  import TaskChip from './TaskChip.svelte'
+
+  let { days }: { days: Date[] } = $props()
+
+  const HOUR = 52
+  const SNAP = 15
+  /** Short events still get the height of this many minutes. */
+  const SHORTEST = 24
+
+  interface Drag {
+    kind: 'create' | 'move' | 'start' | 'end'
+    event: CalendarEvent
+    from: { day: number; minutes: number }
+    time: EventTime & { kind: 'timed' }
+    moved: boolean
+  }
+
+  let scroller = $state<HTMLDivElement>()
+  let grid = $state<HTMLDivElement>()
+  let drag = $state<Drag>()
+  /** A click follows the end of a drag and must not open the event. */
+  let swallowClick = false
+
+  const hours = daysFrom(startOfDay(new Date()), 1).flatMap((day) =>
+    Array.from({ length: 23 }, (_, index) => formats.hour(atMinutes(day, (index + 1) * 60))),
+  )
+  const timed = $derived.by(() => {
+    const current = drag
+    const events = calendar.events.filter((event) => event.time.kind === 'timed')
+    if (!current?.moved) return events
+    const preview = { ...current.event, time: current.time }
+    return [...events.filter((event) => event.id !== current.event.id), preview]
+  })
+  const allDay = $derived(calendar.events.filter((event) => event.time.kind === 'allDay'))
+  const columns = $derived(
+    days.map((day) =>
+      placeOverlaps(
+        timed
+          .filter((event) => isOn(event, day))
+          .map((event) => {
+            const { start, end } = minutesOn(event.time as Drag['time'], day)
+            return { event, start, end: Math.max(end, start + SHORTEST) }
+          }),
+      ),
+    ),
+  )
+  const nowMinutes = $derived(minutesOfDay(calendar.now))
+
+  onMount(() => scroller?.scrollTo({ top: HOUR * 7.5 }))
+
+  function locate(pointer: PointerEvent | MouseEvent) {
+    const box = grid?.getBoundingClientRect()
+    if (!box) return { day: 0, minutes: 0 }
+    const day = Math.floor(((pointer.clientX - box.left) / box.width) * days.length)
+    const minutes = ((pointer.clientY - box.top) / HOUR) * 60
+    return {
+      day: Math.max(0, Math.min(days.length - 1, day)),
+      minutes: Math.max(0, Math.min(MINUTES_PER_DAY, minutes)),
+    }
+  }
+
+  const snap = (minutes: number) => Math.round(minutes / SNAP) * SNAP
+  const at = (day: number, minutes: number) =>
+    toSeconds(atMinutes(days[day] ?? calendar.date, minutes))
+
+  /** A finger scrolls the page, so only a mouse or a pen drags. */
+  function begin(pointer: PointerEvent, kind: Drag['kind'], event?: CalendarEvent) {
+    if (pointer.button !== 0 || pointer.pointerType === 'touch') return
+    pointer.stopPropagation()
+    const from = locate(pointer)
+    if (event) {
+      if (event.time.kind !== 'timed' || !canEdit(event)) return
+      drag = { kind, event, from, time: { ...event.time }, moved: false }
+      return
+    }
+    const minutes = Math.floor(from.minutes / 30) * 30
+    const time = {
+      kind: 'timed' as const,
+      startsAt: at(from.day, minutes),
+      endsAt: at(from.day, minutes + 60),
+    }
+    const created = newEvent(time)
+    if (created) drag = { kind, event: created, from: { ...from, minutes }, time, moved: false }
+  }
+
+  function onpointermove(pointer: PointerEvent) {
+    if (!drag || drag.event.time.kind !== 'timed') return
+    const to = locate(pointer)
+    const delta = snap(to.minutes - drag.from.minutes)
+    if (!drag.moved && delta === 0 && to.day === drag.from.day) return
+    drag.moved = true
+    const before = drag.event.time
+    if (drag.kind === 'move') {
+      const start = fromSeconds(before.startsAt)
+      const day = addDays(startOfDay(start), to.day - drag.from.day)
+      const startsAt = toSeconds(atMinutes(day, minutesOfDay(start) + delta))
+      drag.time = { ...before, startsAt, endsAt: startsAt + before.endsAt - before.startsAt }
+    } else if (drag.kind === 'create') {
+      const a = drag.from.minutes
+      const b = snap(to.minutes)
+      drag.time = {
+        kind: 'timed',
+        startsAt: at(drag.from.day, Math.min(a, b)),
+        endsAt: at(drag.from.day, Math.max(a, b, Math.min(a, b) + SNAP)),
+      }
+    } else {
+      const shortest = SNAP * 60
+      const edge = at(to.day, snap(to.minutes))
+      drag.time =
+        drag.kind === 'start'
+          ? { ...before, startsAt: Math.min(edge, before.endsAt - shortest) }
+          : { ...before, endsAt: Math.max(edge, before.startsAt + shortest) }
+    }
+  }
+
+  function onpointerup(pointer: PointerEvent) {
+    if (!drag) return
+    const { kind, event, time, moved } = drag
+    drag = undefined
+    if (kind === 'create') {
+      openPopover({ ...event, time }, pointer)
+      return
+    }
+    if (!moved) return
+    swallowClick = true
+    setTimeout(() => (swallowClick = false))
+    const before = $state.snapshot(event)
+    void reschedule(before, { ...before, time: { ...time } })
+  }
+
+  /** A tap on an empty place. The mouse is handled by the drag above. */
+  function tap(click: MouseEvent) {
+    if ((click as PointerEvent).pointerType !== 'touch') return
+    const { day, minutes } = locate(click)
+    const start = Math.floor(minutes / 30) * 30
+    const event = newEvent({
+      kind: 'timed',
+      startsAt: at(day, start),
+      endsAt: at(day, start + 60),
+    })
+    if (event) openPopover(event, click)
+  }
+
+  const showsQuickCreate = $derived(calendar.popover?.event.id === null)
+</script>
+
+<svelte:window
+  {onpointermove}
+  {onpointerup}
+  onkeydown={(event) => event.key === 'Escape' && (drag = undefined)}
+/>
+
+<div class="time-grid" bind:this={scroller} style:--days={days.length} style:--hour={`${HOUR}px`}>
+  <div class="head">
+    <div class="corner"></div>
+    {#each days as day, index (day.getTime())}
+      <div class="day">
+        <button
+          type="button"
+          class={{ today: sameDay(day, calendar.now) }}
+          aria-label={formats.fullDay(day)}
+          onclick={() => openDay(day)}
+        >
+          {formats.weekday(day)} <span>{day.getDate()}</span>
+        </button>
+        <div class="all-day">
+          {#each allDay.filter((event) => isOn(event, day)) as event (event.id)}
+            <EventChip {event} {day} first={index === 0} />
+          {/each}
+          {#if app.prefs.tasksInCalendar}
+            {#each tasksOn(toIso(day)) as task (task.id)}<TaskChip {task} />{/each}
+          {/if}
+        </div>
+      </div>
+    {/each}
+  </div>
+  <div class="body">
+    <div class="hours" aria-hidden="true">
+      {#each hours as hour, index (index)}
+        <span style:top={`${(index + 1) * HOUR}px`}>{hour}</span>
+      {/each}
+    </div>
+    <!-- "New event" does the same for the keyboard. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+      class="grid"
+      bind:this={grid}
+      onpointerdown={(pointer) => begin(pointer, 'create')}
+      onclick={tap}
+    >
+      {#each days as day, index (day.getTime())}
+        <div class={['column', { today: sameDay(day, calendar.now) }]}>
+          {#each columns[index] ?? [] as { item, column, columns: shared } (item.event.id)}
+            {const { event } = $derived(item)}
+            {const minutes = $derived(item.end - item.start)}
+            <button
+              type="button"
+              class={['event', { short: minutes < 40, dragged: drag?.event.id === event.id }]}
+              style:--color={calendarOf(event)?.color}
+              style:top={`${(item.start / 60) * HOUR}px`}
+              style:height={`${(minutes / 60) * HOUR - 2}px`}
+              style:left={`${(column / shared) * 100}%`}
+              style:width={`calc(${100 / shared}% - 3px)`}
+              aria-label={`${event.title}, ${timeText(event, true)}`}
+              onpointerdown={(pointer) => begin(pointer, 'move', event)}
+              onclick={(click) => {
+                click.stopPropagation()
+                if (!swallowClick) openFrom(event, click)
+              }}
+            >
+              <strong>{event.title || t('calendar.noTitle')}</strong>
+              {#if minutes >= 75}<span>{timeText(event)}</span>{/if}
+              {#if event.location && minutes >= 90}<span>{event.location}</span>{/if}
+              {#if canEdit(event) && event.id !== null}
+                <i class="edge top" onpointerdown={(pointer) => begin(pointer, 'start', event)}></i>
+                <i class="edge" onpointerdown={(pointer) => begin(pointer, 'end', event)}></i>
+              {/if}
+            </button>
+          {/each}
+          {#if showsQuickCreate && calendar.popover?.event.time.kind === 'timed' && isOn(calendar.popover.event, day)}
+            {const span = $derived(minutesOn(calendar.popover.event.time, day))}
+            <div
+              class="draft"
+              style:top={`${(span.start / 60) * HOUR}px`}
+              style:height={`${((span.end - span.start) / 60) * HOUR - 2}px`}
+            ></div>
+          {/if}
+          {#if sameDay(day, calendar.now)}
+            <div class="now" style:top={`${(nowMinutes / 60) * HOUR}px`}></div>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  </div>
+</div>
+
+<style>
+  .time-grid {
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .head,
+  .body {
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+
+  .head {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    grid-template-columns: 60px repeat(var(--days), minmax(0, 1fr));
+    padding-right: 12px;
+    border-bottom: 1px solid var(--outline-variant);
+    background: var(--surface-1);
+  }
+
+  .body {
+    padding-right: 12px;
+  }
+
+  .day {
+    min-width: 0;
+    padding-bottom: 4px;
+  }
+
+  .day > button {
+    display: grid;
+    justify-items: center;
+    width: 100%;
+    padding: 2px 0 6px;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+
+  .day > button span {
+    display: grid;
+    place-items: center;
+    min-width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    color: var(--text);
+    font-weight: 500;
+    font-size: 18px;
+  }
+
+  .day > button:hover span {
+    background: var(--hover);
+  }
+
+  .day > .today {
+    color: var(--primary);
+    font-weight: 650;
+  }
+
+  .day > .today span {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+
+  .all-day {
+    display: grid;
+    gap: 2px;
+    max-height: 104px;
+    overflow-y: auto;
+  }
+
+  .hours {
+    position: relative;
+    height: calc(var(--hour) * 24);
+    color: var(--text-3);
+    font-size: 11px;
+  }
+
+  .hours span {
+    position: absolute;
+    right: 10px;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+    height: calc(var(--hour) * 24);
+    background: repeating-linear-gradient(
+      transparent 0 calc(var(--hour) - 1px),
+      var(--outline-variant) calc(var(--hour) - 1px) var(--hour)
+    );
+  }
+
+  .column {
+    position: relative;
+    border-left: 1px solid var(--outline-variant);
+  }
+
+  .event {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    padding: 4px 8px;
+    overflow: hidden;
+    border: 1px solid var(--surface-1);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--color) 30%, var(--surface-1));
+    color: color-mix(in srgb, var(--color) 30%, var(--text));
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: start;
+  }
+
+  .event:hover {
+    z-index: 1;
+    background: color-mix(in srgb, var(--color) 40%, var(--surface-1));
+  }
+
+  .event strong {
+    flex: none;
+    max-height: 2.7em;
+    overflow: hidden;
+    font-weight: 650;
+  }
+
+  .event span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .event.short {
+    flex-direction: row;
+    gap: 6px;
+    padding: 1px 8px;
+    white-space: nowrap;
+  }
+
+  .event.dragged {
+    z-index: 3;
+    box-shadow: var(--shadow-3);
+  }
+
+  .edge {
+    position: absolute;
+    inset: auto 0 0;
+    height: 6px;
+    cursor: ns-resize;
+  }
+
+  .edge.top {
+    inset: 0 0 auto;
+  }
+
+  .draft {
+    position: absolute;
+    inset: 0 3px auto 0;
+    border: 2px solid var(--primary);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--primary) 16%, transparent);
+    pointer-events: none;
+  }
+
+  .now {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    height: 2px;
+    background: var(--danger);
+    pointer-events: none;
+  }
+
+  .now::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: -5px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: inherit;
+  }
+
+  @media (max-width: 720px) {
+    .head {
+      grid-template-columns: 52px repeat(var(--days), minmax(0, 1fr));
+      padding-right: 4px;
+    }
+
+    .body {
+      grid-template-columns: 52px minmax(0, 1fr);
+      padding: 0 4px 88px 0;
+    }
+
+    .hours span {
+      right: 6px;
+    }
+  }
+</style>

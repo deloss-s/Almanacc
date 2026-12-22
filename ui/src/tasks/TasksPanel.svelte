@@ -1,0 +1,144 @@
+<script lang="ts">
+  import { app } from '../lib/app.svelte'
+  import Icon from '../lib/Icon.svelte'
+  import IconButton from '../lib/IconButton.svelte'
+  import { t } from '../lib/i18n'
+  import TaskRow from './TaskRow.svelte'
+  import { newTask, saveTask, tasks } from './tasks.svelte'
+
+  /** Text of the new task by list. */
+  let drafts = $state<Record<number, string>>({})
+
+  async function add(listId: number) {
+    const title = drafts[listId]?.trim()
+    if (title && (await saveTask(newTask(listId, title)))) drafts[listId] = ''
+  }
+</script>
+
+<section class="surface" aria-label={t('section.tasks')}>
+  <header>
+    {#if app.narrow}
+      <IconButton icon="menu" label={t('panel.toggle')} onclick={() => (app.drawerOpen = true)} />
+    {/if}
+    <h1>{t('section.tasks')}</h1>
+    {#if !app.narrow}
+      <IconButton
+        icon="close"
+        label={t('tasks.hide')}
+        onclick={() => (app.prefs.tasksOpen = false)}
+      />
+    {/if}
+  </header>
+  <div class="lists">
+    {#each app.accounts as account (account.id)}
+      {#each tasks.lists.filter((list) => list.accountId === account.id) as list (list.id)}
+        {const items = $derived(tasks.items.filter((task) => task.listId === list.id))}
+        {const done = $derived(items.filter((task) => task.completed))}
+        <h2 class="panel-title">
+          <span class="dot" style:background={account.color}></span>
+          {list.name === account.name ? list.name : `${account.name} · ${list.name}`}
+        </h2>
+        <form
+          onsubmit={(event) => {
+            event.preventDefault()
+            void add(list.id)
+          }}
+        >
+          <Icon name="add" />
+          <input
+            type="text"
+            placeholder={t('tasks.add')}
+            aria-label={t('tasks.addTo', { list: list.name })}
+            bind:value={drafts[list.id]}
+          />
+        </form>
+        <ul>
+          {#each items.filter((task) => !task.completed) as task (task.id)}<TaskRow {task} />{/each}
+        </ul>
+        {#if done.length > 0}
+          <details>
+            <summary>{t('tasks.completed', { count: done.length })}</summary>
+            <ul>
+              {#each done as task (task.id)}<TaskRow {task} />{/each}
+            </ul>
+          </details>
+        {/if}
+      {/each}
+    {/each}
+  </div>
+</section>
+
+<style>
+  section {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    height: 64px;
+    padding: 0 12px 0 24px;
+  }
+
+  header:has(:global(button:first-child)) {
+    padding-left: 8px;
+  }
+
+  h1 {
+    flex: 1;
+    font-weight: 500;
+    font-size: 20px;
+  }
+
+  .lists {
+    flex: 1;
+    min-height: 0;
+    padding: 0 12px 20px;
+    overflow-y: auto;
+  }
+
+  form {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding-left: 9px;
+    border-radius: 14px;
+    color: var(--primary);
+  }
+
+  form:focus-within {
+    background: var(--surface-3);
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--text);
+  }
+
+  input::placeholder {
+    color: var(--primary);
+  }
+
+  summary {
+    padding: 8px 12px;
+    border-radius: 14px;
+    color: var(--text-2);
+    font-weight: 550;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  @media (max-width: 720px) {
+    input {
+      height: 48px;
+      font-size: 16px;
+    }
+  }
+</style>

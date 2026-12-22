@@ -1,0 +1,352 @@
+<script lang="ts">
+  import * as api from '../lib/api'
+  import { account, app, attempt } from '../lib/app.svelte'
+  import { fromSeconds } from '../lib/dates'
+  import Icon from '../lib/Icon.svelte'
+  import IconButton from '../lib/IconButton.svelte'
+  import { formatDate, formats, formatSize, t } from '../lib/i18n'
+  import Menu, { type MenuState } from '../lib/Menu.svelte'
+  import { moveTargets, threadActions } from './actions'
+  import { answer, fullDate, mail } from './mail.svelte'
+
+  let { thread }: { thread: api.Conversation } = $props()
+
+  let messages = $state<api.Message[]>([])
+  /** The message with remote images allowed. */
+  let imagesFor = $state<number>()
+  let menu = $state<MenuState>()
+
+  const threadKey = $derived(`${thread.accountId}/${thread.threadId}`)
+
+  $effect(() => {
+    void [threadKey, app.revision, thread.messageCount]
+    let current = true
+    void attempt(async () => {
+      const mailbox = mail.query.trim() ? 'inbox' : mail.mailbox
+      const found = await api.thread(thread, mailbox)
+      if (!current) return
+      const grown = found.length !== messages.length
+      messages = found
+      // A background refresh keeps the message that the user is reading.
+      const same = found.find((message) => message.id === mail.message?.id)
+      mail.message = grown || !same ? found.at(-1) : same
+    })
+    return () => (current = false)
+  })
+
+  const opened = $derived(mail.message)
+  const frame = $derived(
+    opened ? api.messageFrame(opened.id, imagesFor === opened.id) : undefined,
+  )
+</script>
+
+<article class="surface">
+  <div class="toolbar">
+    {#if app.medium}
+      <IconButton icon="back" label={t('message.back')} onclick={() => (mail.open = undefined)} />
+    {/if}
+    {#each threadActions([thread]) as item (item.id)}
+      <IconButton
+        icon={item.icon}
+        label={item.label}
+        accent={item.id === 'star' && thread.starred}
+        onclick={item.run}
+      />
+    {/each}
+    <IconButton
+      icon="move"
+      label={t('action.move')}
+      onclick={(event) =>
+        (menu = { x: event.clientX, y: event.clientY, items: moveTargets([thread]) })}
+    />
+  </div>
+  <h1>{thread.subject || t('mail.noSubject')}</h1>
+  <div class="messages">
+    {#each messages as message (message.id)}
+      {const isOpen = $derived(opened?.id === message.id)}
+      <section class={{ open: isOpen }}>
+        <button
+          type="button"
+          class="head"
+          aria-expanded={isOpen}
+          disabled={isOpen}
+          onclick={() => (mail.message = message)}
+        >
+          <span class="avatar" style:--account={account(message.accountId)?.color}>
+            {(message.senderName || message.senderAddress).charAt(0).toUpperCase()}
+          </span>
+          <span class="who">
+            <span class="sender">
+              <strong>{message.senderName || message.senderAddress}</strong>
+              {#if isOpen}<span class="address">{message.senderAddress}</span>{/if}
+            </span>
+            <span class="second">
+              {isOpen ? t('mail.to', { name: message.recipients }) : message.snippet}
+            </span>
+          </span>
+          <time title={fullDate(message)}>
+            {(isOpen && !app.narrow ? formats.dayAndTime : formatDate)(fromSeconds(message.receivedAt))}
+          </time>
+        </button>
+        {#if isOpen}
+          {#await frame then content}
+            {#if content}
+              {#if content.blockedImages > 0}
+                <p class="notice">
+                  <Icon name="image" size={18} />
+                  <span>{t('message.blocked', { count: content.blockedImages })}</span>
+                  <button
+                    type="button"
+                    class="button text"
+                    onclick={() => (imagesFor = message.id)}>{t('message.showImages')}</button
+                  >
+                </p>
+              {/if}
+              <!-- No scripts, forms or same-origin access. See notes/html-mail.md. -->
+              <iframe
+                title={t('message.body')}
+                src={content.url}
+                sandbox={content.sandbox}
+                referrerpolicy="no-referrer"
+              ></iframe>
+            {/if}
+          {:catch reason}
+            <p class="notice" role="alert">{t('error.title', { reason: String(reason) })}</p>
+          {/await}
+          {#if message.attachments.length > 0}
+            <ul class="attachments" aria-label={t('mail.attachments')}>
+              {#each message.attachments as file, index (index)}
+                <li>
+                  <Icon name="attach" size={18} />
+                  <span>{file.name}</span>
+                  <small>{formatSize(file.size)}</small>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+      </section>
+    {/each}
+  </div>
+  {#if opened}
+    <div class="answer">
+      <button type="button" class="button tonal" onclick={() => answer(opened, 'reply')}>
+        <Icon name="reply" size={20} />{t('action.reply')}
+      </button>
+      {#if opened.recipients.includes(',')}
+        <button type="button" class="button tonal" onclick={() => answer(opened, 'replyAll')}>
+          <Icon name="replyAll" size={20} />{t('action.replyAll')}
+        </button>
+      {/if}
+      <button type="button" class="button tonal" onclick={() => answer(opened, 'forward')}>
+        <Icon name="forward" size={20} />{t('action.forward')}
+      </button>
+    </div>
+  {/if}
+</article>
+
+{#if menu}<Menu {menu} onclose={() => (menu = undefined)} />{/if}
+
+<style>
+  article {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    height: 60px;
+    padding: 0 14px;
+  }
+
+  h1 {
+    padding: 4px 28px 12px;
+    font-size: 24px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .messages {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    padding: 0 16px;
+    overflow-y: auto;
+  }
+
+  section {
+    flex: none;
+  }
+
+  section.open {
+    display: flex;
+    flex: 1 0 260px;
+    flex-direction: column;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 16px;
+    text-align: start;
+  }
+
+  .head:disabled {
+    opacity: 1;
+  }
+
+  section:not(.open) .head {
+    background: var(--surface-2);
+  }
+
+  section:not(.open) .head:hover {
+    background: var(--surface-3);
+  }
+
+  .avatar {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--account) 20%, var(--surface-1));
+    color: color-mix(in srgb, var(--account) 60%, var(--text));
+    font-weight: 600;
+    font-size: 16px;
+  }
+
+  .who {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sender,
+  .second {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  strong {
+    font-weight: 600;
+  }
+
+  .address,
+  .second,
+  time {
+    color: var(--text-2);
+    font-size: 13px;
+  }
+
+  .address {
+    padding-left: 6px;
+  }
+
+  time {
+    flex: none;
+  }
+
+  .notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 6px 0;
+    padding: 4px 6px 4px 16px;
+    border-radius: 16px;
+    background: var(--surface-3);
+    color: var(--text-2);
+  }
+
+  .notice span {
+    flex: 1;
+  }
+
+  iframe {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    margin-top: 6px;
+    border: 0;
+    border-radius: 16px;
+    background: #fff;
+  }
+
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 12px;
+  }
+
+  .attachments li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    height: 40px;
+    padding: 0 16px 0 12px;
+    border-radius: 12px;
+    background: var(--surface-3);
+  }
+
+  .attachments span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .attachments small {
+    flex: none;
+    color: var(--text-2);
+  }
+
+  .answer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 20px 20px;
+  }
+
+  .tonal {
+    padding: 0 20px 0 14px;
+    background: var(--surface-3);
+  }
+
+  .tonal:hover {
+    background: var(--surface-4);
+  }
+
+  @media (max-width: 720px) {
+    .toolbar {
+      padding: 0 4px;
+    }
+
+    h1 {
+      padding: 0 20px 8px;
+      font-size: 21px;
+    }
+
+    .messages {
+      padding: 0 8px;
+    }
+
+    .answer {
+      padding: 12px 12px calc(12px + var(--inset-bottom));
+    }
+
+    .tonal {
+      flex: 1;
+    }
+  }
+</style>

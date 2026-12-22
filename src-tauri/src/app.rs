@@ -2,8 +2,13 @@ use std::sync::Arc;
 
 use almanacc_core::{
     APP_NAME, Error,
-    model::{Account, MessageSummary, SyncRun, SyncTrigger},
+    model::{
+        Account, Calendar, Contact, Conversation, Draft, Event, Folder, MailChange, Message,
+        MessageState, SyncRun, SyncTrigger, Task, TaskList, ThreadRef, UnreadCount,
+    },
     sanitize::{RemoteImages, is_openable, sanitize},
+    storage::Database,
+    sync,
 };
 use almanacc_providers::profile::Profile;
 use serde::{Serialize, Serializer};
@@ -59,36 +64,73 @@ fn app_info(profile: ProfileState<'_>) -> CommandResult<AppInfo> {
     })
 }
 
-#[tauri::command]
-async fn set_demo_mode(profile: ProfileState<'_>, enabled: bool) -> CommandResult<()> {
-    profile.set_demo_mode(enabled)?;
-    if enabled && profile.active()?.messages(1, 0)?.is_empty() {
-        profile.sync(SyncTrigger::App, true).await?;
+#[tauri::command(async)]
+fn set_demo_mode(profile: ProfileState<'_>, enabled: bool) -> CommandResult<()> {
+    Ok(profile.set_demo_mode(enabled)?)
+}
+
+/// Defines commands that pass their arguments to a method of the active database.
+macro_rules! database_commands {
+    ($($name:ident($($argument:ident: $kind:ty),*) -> $output:ty = $call:expr;)*) => {
+        $(#[tauri::command(async)]
+        fn $name(profile: ProfileState<'_>, $($argument: $kind),*) -> CommandResult<$output> {
+            let call: fn(&Database, $($kind),*) -> almanacc_core::Result<$output> = $call;
+            Ok(call(profile.active()?, $($argument),*)?)
+        })*
+    };
+}
+
+database_commands! {
+    accounts() -> Vec<Account> = |db| db.accounts();
+    folders() -> Vec<Folder> = |db| db.folders();
+    unread_counts() -> Vec<UnreadCount> = |db| db.unread_counts();
+    conversations(mailbox: String, account_id: Option<i64>, limit: u32, offset: u32)
+        -> Vec<Conversation> = |db, mailbox, account, limit, offset| {
+            db.conversations(&mailbox, account, limit, offset)
+        };
+    search_messages(query: String, limit: u32) -> Vec<Conversation> =
+        |db, query, limit| db.search(&query, limit);
+    thread(thread: ThreadRef, mailbox: String) -> Vec<Message> =
+        |db, thread, mailbox| db.thread(&thread, &mailbox);
+    change_threads(threads: Vec<ThreadRef>, mailbox: String, change: MailChange)
+        -> Vec<MessageState> = |db, threads, mailbox, change| {
+            db.change_threads(&threads, &mailbox, &change)
+        };
+    restore_messages(states: Vec<MessageState>) -> () = |db, states| db.restore_messages(&states);
+    draft(id: i64) -> Draft = |db, id| db.draft(id);
+    save_draft(draft: Draft) -> i64 = |db, draft| db.save_draft(&draft, sync::now());
+    delete_draft(id: i64) -> () = |db, id| db.delete_draft(id);
+    contacts(text: String, limit: u32) -> Vec<Contact> = |db, text, limit| db.contacts(&text, limit);
+    calendars() -> Vec<Calendar> = |db| db.calendars();
+    set_calendar_visible(id: i64, visible: bool) -> () =
+        |db, id, visible| db.set_calendar_visible(id, visible);
+    events(from: i64, to: i64, from_date: String, to_date: String) -> Vec<Event> =
+        |db, from, to, from_date, to_date| db.events((from, to), (&from_date, &to_date));
+    save_event(event: Event) -> i64 = |db, event| db.save_event(&event);
+    delete_event(id: i64) -> () = |db, id| db.delete_event(id);
+    task_lists() -> Vec<TaskList> = |db| db.task_lists();
+    tasks() -> Vec<Task> = |db| db.tasks();
+    save_task(task: Task) -> i64 = |db, task| db.save_task(&task);
+    delete_task(id: i64) -> () = |db, id| db.delete_task(id);
+}
+
+/// Sends a draft. Only demo accounts exist so far, and their mail goes nowhere.
+#[tauri::command(async)]
+fn send_draft(profile: ProfileState<'_>, id: i64) -> CommandResult<()> {
+    if !profile.demo_mode()? {
+        return Err(Error::Invalid("this version cannot send mail yet").into());
     }
-    Ok(())
+    Ok(profile.active()?.mark_draft_sent(id, sync::now())?)
 }
 
 #[tauri::command(async)]
-fn accounts(profile: ProfileState<'_>) -> CommandResult<Vec<Account>> {
-    Ok(profile.active()?.accounts()?)
+fn ui_state(profile: ProfileState<'_>) -> CommandResult<Option<String>> {
+    Ok(profile.ui_state()?)
 }
 
 #[tauri::command(async)]
-fn messages(
-    profile: ProfileState<'_>,
-    limit: u32,
-    offset: u32,
-) -> CommandResult<Vec<MessageSummary>> {
-    Ok(profile.active()?.messages(limit, offset)?)
-}
-
-#[tauri::command(async)]
-fn search_messages(
-    profile: ProfileState<'_>,
-    query: &str,
-    limit: u32,
-) -> CommandResult<Vec<MessageSummary>> {
-    Ok(profile.active()?.search(query, limit)?)
+fn set_ui_state(profile: ProfileState<'_>, state: &str) -> CommandResult<()> {
+    Ok(profile.set_ui_state(state)?)
 }
 
 #[tauri::command(async)]
@@ -179,8 +221,29 @@ pub fn run() {
             app_info,
             set_demo_mode,
             accounts,
-            messages,
+            folders,
+            unread_counts,
+            conversations,
             search_messages,
+            thread,
+            change_threads,
+            restore_messages,
+            draft,
+            save_draft,
+            delete_draft,
+            send_draft,
+            contacts,
+            calendars,
+            set_calendar_visible,
+            events,
+            save_event,
+            delete_event,
+            task_lists,
+            tasks,
+            save_task,
+            delete_task,
+            ui_state,
+            set_ui_state,
             message_frame,
             sync_now,
             sync_runs,
@@ -205,8 +268,10 @@ pub fn run() {
                 let link_app = app.handle().clone();
                 window
                     .title(APP_NAME)
-                    .inner_size(1200.0, 780.0)
+                    .inner_size(1320.0, 840.0)
                     .min_inner_size(420.0, 480.0)
+                    // The page handles dropped files itself.
+                    .disable_drag_drop_handler()
                     .on_new_window(move |url, _features| {
                         open_externally(&link_app, &url);
                         tauri::webview::NewWindowResponse::Deny

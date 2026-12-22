@@ -129,6 +129,27 @@ pub fn sanitize(untrusted: &str, images: RemoteImages) -> Sanitized {
     }
 }
 
+/// The first `limit` characters of the text in untrusted HTML, on one line.
+pub fn plain_text(untrusted: &str, limit: usize) -> String {
+    // A space between blocks keeps their words apart.
+    let spaced = untrusted.replace('<', " <");
+    let text = Builder::empty()
+        .clean_content_tags(HashSet::from(["script", "style"]))
+        .clean(&spaced)
+        .to_string();
+    let mut line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (entity, character) in [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&nbsp;", " "),
+        ("&amp;", "&"),
+    ] {
+        line = line.replace(entity, character);
+    }
+    line.chars().take(limit).collect()
+}
+
 /// Drops declarations whose value calls a function other than a color or `calc`. The property list
 /// alone does not check values, so `width: url(...)` would pass it.
 fn safe_declarations(style: &str) -> String {

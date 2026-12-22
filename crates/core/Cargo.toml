@@ -10,6 +10,7 @@ ammonia = "4.2"
 async-trait.workspace = true
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde.workspace = true
+serde_json = "1"
 thiserror.workspace = true
 
 [dev-dependencies]

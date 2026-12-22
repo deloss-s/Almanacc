@@ -10,8 +10,12 @@ export default ts.config(
   svelte.configs.recommended,
   { languageOptions: { globals: globals.browser } },
   {
-    files: ['**/*.svelte'],
+    files: ['**/*.svelte', '**/*.svelte.ts'],
     languageOptions: { parserOptions: { parser: ts.parser } },
-    rules: { 'svelte/no-at-html-tags': 'error' },
+    rules: {
+      'svelte/no-at-html-tags': 'error',
+      // Dates and sets here are replaced, never changed in place.
+      'svelte/prefer-svelte-reactivity': 'off',
+    },
   },
 )

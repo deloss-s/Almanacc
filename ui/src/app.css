@@ -1,44 +1,70 @@
-/* Design tokens from GFiles (web/style.css). Milestone 1 builds the full design system on them. */
+/* Design tokens from GFiles (web/style.css). */
 :root {
   --bg: #f6f8fc;
   --surface-1: #ffffff;
+  --surface-2: #f3f6fb;
   --surface-3: #e9eef6;
-  --hover: rgba(31, 31, 31, 0.06);
+  --surface-4: #dde3ea;
+  --surface-raised: #ffffff;
+  --hover: rgb(31 31 31 / 0.06);
   --selected: #c2e7ff;
   --selected-text: #001d35;
   --text: #1f1f1f;
   --text-2: #444746;
+  --text-3: #5f6368;
+  --outline: #c4c7c5;
   --outline-variant: #e1e3e1;
   --primary: #0b57d0;
+  --on-primary: #ffffff;
   --primary-container: #d3e3fd;
   --on-primary-container: #041e49;
+  --star: #e37400;
   --danger: #b3261e;
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.2), 0 1px 3px 1px rgba(0, 0, 0, 0.1);
+  --inverse: #313033;
+  --on-inverse: #f4eff4;
+  --inverse-primary: #a8c7fa;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.2), 0 1px 3px 1px rgb(0 0 0 / 0.1);
+  --shadow-3: 0 4px 8px 3px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.2);
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  color-scheme: light dark;
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+  --font: "Roboto Flex Variable", system-ui, sans-serif;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111318;
-    --surface-1: #1b1d22;
-    --surface-3: #282b32;
-    --hover: rgba(227, 227, 227, 0.07);
-    --selected: #0c4a72;
-    --selected-text: #d1e9ff;
-    --text: #e3e3e3;
-    --text-2: #c4c7c5;
-    --outline-variant: #33363c;
-    --primary: #a8c7fa;
-    --primary-container: #0842a0;
-    --on-primary-container: #d3e3fd;
-    --danger: #f2b8b5;
-    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px 1px rgba(0, 0, 0, 0.3);
-  }
+:root[data-theme="dark"] {
+  --bg: #111318;
+  --surface-1: #1b1d22;
+  --surface-2: #202329;
+  --surface-3: #282b32;
+  --surface-4: #33363d;
+  --surface-raised: #282b32;
+  --hover: rgb(227 227 227 / 0.07);
+  --selected: #0c4a72;
+  --selected-text: #d1e9ff;
+  --text: #e3e3e3;
+  --text-2: #c4c7c5;
+  --text-3: #a0a3a1;
+  --outline: #5c6067;
+  --outline-variant: #33363c;
+  --primary: #a8c7fa;
+  --on-primary: #062e6f;
+  --primary-container: #0842a0;
+  --on-primary-container: #d3e3fd;
+  --star: #fdd663;
+  --danger: #f2b8b5;
+  --inverse: #e6e1e5;
+  --on-inverse: #313033;
+  --inverse-primary: #0b57d0;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.5), 0 1px 3px 1px rgb(0 0 0 / 0.3);
+  --shadow-3: 0 4px 10px 3px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline) transparent;
 }
 
 html,
@@ -52,16 +78,278 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.45 'Google Sans Flex Variable', system-ui, sans-serif;
+  font: 14px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+  font-weight: inherit;
+  font-size: inherit;
+  list-style: none;
+}
+
+input,
+textarea,
+[contenteditable] {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--text-2);
+  transition: background 0.15s;
+}
+
+.icon-button:hover:enabled {
+  background: var(--hover);
+}
+
+.icon-button.accent {
+  color: var(--star);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 20px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.button.text {
+  padding: 0 14px;
+  color: var(--primary);
+}
+
+.button.text:hover {
+  background: var(--hover);
+}
+
+.button.filled {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.button.danger {
+  color: var(--danger);
+}
+
+.new-button {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 12px;
+  height: 56px;
+  padding: 0 22px 0 18px;
+  border-radius: 16px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-weight: 550;
+  font-size: 15px;
+  box-shadow: var(--shadow-1);
+  transition: box-shadow 0.2s var(--ease);
+}
+
+.new-button:hover {
+  box-shadow: var(--shadow-3);
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 20px;
+  text-align: start;
+  transition: background 0.15s;
+}
+
+.nav-item:hover {
+  background: var(--hover);
+}
+
+.nav-item[aria-current="true"] {
+  background: var(--selected);
+  color: var(--selected-text);
+  font-weight: 600;
+}
+
+.nav-item > .label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checkbox {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 2px solid var(--color, var(--primary));
+  border-radius: 5px;
+  appearance: none;
+  cursor: pointer;
+}
+
+.checkbox:checked {
+  background: var(--color, var(--primary));
+}
+
+/* A tick drawn with borders, so that it needs no image. */
+.checkbox:checked::after {
+  content: "";
+  display: block;
+  width: 5px;
+  height: 10px;
+  margin: 0 auto;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.5px) rotate(45deg);
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 16px 4px;
+  color: var(--text-2);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.surface {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--surface-1);
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.field > :is(input, select, textarea) {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.field > textarea {
+  resize: vertical;
+}
+
+/* WebKit ignores the height of native selects. */
+select {
+  padding-right: 32px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23808080'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") !important;
+  background-position: right 8px center !important;
+  background-size: 20px !important;
+  background-repeat: no-repeat !important;
+  appearance: none;
+  cursor: pointer;
+}
+
+.empty {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  padding: 24px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+/* Phones: iOS and Android zoom in on inputs with smaller text. */
+@media (max-width: 720px) {
+  .field > :is(input, select, textarea) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }
