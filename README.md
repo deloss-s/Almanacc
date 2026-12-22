@@ -91,7 +91,8 @@ What you can try in the demo:
 
 - **Mail:** read, search, archive, star, move, write, reply and forward. You can undo a move, and undo
   sending for a few seconds. Messages are "sent" only inside the demo.
-- **Calendar:** day, week, month and agenda. Click an empty time to add an event, and drag an event to
+- **Calendar:** day, week, month and agenda, on a phone also three days. Swipe sideways, or use two fingers on a
+  trackpad, to turn the pages. Click an empty time to add an event, and drag an event to
   move it or to change its length.
 - **Tasks:** a section of their own with a card for each list. They can also stand beside the calendar. Tasks with a
   date appear in the calendar with a round box. A click on the box completes the task, a click on the title opens it.
@@ -223,6 +224,7 @@ Every device needs its own sign-in. To take the access back, open
 |---|---|
 | "Access blocked" or `access_denied` | Add the address under **Audience → Test users**. |
 | Tasks or contacts are missing for an account that you added earlier | Enable the Google Tasks API or the People API from Part A, step 3. Then open the account, press **Sign in again** and tick the boxes. |
+| “No connection” stays | The app tries again at least once a minute. Open the account to see which server does not answer. |
 | You have to sign in every week | The project still has the status **Testing**. Follow Part B. |
 | **Publish app** cannot be pressed | Fill in all links under **Branding**, as in Part B. |
 | "API has not been used in project" or "is disabled" | Enable the API from Part A, step 3, and wait a few minutes. |

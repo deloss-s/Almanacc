@@ -74,7 +74,7 @@
     <IconButton icon="menu" label={t('panel.toggle')} onclick={togglePanel} />
     <h1>{only?.name ?? t('section.tasks')}</h1>
   </div>
-  <div class={['surface page', { single: only }]}><TaskLists only={only?.id} /></div>
+  <div class="surface page"><TaskLists only={only?.id} /></div>
   {#if app.narrow}
     <button type="button" class="new-button floating" onclick={() => createTask()}>
       <Icon name="add" />
@@ -101,11 +101,6 @@
     min-height: 0;
     padding: 16px;
     overflow-y: auto;
-  }
-
-  .single > :global(*) {
-    max-width: 720px;
-    margin: 0 auto;
   }
 
   .new-button {

@@ -189,7 +189,7 @@
   onkeydown={(event) => event.key === 'Escape' && (drag = undefined)}
 />
 
-<div class="time-grid" bind:this={scroller} style:--days={days.length} style:--hour={`${HOUR}px`}>
+<div class={['time-grid', { dense: app.narrow && days.length > 3 }]} bind:this={scroller} style:--days={days.length} style:--hour={`${HOUR}px`}>
   <div class="head">
     <div class="corner">{zone}</div>
     {#each days as day, index (day.getTime())}
@@ -247,7 +247,7 @@
                 if (!swallowClick) openFrom(event, click)
               }}
             >
-              <strong>{event.title || t('calendar.noTitle')}{minutes < 50 ? ',' : ''}</strong>
+              <strong>{event.title || t('calendar.noTitle')}</strong>
               <span>{timeText(event)}</span>
               {#if event.location && minutes >= 90}<span>{event.location}</span>{/if}
               {#if canEdit(event) && event.id !== null}
@@ -449,9 +449,78 @@
     white-space: nowrap;
   }
 
+  .event.short strong::after {
+    content: ',';
+  }
+
   .event.dragged {
     z-index: 3;
     box-shadow: var(--shadow-3);
+  }
+
+  /* A week on a phone: narrow columns, so the titles take every line, and the card has the time. */
+  .dense .head,
+  .dense .body {
+    padding-right: 4px;
+  }
+
+  .dense .head {
+    grid-template-columns: 42px repeat(var(--days), minmax(0, 1fr));
+  }
+
+  .dense .body {
+    grid-template-columns: 42px minmax(0, 1fr);
+  }
+
+  .dense .hours {
+    font-size: 10px;
+  }
+
+  .dense .hours span {
+    right: 5px;
+  }
+
+  .dense .corner {
+    padding-right: 4px;
+    font-size: 9px;
+  }
+
+  .dense .all-day {
+    padding-right: 2px;
+  }
+
+  .dense .all-day :global(.chip) {
+    font-size: 11px;
+  }
+
+  .dense .all-day :global(.check) {
+    width: 18px;
+  }
+
+  .dense .event {
+    padding: 2px 3px;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .dense .event strong {
+    flex: 0 1 auto;
+    max-height: none;
+    font-weight: 550;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dense .event.short strong {
+    white-space: nowrap;
+  }
+
+  .dense .event.short strong::after {
+    content: none;
+  }
+
+  .dense .event span {
+    display: none;
   }
 
   .edge {
@@ -511,6 +580,10 @@
 
     .events {
       right: 3px;
+    }
+
+    .dense .events {
+      right: 1px;
     }
 
     .day > button span {

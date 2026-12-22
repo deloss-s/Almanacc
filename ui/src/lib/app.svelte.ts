@@ -8,7 +8,7 @@ import * as api from "./api";
 import { t } from "./i18n";
 
 export type Section = "mail" | "calendar" | "contacts" | "tasks" | "accounts";
-export type CalendarView = "day" | "week" | "month" | "agenda";
+export type CalendarView = "day" | "threeDays" | "week" | "month" | "agenda";
 export type SwipeAction = "archive" | "trash" | "read" | "star" | "none";
 
 const defaults = {
@@ -190,7 +190,7 @@ export function onHubEvent(event: api.HubEvent) {
 
 /** Says in the user's words why an account does not sync. */
 export function problemText(problem: string, kind: string): string {
-  if (problem === "offline") return t("problem.offline");
+  if (problem.startsWith("offline")) return t("problem.offline");
   if (problem.startsWith("signIn:"))
     return t(kind === "google" ? "problem.signInAgain" : "problem.signIn");
   if (problem.startsWith("certificate:")) return t("problem.certificate");

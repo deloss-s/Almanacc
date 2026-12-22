@@ -209,6 +209,7 @@
   "account.remove": "Remove account",
   "account.removeConfirm": "Remove {address}? Its mail and password are deleted from this device. The server keeps the mail. Changes that were not sent yet are lost.",
   "problem.offline": "No connection",
+  "problem.offlineDetail": "Server: {server}. The app tries again by itself.",
   "problem.signIn": "The sign-in was refused. Check the password.",
   "problem.certificate": "The certificate of the server is not trusted",
   "problem.other": "Problem: {reason}",

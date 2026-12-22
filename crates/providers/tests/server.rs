@@ -536,7 +536,10 @@ async fn going_offline() {
     let id = app.write("ann@example.com", "Written offline");
     app.send(id);
     eventually("the account is offline", || {
-        app.database().accounts().unwrap()[0].problem.as_deref() == Some("offline")
+        app.database().accounts().unwrap()[0]
+            .problem
+            .as_ref()
+            .is_some_and(|problem| problem.starts_with("offline:"))
     })
     .await;
     assert_eq!(app.subjects("outbox"), ["Written offline"]);
