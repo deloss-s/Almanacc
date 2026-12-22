@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the installers of all systems on a Mac and puts them into /installers.
-# Each file has a fixed name, so a new build replaces the old one, and only once it has worked.
+# The names have the version. A new build replaces the old file of its system, and only once it has worked.
 #   npm run installers             all of them
 #   npm run installers -- windows  only one: macos, windows or android
 set -euo pipefail
@@ -14,9 +14,18 @@ fi
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 newest() { ls -d "$1"/* | sort -V | tail -1; }
 
+version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+
 mkdir -p installers
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# Puts a finished file in the place of all older ones of the same system.
+publish() {
+  local name="Almanacc-$version-$2"
+  mv "$1" "installers/$name"
+  find installers -maxdepth 1 -type f -name "Almanacc-*$2" ! -name "$name" -delete
+}
 
 android() {
   export NDK_HOME="${NDK_HOME:-$(newest "$ANDROID_HOME/ndk")}"
@@ -26,7 +35,7 @@ android() {
     --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
     --v4-signing-enabled false --out "$work/Almanacc-Android.apk" \
     src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
-  mv "$work/Almanacc-Android.apk" installers/
+  publish "$work/Almanacc-Android.apk" Android.apk
 }
 
 windows() {
@@ -34,7 +43,7 @@ windows() {
   rm -f "$out"/*-setup.exe
   npx tauri build --target x86_64-pc-windows-gnu --bundles nsis --ci </dev/null
   cp "$out"/*-setup.exe "$work/setup.exe"
-  mv "$work/setup.exe" installers/Almanacc-Windows-setup.exe
+  publish "$work/setup.exe" Windows-setup.exe
 }
 
 macos() {
@@ -43,7 +52,7 @@ macos() {
   # With CI set, nothing asks the Finder to arrange the icons. It can keep the build waiting forever.
   CI=true npx tauri build --bundles dmg --ci </dev/null
   cp "$out"/*.dmg "$work/Almanacc.dmg"
-  mv "$work/Almanacc.dmg" installers/Almanacc-macOS.dmg
+  publish "$work/Almanacc.dmg" macOS.dmg
 }
 
 # One after another, because all of them write to dist. macOS comes last, because every build

@@ -30,9 +30,9 @@ Download the file for your system from [Releases](https://github.com/deloss-s/Al
 
 | File | For | State |
 |---|---|---|
-| `Almanacc-macOS.dmg` | Macs with an Apple chip | works |
-| `Almanacc-Windows-setup.exe` | 64-bit Windows | builds, but has never been started on Windows |
-| `Almanacc-Android.apk` | 64-bit phones | new: accounts work, but were tried only on an emulator. No notifications yet |
+| `Almanacc-<version>-macOS.dmg` | Macs with an Apple chip | works |
+| `Almanacc-<version>-Windows-setup.exe` | 64-bit Windows | builds, but has never been started on Windows |
+| `Almanacc-<version>-Android.apk` | 64-bit phones | new: accounts work, but were tried only on an emulator. No notifications yet |
 
 The files are not signed by a registered developer, so the system warns when you open them. On macOS, try to open
 the app once, then choose **System Settings → Privacy & Security → Open Anyway**. On Windows choose **More info →
@@ -447,9 +447,9 @@ npm run installers
 
 | File | For |
 |---|---|
-| `Almanacc-macOS.dmg` | Macs with an Apple chip |
-| `Almanacc-Windows-setup.exe` | 64-bit Windows |
-| `Almanacc-Android.apk` | 64-bit phones |
+| `Almanacc-<version>-macOS.dmg` | Macs with an Apple chip |
+| `Almanacc-<version>-Windows-setup.exe` | 64-bit Windows |
+| `Almanacc-<version>-Android.apk` | 64-bit phones |
 
 To build only one of them, add its name: `npm run installers -- windows`, `macos` or `android`.
 
