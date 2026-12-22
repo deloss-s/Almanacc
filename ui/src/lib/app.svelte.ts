@@ -1,7 +1,8 @@
+import { accountsWith, sectionsFor, type AccountKind } from "./accounts";
 import * as api from "./api";
 import { t } from "./i18n";
 
-export type Section = "mail" | "calendar" | "tasks";
+export type Section = "mail" | "calendar" | "tasks" | "accounts";
 export type CalendarView = "day" | "week" | "month" | "agenda";
 export type SwipeAction = "archive" | "trash" | "read" | "star" | "none";
 
@@ -43,8 +44,9 @@ export const app = $state({
   systemDark: dark.matches,
   drawerOpen: false,
   settingsOpen: false,
-  /** The account to change, or "new". */
-  accountOpen: undefined as api.Account | "new" | undefined,
+  /** The account to change, or the kind of a new one if it is chosen already. */
+  accountOpen: undefined as
+    { account?: api.Account; kind?: AccountKind } | undefined,
   syncing: false,
   shortcutsOpen: false,
   snackbar: undefined as Snackbar | undefined,
@@ -115,6 +117,7 @@ let changeTimer: ReturnType<typeof setTimeout> | undefined;
 export function onHubEvent(event: api.HubEvent) {
   switch (event.kind) {
     case "mailChanged":
+    case "calendarChanged":
       // A first sync reports many changes one after another.
       changeTimer ??= setTimeout(() => {
         changeTimer = undefined;
@@ -146,11 +149,31 @@ export function onHubEvent(event: api.HubEvent) {
 }
 
 /** Says in the user's words why an account does not sync. */
-export function problemText(problem: string): string {
+export function problemText(problem: string, kind: string): string {
   if (problem === "offline") return t("problem.offline");
-  if (problem.startsWith("signIn:")) return t("problem.signIn");
+  if (problem.startsWith("signIn:")) 
+    return t(kind === "google" ? "problem.signInAgain" : "problem.signIn");
   if (problem.startsWith("certificate:")) return t("problem.certificate");
   return t("problem.other", { reason: problem });
+}
+
+export const mailAccounts = () => accountsWith(app.accounts, "mail");
+export const calendarAccounts = () => accountsWith(app.accounts, "calendar");
+
+export const sections = () =>
+  sectionsFor(app.accounts, app.info?.demoMode === true);
+
+/** The section on the screen. The chosen one may have nothing to show any more. */
+export function currentSection(): Section {
+  const { section } = app.prefs;
+  const available = sections();
+  if (section === "accounts") return section;
+  // The tasks have a screen of their own only on a phone.
+  if (section === "tasks" && available.tasks)
+    return app.narrow ? section : "calendar";
+  if (section !== "tasks" && available[section]) return section;
+  if (available.mail) return "mail";
+  return available.calendar ? "calendar" : "accounts";
 }
 
 export const account = (id: number) =>

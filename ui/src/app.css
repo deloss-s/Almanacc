@@ -133,8 +133,8 @@ textarea,
   display: grid;
   flex: none;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   color: var(--text-2);
   transition: background 0.15s;
@@ -153,15 +153,15 @@ textarea,
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 20px;
-  border-radius: 20px;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 18px;
   font-weight: 550;
   white-space: nowrap;
 }
 
 .button.text {
-  padding: 0 14px;
+  padding: 0 12px;
   color: var(--primary);
 }
 
@@ -182,9 +182,9 @@ textarea,
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  gap: 12px;
-  height: 56px;
-  padding: 0 22px 0 18px;
+  gap: 10px;
+  height: 50px;
+  padding: 0 20px 0 16px;
   border-radius: 16px;
   background: var(--primary-container);
   color: var(--on-primary-container);
@@ -201,11 +201,11 @@ textarea,
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 20px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
   text-align: start;
   transition: background 0.15s;
 }
@@ -256,8 +256,8 @@ textarea,
 
 [role="switch"] {
   position: relative;
-  width: 48px;
-  height: 28px;
+  width: 44px;
+  height: 26px;
   margin: 0;
   border: 2px solid var(--outline);
   border-radius: 14px;
@@ -270,7 +270,7 @@ textarea,
   content: "";
   position: absolute;
   inset: 4px auto 4px 4px;
-  width: 16px;
+  width: 14px;
   border-radius: 50%;
   background: var(--text-2);
   transition: transform 0.15s var(--ease);
@@ -283,15 +283,15 @@ textarea,
 
 [role="switch"]:checked::after {
   background: var(--on-primary);
-  transform: translateX(20px);
+  transform: translateX(18px);
 }
 
 .panel-title {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 8px 16px 4px;
+  min-height: 36px;
+  padding: 6px 14px 4px;
   color: var(--text-2);
   font-weight: 600;
   font-size: 13px;
@@ -308,7 +308,7 @@ textarea,
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-radius: 28px;
+  border-radius: 24px;
   background: var(--surface-1);
 }
 
@@ -321,8 +321,8 @@ textarea,
 
 .field > :is(input, select, textarea) {
   width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
+  min-height: 40px;
+  padding: 8px 12px;
   border: 1px solid var(--outline);
   border-radius: 12px;
   background: transparent;
@@ -374,6 +374,26 @@ select {
 
 /* Phones: iOS and Android zoom in on inputs with smaller text. */
 @media (max-width: 720px) {
+  /* Fingers need more room than a mouse. */
+  .icon-button {
+    width: 40px;
+    height: 40px;
+  }
+
+  .button,
+  .nav-item {
+    height: 40px;
+    border-radius: 20px;
+  }
+
+  .new-button {
+    height: 56px;
+  }
+
+  .field > :is(input, select, textarea) {
+    min-height: 44px;
+  }
+
   .field > :is(input, select, textarea) {
     font-size: 16px;
   }

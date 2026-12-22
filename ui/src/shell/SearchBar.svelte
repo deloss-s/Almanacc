@@ -49,7 +49,7 @@
     flex: 1;
     align-items: center;
     max-width: 720px;
-    height: 48px;
+    height: 44px;
     padding: 0 4px;
     border-radius: 24px;
     background: var(--surface-3);

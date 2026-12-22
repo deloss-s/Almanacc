@@ -30,6 +30,8 @@ pub struct Outgoing {
     pub raw: Vec<u8>,
     /// What the sender keeps. It also names the hidden recipients.
     pub own_copy: Vec<u8>,
+    /// The conversation that the message belongs to here.
+    pub thread_id: String,
 }
 
 /// Carries out one operation and records the outcome.
@@ -219,9 +221,8 @@ impl Attempt<'_> {
     }
 
     fn postpone(&self, operation: &Operation, error: Error) -> Result<()> {
-        let pause = (FIRST_PAUSE << operation.attempts.min(10)).min(LONGEST_PAUSE);
         self.database
-            .postpone_operation(operation, self.now + pause)?;
+            .postpone_operation(operation, self.now + pause(operation.attempts))?;
         match error {
             Error::Offline(_) | Error::SignIn(_) | Error::Certificate { .. } => Err(error),
             _ => Ok(()),
@@ -245,6 +246,11 @@ impl Attempt<'_> {
         self.database
             .reject_operation(self.account_id, operation, &notice, self.now)
     }
+}
+
+/// How long to wait after a failed attempt, in seconds.
+pub(crate) fn pause(attempts: u32) -> i64 {
+    (FIRST_PAUSE << attempts.min(10)).min(LONGEST_PAUSE)
 }
 
 /// The message of an operation. Without one, the operation has nothing to do.

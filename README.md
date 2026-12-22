@@ -3,9 +3,9 @@
 A personal mail, calendar and tasks app for macOS, Windows and Android. It talks directly to your
 mail and calendar providers. There is no server in between, no telemetry and no app account.
 
-**Status: milestone 2 of 7.** On macOS the app works with real mail accounts over IMAP and SMTP. This was
-tested with a local mail server, not yet with iCloud or a server on the internet. Calendar and Tasks
-still work only with generated demo data. Android has only the demo so far.
+**Status: in development.** On macOS the app works with mail over IMAP and SMTP, and with Gmail and Google
+Calendar. This was tested with a local mail server and with a stand-in for Google, not yet with real iCloud
+or Google accounts. Tasks work only with generated demo data. Android has only the demo so far.
 
 | Light | Dark |
 |---|---|
@@ -20,7 +20,7 @@ still work only with generated demo data. Android has only the demo so far.
 | iCloud | macOS | planned | not offered by Apple | now, calendar in milestone 3 |
 | Self-hosted mail | macOS | planned (CalDAV) | planned (CalDAV) | now, the rest in milestone 3 |
 | CalDAV, such as Radicale | none | planned | planned | milestone 3 |
-| Google | planned | planned | planned | milestone 4 |
+| Google | macOS | macOS | planned | now, tasks later |
 | Outlook | planned | planned | planned | milestone 5 |
 
 ## 2. Install and first launch
@@ -28,9 +28,13 @@ still work only with generated demo data. Android has only the demo so far.
 There are no ready installers yet. Build the app as described in [Development](#11-development).
 
 1. Open the app.
-2. Press **Add account** and follow [iCloud](#5-icloud) or [self-hosted mail](#6-self-hosted-mail).
+2. Choose the kind of account and follow [Google](#3-google-setup), [iCloud](#5-icloud) or
+   [self-hosted mail](#6-self-hosted-mail).
 3. To look around first, press **Try the demo**. The app fills with generated mail from two invented
-   accounts. To go back, open **Settings** and press **Leave demo**.
+   accounts. To go back, open **Accounts** and press **Leave demo**.
+
+**Accounts** in the left bar lists what is connected. Open an account to change it, or to switch its mail or
+calendar on or off. What is already on the computer stays there while a service is off.
 
 The first sync loads the last 90 days of mail. Older mail loads when you scroll down or search. When you
 close the window, the app stays in the menu bar and keeps checking for mail. You can turn that off in
@@ -49,13 +53,43 @@ What you can try in the demo:
 - **On a phone:** swipe a message to archive or delete it. You can change both swipes in **Settings**.
 - **Keyboard:** press `?` to see all shortcuts.
 
-Not there yet: repeating events and reminders that ring.
+Not there yet: creating repeating events, and reminders that ring. Repeating events from Google appear, but a
+change applies only to the one date that you edit.
 
 ## 3. Google setup
 
-Google sign-in arrives in milestone 4, together with the full step-by-step guide.
+*Checked with Google's documentation: December 2026.*
 
-### Optional: stop the weekly sign-in
+Google Cloud is Google's site for developers. A project there is a registration card for this app. It holds
+no mail and no code. The client file from that project tells Google which app is asking. It gives no
+access until you sign in and allow it. All of this is free and needs no payment card. You do it
+once. Adding an account afterwards takes about a minute.
+
+### Part A: required setup
+
+1. Create a project: <https://console.cloud.google.com/projectcreate>.
+2. Check that the new project is selected at the top of the page.
+3. Open these two pages and press **Enable** on each:
+   [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) and
+   [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com).
+   Google then says that you may need to create credentials. That is a hint, not an error. Do not press
+   **Create credentials** there.
+4. Open <https://console.cloud.google.com/auth/overview> and press **Get started**. Enter the app name
+   `Almanacc` and your email address, choose the audience **External**, enter a contact address, accept
+   the policy and press **Create**.
+5. Open **Audience**. Under **Test users**, press **Add users**, enter every Google address that you want to
+   connect, and press **Save**.
+6. Open **Clients** and press **Create client**. Choose the type **Desktop app**, call it `Almanacc` and
+   press **Create**. Download the JSON file at once, because Google shows the secret only this one time.
+7. Keep the file in your password manager. Do not send it to anyone and do not commit it.
+8. In Almanacc open **Accounts → Add account → Google account** and press **Choose the client file…**.
+
+This is enough to use the app. Google will ask you to sign in again every 7 days. Part B removes that.
+
+> Google also offers the audience **Personal**. It has no 7-day limit, but only the one account that
+> created the project can sign in, and the choice cannot be changed later. Not tested with Almanacc.
+
+### Part B: optional, stop the weekly sign-in
 
 While your Google project has the status **Testing**, Google asks you to sign in again every 7 days. To
 stop that, publish the project. Google first wants links to a public home page and a privacy policy. The
@@ -88,11 +122,48 @@ app itself never uses these pages. They are ready in the `docs` folder.
 
 **Publish**
 
-1. Open **Audience** and press **Publish app**. The status should change to **In production**.
-2. In Almanacc, sign in to Google again once. Only a new sign-in gets the long-lived access.
+1. Open **Audience**, press **Publish app** and confirm. The status should change to **In production**.
+2. In Almanacc open **Accounts**, choose the account and press **Sign in again**. Only a new sign-in gets the
+   long-lived access.
+
+You do not need to send the app for verification while fewer than 100 people use it. Google then keeps
+showing the warning about an unverified app, which is expected.
 
 > Not tested yet: whether Google accepts a `github.io` address as an authorized domain. If it does not,
 > put the same three files on a domain of your own and enter its addresses instead.
+
+### Part C: Android
+
+Google accounts do not work on Android yet. They arrive with milestone 6.
+
+### Part D: add an account
+
+1. In Almanacc open **Accounts → Add account → Google account** and press **Sign in with Google**. Your
+   browser opens.
+2. Choose the account and sign in. Almanacc never sees the password.
+3. On "Google hasn't verified this app" choose **Advanced → Go to Almanacc**. This is right for a client that
+   you created yourself. Do not do it for apps that you do not know.
+4. Tick the boxes for both Gmail and Calendar, and continue.
+5. Return to the app. The account appears under **Accounts**. Open it there to switch **Mail** or
+   **Calendar** on or off.
+
+Every device needs its own sign-in. To take the access back, open
+<https://myaccount.google.com/connections>.
+
+### Part E: when something does not work
+
+| Problem | What to do |
+|---|---|
+| "Access blocked" or `access_denied` | Add the address under **Audience → Test users**. |
+| You have to sign in every week | The project still has the status **Testing**. Follow Part B. |
+| **Publish app** cannot be pressed | Fill in all links under **Branding**, as in Part B. |
+| "API has not been used in project" or "is disabled" | Enable the API from Part A, step 3, and wait a few minutes. |
+| Mail or calendar is missing | Its box was not ticked. Open the account and press **Sign in again**. |
+| The client secret is lost | Create a new client of the type **Desktop app** and choose its file in the sign-in window. |
+| `redirect_uri_mismatch`, or the app refuses the file | The client has the wrong type. Create one of the type **Desktop app**. |
+| The sign-in ends after a password change | Google cancels access to mail then. Press **Sign in again**. |
+
+> Not tested yet with a real Google account, only with a stand-in for Google's servers.
 
 ## 4. Outlook
 
@@ -107,17 +178,17 @@ iCloud does not accept your normal Apple password in other apps. It needs a pass
 2. Open <https://account.apple.com> and sign in.
 3. Open **Sign-In and Security → App-Specific Passwords**.
 4. Create a password, call it `Almanacc`, and copy it.
-5. In Almanacc press **Add account**, choose **iCloud**, enter your iCloud address and paste the password.
+5. In Almanacc press **Add account**, choose **iCloud account**, enter your iCloud address and paste the password.
 
 If iCloud refuses the sign-in, check that you entered an address that ends in `@icloud.com`, `@me.com` or
 `@mac.com`. When you change your Apple password, Apple cancels all these passwords. Create a new one then
-and enter it under **Settings → Accounts → Edit**.
+and enter it under **Accounts**.
 
 > Not tested yet with a real iCloud account.
 
 ## 6. Self-hosted mail
 
-1. Press **Add account** and choose **Other mail account**.
+1. Press **Add account** and choose **Selfhosted Mail Account**.
 2. Enter your address and password. The app looks for the servers in the DNS records of your domain and in
    its autoconfig file.
 3. Check the servers that were found, or enter them yourself. Common values:
@@ -158,15 +229,15 @@ system decides the exact moment and can wait longer to save battery. If you stop
 | Windows | `%APPDATA%\io.github.deloss-s.almanacc` |
 | Android | the app's private storage |
 
-- `almanacc.sqlite` holds your mail and settings, and `files` holds attachments. `demo.sqlite` and
+- `almanacc.sqlite` holds your mail, calendars and settings, and `files` holds attachments. `demo.sqlite` and
   `demo-files` hold demo data.
-- Passwords are only in the system's keychain: Keychain on macOS, Credential Manager on Windows. The entries
+- Passwords, the Google sign-in and the Google client file are only in the system's keychain: Keychain on macOS, Credential Manager on Windows. The entries
   are called `io.github.deloss-s.almanacc`.
 - **The database is not encrypted by the app.** Turn on disk encryption: FileVault on macOS, BitLocker
   or Device encryption on Windows. Android encrypts its storage by itself.
 - Android backup is off, so mail is not copied to Google Drive or to a new phone.
 
-To remove everything, first remove your accounts in **Settings**, which also deletes their passwords. Then
+To remove everything, first remove your accounts in **Accounts**, which also deletes their passwords. Then
 delete the app and the folder above. On Android, uninstalling is enough.
 
 ## 10. Troubleshooting
@@ -175,6 +246,7 @@ delete the app and the folder above. On Android, uninstalling is enough.
 |---|---|
 | "The database was created by a newer version of the app" | You started an older build. Install the newer one again. |
 | "The sign-in was refused" | Click the message under the account name and enter the password again. iCloud needs an [app-specific password](#5-icloud). |
+| "Google asks you to sign in again" | Open the account and press **Sign in again**. If it happens every week, see [Part B](#part-b-optional-stop-the-weekly-sign-in). |
 | "No connection" | Nothing is lost. Changes and mail wait in the app and go out when the server answers. |
 | "The certificate of the server is not trusted" | See [Your own certificate](#6-self-hosted-mail). If you did not change the certificate, find out why it changed before you trust it. |
 | macOS asks for access to the keychain after an update | The app is not signed by a registered developer, so every new build looks like another app. Allow it, or remove the account and add it again. |
@@ -227,6 +299,20 @@ folder and sends nothing outside your computer. `brew install dovecot` installs 
 ALMANACC_DOVECOT=$(brew --prefix dovecot)/sbin/dovecot cargo test -p almanacc-providers --test server
 ```
 
+The Google tests use a small stand-in for Google that runs on your computer. You can also try the app with it.
+Start the stand-in, then a debug build that points to it. Sign in with any client file of the type
+"Desktop app" whose secret is `made-up`:
+
+```bash
+cargo test -p almanacc-providers --test google serve -- --ignored --nocapture
+```
+
+```bash
+ALMANACC_GOOGLE=http://127.0.0.1:48123 npm run tauri dev -- --config '{"identifier":"io.github.deloss-s.almanacc-test"}'
+```
+
+The other identifier keeps your real mail and passwords apart from the test.
+
 The hostile mail test opens a window for about 35 seconds and prints `PROBE RESULT`. Run it after every
 change to the sanitizer, the message frame or the Tauri version:
 
@@ -256,7 +342,7 @@ Windows version yet.**
 | Folder | Contents |
 |---|---|
 | `crates/core` | data model, storage, sync engine, HTML sanitizer |
-| `crates/providers` | mail and calendar providers: IMAP and SMTP, and the demo |
+| `crates/providers` | mail and calendar providers: IMAP and SMTP, Google, and the demo |
 | `src-tauri` | the Tauri app, its commands and the Android project |
 | `plugins/android` | Kotlin code: background sync |
 | `ui` | the Svelte interface |

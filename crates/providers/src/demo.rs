@@ -371,6 +371,7 @@ pub fn prepare(database: &Database) -> Result<()> {
     let today = Local::now().date_naive();
     for (index, account) in ACCOUNTS.iter().enumerate() {
         let id = database.ensure_account(KIND, account.name, account.address, account.color)?;
+        database.set_services(id, Some(true), Some(true))?;
         for folder in account.folders {
             database.add_folder(id, folder)?;
         }
@@ -451,19 +452,19 @@ fn add_personal_plans(database: &Database, account: i64, today: NaiveDate) -> Re
     let monday = date(today, -i64::from(today.weekday().num_days_from_monday()));
     for week in -4..=8 {
         let day = |weekday: i64| date(monday, week * 7 + weekday);
-        database.save_event(&event(
+        database.import_event(&event(
             sport,
             "Swimming",
             timed(day(1), (18, 30), 60),
             "City pool",
         ))?;
-        database.save_event(&event(
+        database.import_event(&event(
             sport,
             "Running",
             timed(day(5), (9, 0), 45),
             "River park",
         ))?;
-        database.save_event(&event(
+        database.import_event(&event(
             home,
             "Call with parents",
             timed(day(6), (17, 0), 30),
@@ -477,15 +478,15 @@ fn add_personal_plans(database: &Database, account: i64, today: NaiveDate) -> Re
         "Trattoria Lago",
     );
     dinner.guests = "maya@example.com".into();
-    database.save_event(&dinner)?;
-    database.save_event(&event(
+    database.import_event(&dinner)?;
+    database.import_event(&event(
         home,
         "Dentist",
         timed(today, (8, 30), 45),
         "Main street 12",
     ))?;
     let trip = all_day(date(monday, 10), date(monday, 13));
-    database.save_event(&event(home, "Trip to Gothenburg", trip, ""))?;
+    database.import_event(&event(home, "Trip to Gothenburg", trip, ""))?;
     let new_year = |year| NaiveDate::from_ymd_opt(year, 1, 1).expect("1 January exists");
     for year in today.year()..=today.year() + 1 {
         let day = new_year(year);
@@ -517,27 +518,27 @@ fn add_work_plans(database: &Database, account: i64, today: NaiveDate) -> Result
         let day = |weekday: i64| date(monday, week * 7 + weekday);
         for weekday in 0..5 {
             let time = timed(day(weekday), (9, 30), 15);
-            database.save_event(&event(team, "Daily check-in", time, "Video call"))?;
+            database.import_event(&event(team, "Daily check-in", time, "Video call"))?;
         }
         let mut planning = event(work, "Planning", timed(day(0), (11, 0), 90), "Room 3.2");
         planning.guests = "priya@work.example, omar@work.example".into();
         planning.description = "Decide what goes into the next release.".into();
-        database.save_event(&planning)?;
-        database.save_event(&event(
+        database.import_event(&planning)?;
+        database.import_event(&event(
             team,
             "Team lunch",
             timed(day(2), (12, 30), 60),
             "Canteen",
         ))?;
-        database.save_event(&event(
+        database.import_event(&event(
             work,
             "Review with Tomas",
             timed(day(3), (14, 0), 60),
             "",
         ))?;
-        database.save_event(&event(work, "Focus time", timed(day(3), (14, 30), 120), ""))?;
+        database.import_event(&event(work, "Focus time", timed(day(3), (14, 30), 120), ""))?;
     }
-    database.save_event(&event(
+    database.import_event(&event(
         work,
         "Budget draft",
         timed(today, (15, 0), 75),

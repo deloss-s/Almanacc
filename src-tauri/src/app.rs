@@ -4,6 +4,8 @@ use almanacc_core::{
     mime,
     sanitize::{RemoteImages, is_openable},
 };
+#[cfg(debug_assertions)]
+use almanacc_providers::google::Endpoints;
 use almanacc_providers::{
     hub::{Event, Hub},
     profile::Profile,
@@ -90,9 +92,10 @@ fn is_internal(url: &Url) -> bool {
     is("tauri") || is(MAIL_SCHEME) || is_dev || url.as_str() == "about:blank"
 }
 
-fn secrets() -> Arc<dyn Secrets> {
+/// `name` separates the passwords of this app from those of a test build with another identifier.
+fn secrets(_name: &str) -> Arc<dyn Secrets> {
     #[cfg(desktop)]
-    return Arc::new(almanacc_providers::secrets::SystemSecrets);
+    return Arc::new(almanacc_providers::secrets::SystemSecrets::new(_name));
     #[cfg(mobile)]
     return Arc::new(almanacc_providers::secrets::NoSecrets);
 }
@@ -125,6 +128,11 @@ pub fn run() {
             commands::discover_mail,
             commands::save_account,
             commands::remove_account,
+            commands::switch_services,
+            commands::has_google_client,
+            commands::import_google_client,
+            commands::sign_in_google,
+            commands::cancel_sign_in,
             commands::folders,
             commands::unread_counts,
             commands::conversations,
@@ -173,11 +181,18 @@ pub fn run() {
             attachments::clean(app.handle());
             let profile = Arc::new(Profile::open(&directory)?);
             let handle = app.handle().clone();
-            let hub = Arc::new(Hub::new(
+            let hub = Hub::new(
                 Arc::clone(&profile),
-                secrets(),
+                secrets(&app.config().identifier),
                 Arc::new(move |event| on_mail_event(&handle, event)),
-            ));
+            );
+            // A test build can use the stand-in for Google. See the README.
+            #[cfg(debug_assertions)]
+            let hub = match std::env::var("ALMANACC_GOOGLE") {
+                Ok(base) => hub.with_google(Endpoints::on(&base)),
+                Err(_) => hub,
+            };
+            let hub = Arc::new(hub);
             app.manage(profile);
             app.manage(Watcher::default());
             app.manage(Arc::clone(&hub));

@@ -1,12 +1,15 @@
 <script lang="ts">
+  import type { AccountKind, Service } from '../lib/accounts'
   import * as api from '../lib/api'
-  import { app, attempt, problemText, reload } from '../lib/app.svelte'
+  import { app, attempt, openSection, problemText, reload } from '../lib/app.svelte'
   import Dialog from '../lib/Dialog.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t, type MessageKey } from '../lib/i18n'
+  import AccountKinds from './AccountKinds.svelte'
+  import GoogleSignIn from './GoogleSignIn.svelte'
 
-  let { account, kind: firstKind }: { account: api.Account | undefined; kind?: string } = $props()
+  let { account, kind: firstKind }: { account?: api.Account; kind?: AccountKind } = $props()
 
   const COLORS = ['#0b57d0', '#188038', '#e37400', '#b3261e', '#8430ce', '#00796b', '#c2185b']
   const DAYS: [number, MessageKey][] = [
@@ -43,10 +46,13 @@
     void attempt(async () => (settings = await api.accountSettings(id)))
   }
 
+  const isDemo = $derived(kind === 'demo')
+  /** The account as it is now. The dialog was opened with an earlier state. */
+  const current = $derived(app.accounts.find((other) => other.id === account?.id) ?? account)
   const isPlain = $derived(
     settings?.incoming.security === 'none' || settings?.outgoing.security === 'none',
   )
-  const showServers = $derived(kind !== 'icloud' && settings !== undefined)
+  const showServers = $derived(kind === 'imap' && settings !== undefined)
   const close = () => (app.accountOpen = undefined)
 
   async function submit() {
@@ -57,10 +63,10 @@
       await attempt(async () => (settings = await api.discoverMail(kind, form.address.trim())))
       busy = undefined
       // The user should see where the password goes.
-      if (kind !== 'icloud') return
+      if (kind === 'imap') return
     }
-    const current = settings
-    if (!current) return
+    const wanted = settings
+    if (!wanted) return
     busy = 'account.check'
     await attempt(async () => {
       result = await api.saveAccount({
@@ -69,15 +75,35 @@
         ...form,
         address: form.address.trim(),
         name: form.name.trim() || form.address.trim(),
-        settings: $state.snapshot(current),
+        settings: $state.snapshot(wanted),
         password: password || null,
       })
       if (result.status !== 'saved') return
       close()
       await reload()
+      if (!account) openSection('accounts')
     })
     busy = undefined
   }
+
+  /** After a sign-in in the browser. */
+  async function finish() {
+    close()
+    await attempt(reload)
+    if (!account) openSection('accounts')
+  }
+
+  const switchService = (service: Service, on: boolean) =>
+    attempt(async () => {
+      if (!current) return
+      const services = { mail: current.mail === true, calendar: current.calendar === true }
+      services[service] = on
+      try {
+        await api.switchServices(current.id, services.mail, services.calendar)
+      } finally {
+        await reload()
+      }
+    })
 
   /** Accepts exactly the certificate that the server has shown. */
   function trust(host: string, fingerprint: string) {
@@ -156,14 +182,9 @@
       <button type="button" class="button text danger" onclick={remove}>{t('account.remove')}</button>
     </footer>
   {:else if !kind}
-    <div class="kinds">
-      <button type="button" class="kind" onclick={() => (kind = 'icloud')}>
-        <Icon name="mail" />{t('account.icloud')}
-      </button>
-      <button type="button" class="kind" onclick={() => (kind = 'imap')}>
-        <Icon name="mail" />{t('account.other')}
-      </button>
-    </div>
+    <div class="kinds"><AccountKinds onselect={(chosen) => (kind = chosen)} /></div>
+  {:else if kind === 'google' && !account}
+    <div class="kinds"><GoogleSignIn color={form.color} onsaved={finish} /></div>
   {:else}
     <form
       onsubmit={(event) => {
@@ -171,9 +192,37 @@
         void submit()
       }}
     >
-      {#if account?.problem}
-        <p class="problem"><Icon name="warning" size={20} /><span>{problemText(account.problem)}</span></p>
+      {#if current?.problem}
+        <p class="problem">
+          <Icon name="warning" size={20} /><span>{problemText(current.problem, kind)}</span>
+        </p>
       {/if}
+      {#if current}
+        <section aria-label={t('account.services')}>
+          {#each ['mail', 'calendar'] as const as service (service)}
+            {#if current[service] !== null || kind === 'google'}
+              <label class="row service">
+                <Icon name={service} size={20} />
+                <span>
+                  {t(`section.${service}`)}
+                  {#if current[service] === null}<small>{t('google.notAllowed')}</small>{/if}
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  disabled={current[service] === null}
+                  checked={current[service] === true}
+                  onchange={(event) => switchService(service, event.currentTarget.checked)}
+                />
+              </label>
+            {/if}
+          {/each}
+          {#if kind === 'google'}
+            <GoogleSignIn account={current} color={form.color} onsaved={finish} />
+          {/if}
+        </section>
+      {/if}
+      {#if !isDemo}
       <label class="field">
         {t('account.address')}
         <!-- svelte-ignore a11y_autofocus -->
@@ -199,6 +248,7 @@
           <a href={APPLE} target="_blank" rel="noopener noreferrer">account.apple.com</a>
         </p>
       {/if}
+      {#if kind !== 'google'}
       <label class="field">
         {t(kind === 'icloud' ? 'account.appPassword' : 'account.password')}
         <input
@@ -209,6 +259,7 @@
           bind:value={password}
         />
       </label>
+      {/if}
 
       {#if settings && showServers}
         {#if !account}<p class="help">{t('account.servers')}</p>{/if}
@@ -267,6 +318,7 @@
           <input type="checkbox" role="switch" bind:checked={form.notify} />
         </label>
       {/if}
+      {/if}
 
       <!-- The answer must not stay hidden below the edge of a small window. -->
       {#if result?.status === 'certificate'}
@@ -292,6 +344,7 @@
         </p>
       {/if}
 
+      {#if !isDemo}
       <footer>
         {#if account}
           <button type="button" class="button text danger" onclick={() => (removing = true)}
@@ -303,6 +356,7 @@
           {t(settings || kind === 'icloud' ? (account ? 'action.save' : 'account.add') : 'account.continue')}
         </button>
       </footer>
+      {/if}
     </form>
   {/if}
 </Dialog>
@@ -318,7 +372,7 @@
   }
 
   h2 {
-    font-size: 24px;
+    font-size: 22px;
   }
 
   form,
@@ -328,20 +382,32 @@
     padding-top: 12px;
   }
 
-  .kind {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    height: 64px;
-    padding: 0 20px;
-    border-radius: 16px;
-    background: var(--surface-3);
-    font-weight: 550;
-    font-size: 16px;
+  /* A dialog has the usual color of a card already. */
+  .kinds {
+    --card: var(--surface-2);
   }
 
-  .kind:hover {
-    background: var(--surface-4);
+  section {
+    padding: 6px 14px;
+    border-radius: 16px;
+    background: var(--surface-2);
+  }
+
+  .service {
+    justify-content: flex-start;
+    gap: 14px;
+  }
+
+  .service > span {
+    flex: 1;
+    font-weight: 550;
+  }
+
+  .service small {
+    display: block;
+    color: var(--text-2);
+    font-weight: 400;
+    font-size: 12px;
   }
 
   .help {
@@ -440,8 +506,8 @@
     position: sticky;
     bottom: 0;
     z-index: 1;
-    margin-bottom: -24px;
-    padding: 12px 0 24px;
+    margin-bottom: -20px;
+    padding: 10px 0 20px;
     background: var(--surface-raised);
   }
 

@@ -5,10 +5,12 @@ mod mail;
 mod outbox;
 mod query;
 mod remote;
+mod remote_calendar;
 mod tasks;
 
 pub use outbox::{Operation, OperationKind};
-pub use remote::{KnownMessage, RemoteFolder};
+pub use remote::{KnownMessage, RemoteFolder, RemoteState};
+pub use remote_calendar::{EventChange, NewCalendar, RemoteCalendar, RemoteEvent};
 
 use std::{
     path::Path,
@@ -28,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_initial.sql"),
     include_str!("../../migrations/0002_shell.sql"),
     include_str!("../../migrations/0003_real_mail.sql"),
+    include_str!("../../migrations/0004_calendars_and_services.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.
@@ -111,7 +114,8 @@ impl Database {
     pub fn accounts(&self) -> Result<Vec<Account>> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT id, kind, name, address, color, notify, problem FROM accounts ORDER BY id",
+            "SELECT id, kind, name, address, color, notify, problem, mail, calendar
+             FROM accounts ORDER BY id",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(Account {
@@ -122,6 +126,8 @@ impl Database {
                 color: row.get(4)?,
                 notify: row.get(5)?,
                 problem: row.get(6)?,
+                mail: row.get(7)?,
+                calendar: row.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -154,6 +160,15 @@ impl Database {
         self.lock().execute(
             "UPDATE accounts SET name = ?2, color = ?3, notify = ?4 WHERE id = ?1",
             params![id, name, color, notify],
+        )?;
+        Ok(())
+    }
+
+    /// Sets which services an account has and which of them are switched on. See `Account`.
+    pub fn set_services(&self, id: i64, mail: Option<bool>, calendar: Option<bool>) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET mail = ?2, calendar = ?3 WHERE id = ?1",
+            params![id, mail, calendar],
         )?;
         Ok(())
     }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { app, attempt } from '../lib/app.svelte'
+  import { app, attempt, calendarAccounts, problemText } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import SidePanel from '../shell/SidePanel.svelte'
@@ -22,8 +22,13 @@
     </button>
   {/if}
   <MiniMonth />
-  {#each app.accounts as account (account.id)}
+  {#each calendarAccounts() as account (account.id)}
     <h2 class="panel-title" title={account.address}>{account.name}</h2>
+    {#if account.problem}
+      <button type="button" class="problem" onclick={() => (app.accountOpen = { account })}>
+        <Icon name="warning" size={16} />{problemText(account.problem, account.kind)}
+      </button>
+    {/if}
     {#each calendar.calendars.filter((item) => item.accountId === account.id) as item (item.id)}
       <label class="nav-item">
         <input
@@ -55,6 +60,15 @@
     cursor: pointer;
   }
 
+  .problem {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px 6px;
+    color: var(--danger);
+    font-size: 12px;
+    text-align: start;
+  }
 
   .lock {
     color: var(--text-3);

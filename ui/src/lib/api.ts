@@ -17,6 +17,10 @@ export interface Account {
   notify: boolean;
   /** "offline", "signIn:<reason>", "certificate:<server>" or another text. */
   problem: string | null;
+  /** Whether mail is switched on, or `null` if the account has no mail. */
+  mail: boolean | null;
+  /** The same for calendars. */
+  calendar: boolean | null;
 }
 
 export type Security = "tls" | "startTls" | "none";
@@ -71,6 +75,7 @@ export interface Notice {
 /** What the core tells the UI without being asked. */
 export type HubEvent =
   | { kind: "mailChanged" }
+  | { kind: "calendarChanged" }
   | { kind: "accountsChanged" }
   | { kind: "notices" }
   | { kind: "syncing"; active: boolean }
@@ -249,6 +254,17 @@ export const discoverMail = (kind: string, address: string) =>
   invoke<MailSettings>("discover_mail", { kind, address });
 export const saveAccount = (account: AccountInput) =>
   invoke<AccountResult>("save_account", { account });
+/** What is already on this device stays there while a service is off. */
+export const switchServices = (id: number, mail: boolean, calendar: boolean) =>
+  invoke("switch_services", { id, mail, calendar });
+/** Whether the client file from Google Cloud was imported. */
+export const hasGoogleClient = () => invoke<boolean>("has_google_client");
+export const importGoogleClient = (json: string) =>
+  invoke("import_google_client", { json });
+/** Adds an account, or signs in again to `id`. `null` means that it was cancelled. */
+export const signInGoogle = (id: number | null, color: string) =>
+  invoke<number | null>("sign_in_google", { id, color });
+export const cancelSignIn = () => invoke("cancel_sign_in");
 export const removeAccount = (id: number) => invoke("remove_account", { id });
 export const folders = () => invoke<Folder[]>("folders");
 export const unreadCounts = () => invoke<UnreadCount[]>("unread_counts");

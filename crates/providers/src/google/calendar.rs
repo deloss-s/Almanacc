@@ -1,0 +1,600 @@
+//! Google Calendar through its own API.
+//!
+//! Google expands repeating events itself, so every occurrence is an event here. A change of one
+//! concerns only this occurrence.
+
+use std::{sync::Arc, time::Duration};
+
+use almanacc_core::{
+    Error, Result, mime,
+    model::{Event, EventTime},
+    provider::{CalendarProvider, Pushed},
+    storage::{Database, EventChange, NewCalendar, RemoteCalendar, RemoteEvent},
+    sync::now,
+};
+use async_trait::async_trait;
+use chrono::{DateTime, Days, NaiveDate, SecondsFormat, TimeDelta, Utc};
+use reqwest::Method;
+use serde_json::{Map, Value, json};
+
+use super::api::{Api, Failure, Request, escaped};
+
+const POLL: Duration = Duration::from_secs(60);
+/// Which part of the calendar is kept on this device.
+const DAYS_BACK: i64 = 365;
+const DAYS_AHEAD: i64 = 730;
+/// After this time everything is compared again, which also moves the kept part along.
+const COMPARE_AFTER: i64 = 14 * 24 * 3600;
+const COLOR: &str = "#0b57d0";
+
+pub struct GoogleCalendar {
+    api: Arc<Api>,
+}
+
+impl GoogleCalendar {
+    pub fn new(api: Arc<Api>) -> Self {
+        Self { api }
+    }
+
+    fn events_url(&self, calendar: &str) -> String {
+        let base = &self.api.endpoints.calendar;
+        format!("{base}/calendars/{}/events", escaped(calendar))
+    }
+
+    fn event_url(&self, calendar: &str, event: &str) -> String {
+        format!("{}/{}", self.events_url(calendar), escaped(event))
+    }
+
+    async fn calendars(&self) -> Result<Vec<Found>> {
+        let mut found: Vec<Found> = Vec::new();
+        let mut page = String::new();
+        loop {
+            let url = format!("{}/users/me/calendarList", self.api.endpoints.calendar);
+            let mut request = Request::get(url).query("maxResults", 250);
+            if !page.is_empty() {
+                request = request.query("pageToken", &page);
+            }
+            let answer = self.api.call(request).await?;
+            found.extend(list(&answer["items"]).map(Found::read));
+            page = text(&answer["nextPageToken"]);
+            if page.is_empty() {
+                break;
+            }
+        }
+        found.sort_by_key(|calendar| (!calendar.is_primary, calendar.calendar.read_only));
+        Ok(found)
+    }
+
+    /// Returns whether anything visible is different.
+    async fn sync_events(
+        &self,
+        database: &Database,
+        mut calendar: RemoteCalendar,
+        reminder: Option<i64>,
+    ) -> Result<bool> {
+        let now = now();
+        let is_recent = calendar
+            .compared_at
+            .is_some_and(|at| now - at < COMPARE_AFTER);
+        let mut token = calendar.sync_token.take().filter(|_| is_recent);
+        let mut events = Vec::new();
+        let mut removed = Vec::new();
+        let mut page = String::new();
+        loop {
+            // These must stay the same as long as the token is used.
+            let mut request = Request::get(self.events_url(&calendar.remote_id))
+                .query("singleEvents", true)
+                .query("maxResults", 2500);
+            request = match &token {
+                Some(token) => request.query("syncToken", token),
+                None => request
+                    .query("timeMin", date_time(now - DAYS_BACK * 86_400))
+                    .query("timeMax", date_time(now + DAYS_AHEAD * 86_400)),
+            };
+            if !page.is_empty() {
+                request = request.query("pageToken", &page);
+            }
+            let answer = match self.api.call(request).await {
+                // The token is too old, so everything is read again.
+                Err(Failure {
+                    status: 400 | 410, ..
+                }) if token.is_some() => {
+                    token = None;
+                    page.clear();
+                    events.clear();
+                    removed.clear();
+                    continue;
+                }
+                answer => answer?,
+            };
+            for item in list(&answer["items"]) {
+                match read_event(item, calendar.id, reminder) {
+                    Some(event) => events.push(event),
+                    None => removed.push(text(&item["id"])),
+                }
+            }
+            page = text(&answer["nextPageToken"]);
+            if page.is_empty() {
+                calendar.sync_token =
+                    Some(text(&answer["nextSyncToken"])).filter(|t| !t.is_empty());
+                break;
+            }
+        }
+        let complete = token.is_none();
+        if complete {
+            calendar.compared_at = Some(now);
+        }
+        database.apply_remote_events(&calendar, &events, &removed, complete)
+    }
+
+    async fn fetch(&self, calendar: &str, change: &EventChange) -> Result<Option<Value>> {
+        let request = Request::get(self.event_url(calendar, &change.remote_id));
+        match self.api.call(request).await {
+            Ok(item) if item["status"] == "cancelled" => Ok(None),
+            Ok(item) => Ok(Some(item)),
+            Err(Failure {
+                error: Error::NotFound,
+                ..
+            }) => Ok(None),
+            Err(failure) => Err(failure.error),
+        }
+    }
+
+    async fn delete(&self, change: &EventChange) -> Result<Pushed> {
+        let calendar = if change.base.is_some() {
+            &change.base_calendar
+        } else {
+            &change.calendar
+        };
+        if change.remote_id.is_empty() {
+            return Ok(Pushed::Deleted);
+        }
+        let mut etag = change.etag.clone();
+        loop {
+            let guests = change.base.as_ref().map_or("", |base| base.guests.as_str());
+            let url = self.event_url(calendar, &change.remote_id);
+            let request = Request::new(Method::DELETE, url)
+                .query("sendUpdates", updates(&[guests]))
+                .if_match(&etag);
+            match self.api.call(request).await {
+                Ok(_)
+                | Err(Failure {
+                    error: Error::NotFound,
+                    ..
+                }) => return Ok(Pushed::Deleted),
+                Err(Failure { status: 412, .. }) => {
+                    let Some(item) = self.fetch(calendar, change).await? else {
+                        return Ok(Pushed::Deleted);
+                    };
+                    match self.is_conflict(change, &item) {
+                        Some(server) => return Ok(Pushed::Conflict(Some(server))),
+                        None => next_etag(&mut etag, &item)?,
+                    }
+                }
+                Err(failure) => return Err(failure.error),
+            }
+        }
+    }
+
+    /// The server's version of an event, if somebody has changed anything that the app knows.
+    fn is_conflict(&self, change: &EventChange, item: &Value) -> Option<RemoteEvent> {
+        let base = change.base.as_ref()?;
+        let server = read_event(item, base.calendar_id, base.reminder_minutes)?;
+        let same = Event {
+            id: base.id,
+            ..server.event.clone()
+        } == *base;
+        (!same).then_some(server)
+    }
+
+    async fn create(&self, change: &EventChange) -> Result<Pushed> {
+        let event = &change.event;
+        let mut body = differences(None, event, &Value::Null);
+        body.insert("id".into(), json!(change.remote_id));
+        let request = Request::new(Method::POST, self.events_url(&change.calendar))
+            .query("sendUpdates", updates(&[&event.guests]))
+            .json(&Value::Object(body));
+        let item = match self.api.call(request).await {
+            // An earlier attempt did it, but its answer was lost.
+            Err(Failure { status: 409, .. }) => {
+                let created = self.fetch(&change.calendar, change).await?;
+                let created = created.ok_or_else(|| {
+                    Error::Refused("it was deleted somewhere else in the meantime".into())
+                })?;
+                let body = differences(None, event, &created);
+                self.patch(&change.calendar, change, "", body, &[&event.guests])
+                    .await?
+            }
+            item => item?,
+        };
+        saved(&item, change)
+    }
+
+    async fn patch(
+        &self,
+        calendar: &str,
+        change: &EventChange,
+        etag: &str,
+        body: Map<String, Value>,
+        guests: &[&str],
+    ) -> std::result::Result<Value, Failure> {
+        let url = self.event_url(calendar, &change.remote_id);
+        let request = Request::new(Method::PATCH, url)
+            .query("sendUpdates", updates(guests))
+            .if_match(etag)
+            .json(&Value::Object(body));
+        self.api.call(request).await
+    }
+
+    async fn update(&self, change: &EventChange, base: &Event) -> Result<Pushed> {
+        let event = &change.event;
+        let guests = [base.guests.as_str(), event.guests.as_str()];
+        let mut etag = change.etag.clone();
+        let mut calendar = change.base_calendar.as_str();
+        // The list of guests replaces the old one, so what is known about them has to be kept.
+        let mut current = Value::Null;
+        if base.guests != event.guests {
+            current = match self.fetch(calendar, change).await? {
+                Some(item) => item,
+                None => return Ok(Pushed::Conflict(None)),
+            };
+            if let Some(server) = self.is_conflict(change, &current) {
+                return Ok(Pushed::Conflict(Some(server)));
+            }
+            etag = text(&current["etag"]);
+        }
+        if change.base_calendar != change.calendar {
+            let url = format!("{}/move", self.event_url(calendar, &change.remote_id));
+            let request = Request::new(Method::POST, url)
+                .query("destination", &change.calendar)
+                .query("sendUpdates", updates(&guests));
+            match self.api.call(request).await {
+                Ok(item) => etag = text(&item["etag"]),
+                Err(Failure {
+                    error: Error::NotFound,
+                    ..
+                }) => {
+                    // An earlier attempt may have moved it, but its answer was lost.
+                    let Some(item) = self.fetch(&change.calendar, change).await? else {
+                        return Ok(Pushed::Conflict(None));
+                    };
+                    etag = text(&item["etag"]);
+                }
+                Err(failure) => return Err(failure.error),
+            }
+            calendar = &change.calendar;
+        }
+        loop {
+            let body = differences(Some(base), event, &current);
+            let result = if body.is_empty() {
+                let item = self.fetch(calendar, change).await?;
+                item.ok_or(Failure::from(Error::NotFound))
+            } else {
+                self.patch(calendar, change, &etag, body, &guests).await
+            };
+            match result {
+                Ok(item) => return saved(&item, change),
+                Err(Failure { status: 412, .. }) => {
+                    let Some(item) = self.fetch(calendar, change).await? else {
+                        return Ok(Pushed::Conflict(None));
+                    };
+                    if let Some(server) = self.is_conflict(change, &item) {
+                        return Ok(Pushed::Conflict(Some(server)));
+                    }
+                    next_etag(&mut etag, &item)?;
+                }
+                Err(Failure {
+                    error: Error::NotFound,
+                    ..
+                }) => return Ok(Pushed::Conflict(None)),
+                Err(failure) => return Err(failure.error),
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl CalendarProvider for GoogleCalendar {
+    async fn sync(&self, database: &Database, account_id: i64) -> Result<bool> {
+        let found = self.calendars().await?;
+        let list: Vec<_> = found.iter().map(|found| found.calendar.clone()).collect();
+        let mut changed = database.set_remote_calendars(account_id, &list)?;
+        let mut first_error = None;
+        for calendar in database.remote_calendars(account_id)? {
+            let reminder = found
+                .iter()
+                .find(|found| found.calendar.remote_id == calendar.remote_id)
+                .and_then(|found| found.reminder);
+            match self.sync_events(database, calendar, reminder).await {
+                Ok(any) => changed |= any,
+                // Google lists some public calendars that do not exist any more.
+                Err(Error::NotFound) => {}
+                // One calendar that cannot be read must not hide the others.
+                Err(error @ Error::Refused(_)) => {
+                    first_error.get_or_insert(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        first_error.map_or(Ok(changed), Err)
+    }
+
+    async fn push(&self, change: &EventChange) -> Result<Pushed> {
+        if change.deleted {
+            return self.delete(change).await;
+        }
+        match &change.base {
+            Some(base) => self.update(change, base).await,
+            None => self.create(change).await,
+        }
+    }
+
+    fn poll_interval(&self) -> Duration {
+        POLL
+    }
+}
+
+/// A calendar in the list of the account.
+struct Found {
+    calendar: NewCalendar,
+    is_primary: bool,
+    /// Minutes before an event, unless the event says otherwise.
+    reminder: Option<i64>,
+}
+
+impl Found {
+    fn read(item: &Value) -> Self {
+        let name = match text(&item["summaryOverride"]) {
+            own if own.is_empty() => text(&item["summary"]),
+            own => own,
+        };
+        let color = text(&item["backgroundColor"]);
+        let is_color = color.len() == 7
+            && color.starts_with('#')
+            && color[1..].bytes().all(|digit| digit.is_ascii_hexdigit());
+        let role = text(&item["accessRole"]);
+        Self {
+            calendar: NewCalendar {
+                remote_id: text(&item["id"]),
+                name,
+                color: if is_color { color } else { COLOR.into() },
+                visible: item["selected"] == true || item["primary"] == true,
+                read_only: role != "owner" && role != "writer",
+            },
+            is_primary: item["primary"] == true,
+            reminder: first_reminder(&item["defaultReminders"]),
+        }
+    }
+}
+
+fn saved(item: &Value, change: &EventChange) -> Result<Pushed> {
+    let event = &change.event;
+    // Whether the event uses the reminder of its calendar was not asked, but it did not change it.
+    let read = read_event(item, event.calendar_id, event.reminder_minutes);
+    Ok(read.map_or(Pushed::Conflict(None), Pushed::Saved))
+}
+
+/// Nobody has changed anything that matters, so the change can be sent again for the new version.
+fn next_etag(etag: &mut String, item: &Value) -> Result<()> {
+    let new = text(&item["etag"]);
+    if new == *etag {
+        return Err(Error::Provider("Google does not accept the version".into()));
+    }
+    *etag = new;
+    Ok(())
+}
+
+/// Guests should learn of a change, but nobody gets mail about an event without any.
+fn updates(guests: &[&str]) -> &'static str {
+    if guests.iter().any(|guests| !guests.trim().is_empty()) {
+        "all"
+    } else {
+        "none"
+    }
+}
+
+/// Returns `None` for events that are deleted or not worth showing.
+fn read_event(item: &Value, calendar_id: i64, reminder: Option<i64>) -> Option<RemoteEvent> {
+    // Google lists the place of work of every day as an event.
+    if item["status"] == "cancelled" || item["eventType"] == "workingLocation" {
+        return None;
+    }
+    let (start, end) = (&item["start"], &item["end"]);
+    let time = if let (Some(first), Some(after)) = (start["date"].as_str(), end["date"].as_str()) {
+        // Google names the day after the last one.
+        let day = NaiveDate::parse_from_str(after, "%Y-%m-%d").ok()?;
+        let last = (day - Days::new(1)).format("%Y-%m-%d").to_string();
+        EventTime::AllDay {
+            end_date: last.max(first.to_owned()),
+            start_date: first.to_owned(),
+        }
+    } else {
+        let seconds = |value: &Value| {
+            let time = DateTime::parse_from_rfc3339(value["dateTime"].as_str()?).ok()?;
+            Some(time.timestamp())
+        };
+        let starts_at = seconds(start)?;
+        EventTime::Timed {
+            starts_at,
+            ends_at: seconds(end).unwrap_or(starts_at).max(starts_at),
+        }
+    };
+    let title = match text(&item["summary"]) {
+        title if !title.is_empty() => title,
+        _ if item["visibility"] == "private" => "Busy".into(),
+        _ => "(no title)".into(),
+    };
+    let description = text(&item["description"]);
+    let guests: Vec<_> = list(&item["attendees"])
+        .filter(|guest| guest["resource"] != true)
+        .map(|guest| text(&guest["email"]))
+        .filter(|address| !address.is_empty())
+        .collect();
+    let reminders = &item["reminders"];
+    Some(RemoteEvent {
+        remote_id: text(&item["id"]),
+        etag: text(&item["etag"]),
+        event: Event {
+            id: None,
+            calendar_id,
+            title,
+            time,
+            location: text(&item["location"]),
+            // Google's own pages write simple HTML here.
+            description: if description.contains("</") || description.contains("<br") {
+                mime::plain_lines(&description).trim().to_owned()
+            } else {
+                description
+            },
+            guests: guests.join(", "),
+            reminder_minutes: if reminders["useDefault"] == true {
+                reminder
+            } else {
+                first_reminder(&reminders["overrides"])
+            },
+        },
+    })
+}
+
+fn first_reminder(list_of_reminders: &Value) -> Option<i64> {
+    list(list_of_reminders)
+        .filter(|reminder| reminder["method"] == "popup")
+        .filter_map(|reminder| reminder["minutes"].as_i64())
+        .max()
+}
+
+/// The fields that the user has changed. Everything else on the server stays as it is. `current` is
+/// what the server has, if the guests are different.
+fn differences(base: Option<&Event>, event: &Event, current: &Value) -> Map<String, Value> {
+    let mut body = Map::new();
+    let differs = |same: fn(&Event, &Event) -> bool| base.is_none_or(|base| !same(base, event));
+    if differs(|a, b| a.title == b.title) {
+        body.insert("summary".into(), json!(event.title));
+    }
+    if differs(|a, b| a.location == b.location) {
+        body.insert("location".into(), json!(event.location));
+    }
+    if differs(|a, b| a.description == b.description) {
+        body.insert("description".into(), json!(event.description));
+    }
+    if differs(|a, b| a.time == b.time) {
+        let (start, end) = match &event.time {
+            EventTime::Timed { starts_at, ends_at } => (
+                json!({ "dateTime": date_time(*starts_at), "date": null }),
+                json!({ "dateTime": date_time(*ends_at), "date": null }),
+            ),
+            EventTime::AllDay {
+                start_date,
+                end_date,
+            } => {
+                let after = NaiveDate::parse_from_str(end_date, "%Y-%m-%d").map_or_else(
+                    |_| end_date.clone(),
+                    |day| (day + Days::new(1)).format("%Y-%m-%d").to_string(),
+                );
+                let day = |date: &str| json!({ "date": date, "dateTime": null, "timeZone": null });
+                (day(start_date), day(&after))
+            }
+        };
+        body.insert("start".into(), start);
+        body.insert("end".into(), end);
+    }
+    if differs(|a, b| a.guests == b.guests) {
+        let known: Vec<&Value> = list(&current["attendees"]).collect();
+        let mut guests: Vec<Value> = known
+            .iter()
+            .filter(|guest| guest["resource"] == true)
+            .map(|guest| (*guest).clone())
+            .collect();
+        for (name, address) in mime::split_addresses(&event.guests) {
+            let same = |guest: &&&Value| text(&guest["email"]).eq_ignore_ascii_case(&address);
+            guests.push(match known.iter().find(same) {
+                Some(guest) => (*guest).clone(),
+                None if name.is_empty() => json!({ "email": address }),
+                None => json!({ "email": address, "displayName": name }),
+            });
+        }
+        if base.is_some() || !guests.is_empty() {
+            body.insert("attendees".into(), json!(guests));
+        }
+    }
+    if differs(|a, b| a.reminder_minutes == b.reminder_minutes) {
+        let overrides: Vec<_> = event
+            .reminder_minutes
+            .iter()
+            .map(|minutes| json!({ "method": "popup", "minutes": minutes }))
+            .collect();
+        let reminders = json!({ "useDefault": false, "overrides": overrides });
+        body.insert("reminders".into(), reminders);
+    }
+    body
+}
+
+fn date_time(seconds: i64) -> String {
+    let time = DateTime::<Utc>::UNIX_EPOCH + TimeDelta::seconds(seconds);
+    time.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+fn list(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or("").to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_days_end_on_the_last_day_here_and_on_the_next_one_at_google() {
+        let item = json!({
+            "id": "a", "etag": "\"1\"", "summary": "Trip",
+            "start": { "date": "2026-03-01" }, "end": { "date": "2026-03-04" },
+            "reminders": { "useDefault": true },
+        });
+        let event = read_event(&item, 7, Some(30)).unwrap().event;
+        let days = EventTime::AllDay {
+            start_date: "2026-03-01".into(),
+            end_date: "2026-03-03".into(),
+        };
+        assert_eq!((&event.time, event.reminder_minutes), (&days, Some(30)));
+        let body = differences(None, &event, &Value::Null);
+        assert_eq!(body["end"]["date"], "2026-03-04");
+    }
+
+    #[test]
+    fn only_changed_fields_are_sent_and_known_guests_keep_their_answer() {
+        let item = json!({
+            "id": "a", "summary": "Lunch", "description": "<b>Menu</b><br>Soup",
+            "start": { "dateTime": "2026-03-01T12:00:00+01:00", "timeZone": "Europe/Berlin" },
+            "end": { "dateTime": "2026-03-01T13:00:00+01:00", "timeZone": "Europe/Berlin" },
+            "attendees": [{ "email": "Anna@example.com", "responseStatus": "accepted" }],
+        });
+        let base = read_event(&item, 7, None).unwrap().event;
+        assert_eq!(base.description, "Menu\nSoup");
+        assert!(differences(Some(&base), &base, &item).is_empty());
+        let mut event = base.clone();
+        event.guests = "anna@example.com, Ben <ben@example.com>".into();
+        let body = differences(Some(&base), &event, &item);
+        assert_eq!(body.len(), 1);
+        assert_eq!(
+            body["attendees"],
+            json!([
+                { "email": "Anna@example.com", "responseStatus": "accepted" },
+                { "email": "ben@example.com", "displayName": "Ben" },
+            ])
+        );
+        event = Event {
+            time: EventTime::Timed {
+                starts_at: 0,
+                ends_at: 60,
+            },
+            ..base.clone()
+        };
+        let body = differences(Some(&base), &event, &Value::Null);
+        assert_eq!(body["start"]["dateTime"], "1970-01-01T00:00:00Z");
+        // The time zone stays, because it is not mentioned.
+        assert!(!body["start"].as_object().unwrap().contains_key("timeZone"));
+    }
+}

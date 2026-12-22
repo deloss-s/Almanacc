@@ -351,6 +351,7 @@ pub fn compose(database: &Database, files: &Files, id: i64) -> Result<Outgoing> 
             .collect(),
         raw: builder.write_to_vec()?,
         own_copy: own.write_to_vec()?,
+        thread_id: message.thread_id,
     })
 }
 
@@ -401,7 +402,7 @@ fn extract_images(html: &str, mut add: impl FnMut(String, Vec<u8>) -> String) ->
 }
 
 /// The text of a message for apps that do not show HTML.
-fn plain_lines(html: &str) -> String {
+pub fn plain_lines(html: &str) -> String {
     let mut marked = html.to_owned();
     for tag in ["<br", "</p>", "</div>", "</li>", "</blockquote>", "</tr>"] {
         marked = marked.replace(tag, &format!("\u{1}{tag}"));

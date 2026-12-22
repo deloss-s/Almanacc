@@ -1,55 +1,61 @@
 <script lang="ts">
-  import { app, openSection, type Section } from '../lib/app.svelte'
+  import { app, currentSection, openSection, sections, type Section } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import type { IconName } from '../lib/icons'
   import { t } from '../lib/i18n'
   import { unread } from '../mail/mail.svelte'
   import Mark from './Mark.svelte'
 
-  const items: { id: Section; label: string; icon: IconName; active: IconName }[] = $derived([
-    { id: 'mail', label: t('section.mail'), icon: 'mail', active: 'mailFill' },
-    // Real accounts have only mail so far.
-    ...(app.info?.demoMode
-      ? [
-          {
-            id: 'calendar',
-            label: t('section.calendar'),
-            icon: 'calendar',
-            active: 'calendarFill',
-          } as const,
-        ]
-      : []),
-    ...(app.narrow && app.info?.demoMode
-      ? [{ id: 'tasks', label: t('section.tasks'), icon: 'tasks', active: 'tasksFill' } as const]
-      : []),
-  ])
-  const current = $derived.by(() => {
-    if (!app.info?.demoMode) return 'mail'
-    return !app.narrow && app.prefs.section === 'tasks' ? 'calendar' : app.prefs.section
+  interface Item {
+    id: Section
+    label: string
+    icon: IconName
+    active: IconName
+  }
+
+  const items = $derived.by(() => {
+    const available = sections()
+    const all: Item[] = [
+      { id: 'mail', label: t('section.mail'), icon: 'mail', active: 'mailFill' },
+      { id: 'calendar', label: t('section.calendar'), icon: 'calendar', active: 'calendarFill' },
+      { id: 'tasks', label: t('section.tasks'), icon: 'tasks', active: 'tasksFill' },
+    ]
+    return all.filter(({ id }) => id !== 'accounts' && available[id] && (id !== 'tasks' || app.narrow))
   })
+  const accounts: Item = $derived({
+    id: 'accounts',
+    label: t('settings.accounts'),
+    icon: 'people',
+    active: 'people',
+  })
+  const current = $derived(currentSection())
 </script>
+
+{#snippet entry(item: Item)}
+  {const active = $derived(current === item.id)}
+  <button
+    type="button"
+    aria-current={active ? 'page' : undefined}
+    onclick={() => openSection(item.id)}
+  >
+    <span class="pill">
+      <Icon name={active ? item.active : item.icon} />
+      {#if item.id === 'mail' && unread('inbox') > 0}<span class="badge">{unread('inbox')}</span
+        >{/if}
+    </span>
+    {item.label}
+  </button>
+{/snippet}
 
 <!-- A rail on a computer, the bottom bar on a phone. -->
 {#if !app.narrow || items.length > 1}
 <nav aria-label={t('section.all')}>
   {#if !app.narrow}<span class="mark"><Mark size={36} /></span>{/if}
-  {#each items as item (item.id)}
-    {const active = $derived(current === item.id)}
-    <button
-      type="button"
-      aria-current={active ? 'page' : undefined}
-      onclick={() => openSection(item.id)}
-    >
-      <span class="pill">
-        <Icon name={active ? item.active : item.icon} />
-        {#if item.id === 'mail' && unread('inbox') > 0}<span class="badge">{unread('inbox')}</span
-          >{/if}
-      </span>
-      {item.label}
-    </button>
-  {/each}
+  {#each items as item (item.id)}{@render entry(item)}{/each}
   {#if !app.narrow}
-    <button type="button" class="last" onclick={() => (app.settingsOpen = true)}>
+    <span class="space"></span>
+    {@render entry(accounts)}
+    <button type="button" onclick={() => (app.settingsOpen = true)}>
       <span class="pill"><Icon name="settings" /></span>
       {t('settings.title')}
     </button>
@@ -63,14 +69,14 @@
     flex: none;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
-    width: 84px;
-    padding: 16px 0 14px;
+    gap: 10px;
+    width: 78px;
+    padding: 12px 0 10px;
   }
 
   .mark {
     display: grid;
-    margin-bottom: 14px;
+    margin-bottom: 10px;
   }
 
   button {
@@ -89,8 +95,8 @@
     font-weight: 650;
   }
 
-  .last {
-    margin-top: auto;
+  .space {
+    flex: 1;
   }
 
   .pill {
@@ -98,8 +104,8 @@
     display: grid;
     place-items: center;
     width: 56px;
-    height: 32px;
-    border-radius: 16px;
+    height: 30px;
+    border-radius: 15px;
     transition: background 0.15s;
   }
 

@@ -95,8 +95,10 @@ impl Database {
 
     pub fn folders(&self) -> Result<Vec<Folder>> {
         let connection = self.lock();
-        let mut statement =
-            connection.prepare("SELECT account_id, name FROM folders ORDER BY account_id, name")?;
+        let mut statement = connection.prepare(
+            "SELECT account_id, name FROM folders
+             WHERE account_id IN (SELECT id FROM accounts WHERE mail) ORDER BY account_id, name",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok(Folder {
                 account_id: row.get(0)?,
@@ -110,7 +112,8 @@ impl Database {
         let connection = self.lock();
         let mut statement = connection.prepare(
             "SELECT account_id, mailbox, count(DISTINCT thread_id) FROM messages
-             WHERE unread OR mailbox = 'outbox' GROUP BY account_id, mailbox",
+             WHERE (unread OR mailbox = 'outbox')
+               AND account_id IN (SELECT id FROM accounts WHERE mail) GROUP BY account_id, mailbox",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(UnreadCount {
@@ -139,6 +142,7 @@ impl Database {
         let mut statement = connection.prepare(&format!(
             "{CONVERSATION}
              WHERE {place} AND (?2 IS NULL OR m.account_id = ?2) AND {NEWEST}
+               AND m.account_id IN (SELECT id FROM accounts WHERE mail)
              GROUP BY m.id ORDER BY m.received_at DESC, m.id DESC LIMIT ?3 OFFSET ?4"
         ))?;
         let rows =
@@ -157,7 +161,8 @@ impl Database {
                  SELECT x.id, x.account_id, x.thread_id,
                         row_number() OVER (PARTITION BY x.account_id, x.thread_id
                                            ORDER BY x.received_at DESC, x.id DESC) AS position
-                 FROM messages x WHERE {}),
+                 FROM messages x
+                 WHERE x.account_id IN (SELECT id FROM accounts WHERE mail) AND {}),
              found AS (SELECT id FROM matching WHERE position = 1)
              {CONVERSATION}
              WHERE m.id IN (SELECT id FROM found)

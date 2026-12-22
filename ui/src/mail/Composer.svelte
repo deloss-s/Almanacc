@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import * as api from '../lib/api'
-  import { app, attempt, showSnackbar } from '../lib/app.svelte'
+  import { app, attempt, showSnackbar, mailAccounts } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import type { IconName } from '../lib/icons'
@@ -171,7 +171,7 @@
     <label class="line">
       <span>{t('composer.from')}</span>
       <select bind:value={draft.accountId} onchange={fetchSources}>
-        {#each app.accounts as account (account.id)}
+        {#each mailAccounts() as account (account.id)}
           <option value={account.id}>{account.name} · {account.address}</option>
         {/each}
       </select>

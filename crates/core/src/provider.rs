@@ -1,11 +1,17 @@
 //! Traits that every provider implements. The UI reads capabilities, never provider names.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use serde::Serialize;
 
-use crate::{Error, Result, model::Message, outbox::Outgoing, query::Term, storage::Database};
+use crate::{
+    Error, Result,
+    model::Message,
+    outbox::Outgoing,
+    query::Term,
+    storage::{Database, EventChange, RemoteEvent},
+};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,8 +145,41 @@ pub trait MailProvider: Send + Sync {
     }
 }
 
+/// What became of a change of an event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pushed {
+    /// The event as the server has it now.
+    Saved(RemoteEvent),
+    Deleted,
+    /// Somebody else has changed the event since the last sync, or deleted it. Nothing was done.
+    Conflict(Option<RemoteEvent>),
+}
+
+/// Calendars of one account.
+///
+/// The errors of `push` mean the same as for mail: `Refused` is final, everything else is tried
+/// again later. See `calendar::push`.
+#[async_trait]
+pub trait CalendarProvider: Send + Sync {
+    /// Brings calendars and events up to date. Returns whether anything visible is different.
+    async fn sync(&self, database: &Database, account_id: i64) -> Result<bool>;
+
+    /// Saves or deletes an event on the server. Repeating it must not create a second event.
+    async fn push(&self, change: &EventChange) -> Result<Pushed>;
+
+    /// How often to look for changes that the server does not announce.
+    fn poll_interval(&self) -> Duration;
+}
+
+/// The services of an account that are switched on and need a server.
+#[derive(Clone, Default)]
+pub struct Services {
+    pub mail: Option<Arc<dyn MailProvider>>,
+    pub calendar: Option<Arc<dyn CalendarProvider>>,
+}
+
 fn unsupported() -> Error {
     Error::Refused("this account cannot do that".into())
 }
 
-// CalendarProvider and TaskProvider are added with the first provider that needs them (milestone 3).
+// TaskProvider is added with the first provider that needs it.

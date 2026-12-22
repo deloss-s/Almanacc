@@ -3,7 +3,7 @@
   import CalendarSection from './calendar/CalendarSection.svelte'
   import { calendar, edit, goToday, move, newEvent } from './calendar/calendar.svelte'
   import * as api from './lib/api'
-  import { app, attempt, loadApp, onHubEvent, openSection, reload, type CalendarView } from './lib/app.svelte'
+  import { app, attempt, currentSection, loadApp, onHubEvent, openSection, reload, sections, type CalendarView } from './lib/app.svelte'
   import { t } from './lib/i18n'
   import { threadActions } from './mail/actions'
   import Composer from './mail/Composer.svelte'
@@ -11,6 +11,8 @@
   import type { ReplyKind } from './mail/people'
   import MailSection from './mail/MailSection.svelte'
   import AccountEditor from './shell/AccountEditor.svelte'
+  import AccountKinds from './shell/AccountKinds.svelte'
+  import Accounts from './shell/Accounts.svelte'
   import Mark from './shell/Mark.svelte'
   import Rail from './shell/Rail.svelte'
   import Settings from './shell/Settings.svelte'
@@ -21,12 +23,7 @@
   import { refreshTasks, tasks } from './tasks/tasks.svelte'
   import TasksPanel from './tasks/TasksPanel.svelte'
 
-  /** The tasks have a screen of their own only on a phone. */
-  const section = $derived.by(() => {
-    // Real accounts have only mail so far.
-    if (!app.info?.demoMode) return 'mail'
-    return app.prefs.section === 'tasks' && !app.narrow ? 'calendar' : app.prefs.section
-  })
+  const section = $derived(currentSection())
   const ready = $derived(app.info && (app.info.demoMode || app.accounts.length > 0))
   const theme = $derived(
     app.prefs.theme === 'system' ? (app.systemDark ? 'dark' : 'light') : app.prefs.theme,
@@ -60,7 +57,7 @@
     if (!ready) return
     untrack(() => {
       void attempt(() => refresh())
-      if (app.info?.demoMode) void attempt(refreshTasks)
+      void attempt(refreshTasks)
     })
   })
 
@@ -89,8 +86,9 @@
   }
 
   const anywhere: Record<string, () => unknown> = {
-    '1': () => openSection('mail'),
-    '2': () => app.info?.demoMode && openSection('calendar'),
+    '1': () => sections().mail && openSection('mail'),
+    '2': () => sections().calendar && openSection('calendar'),
+    '3': () => openSection('accounts'),
     '/': () => document.querySelector<HTMLInputElement>('[data-search]')?.focus(),
     '[': () => (app.prefs.panelOpen = !app.prefs.panelOpen),
     ',': () => (app.settingsOpen = true),
@@ -120,7 +118,7 @@
     w: view('week'),
     m: view('month'),
     a: view('agenda'),
-    k: () => (app.prefs.tasksOpen = !app.prefs.tasksOpen),
+    k: () => sections().tasks && (app.prefs.tasksOpen = !app.prefs.tasksOpen),
     Escape: () => (calendar.query = ''),
   }
 
@@ -128,8 +126,8 @@
     const target = event.target as HTMLElement
     if (event.metaKey || event.ctrlKey || event.altKey || !ready) return
     if (target.closest('input, textarea, select, [contenteditable], [role=separator], dialog')) return
-    const action =
-      anywhere[event.key] ?? (section === 'mail' ? inMail : inCalendar)[event.key]
+    const here = section === 'mail' ? inMail : section === 'calendar' ? inCalendar : {}
+    const action = anywhere[event.key] ?? here[event.key]
     if (!action) return
     event.preventDefault()
     action()
@@ -162,9 +160,7 @@
     <h2>{t('welcome.title')}</h2>
     {#if app.info.accountsSupported}
       <p>{t('welcome.text')}</p>
-      <button type="button" class="button filled" onclick={() => (app.accountOpen = 'new')}>
-        {t('account.add')}
-      </button>
+      <div class="kinds"><AccountKinds onselect={(kind) => (app.accountOpen = { kind })} /></div>
       <button type="button" class="button text" onclick={startDemo}>{t('welcome.demo')}</button>
     {:else}
       <p>{t('welcome.unsupported')}</p>
@@ -178,6 +174,8 @@
       <MailSection />
     {:else if section === 'calendar'}
       <CalendarSection />
+    {:else if section === 'accounts'}
+      <Accounts />
     {:else}
       <SidePanel label={t('panel.toggle')}><span></span></SidePanel>
       <main class="section tasks"><TasksPanel /></main>
@@ -191,7 +189,7 @@
   {#if app.shortcutsOpen}<Shortcuts />{/if}
 {/if}
 {#if app.accountOpen}
-  <AccountEditor account={app.accountOpen === 'new' ? undefined : app.accountOpen} />
+  {#key app.accountOpen.account?.id}<AccountEditor {...app.accountOpen} />{/key}
 {/if}
 <Snackbar />
 
@@ -199,7 +197,7 @@
   .app {
     display: flex;
     height: 100%;
-    padding: 0 12px 12px 0;
+    padding: 0 10px 10px 0;
   }
 
   .app :global(> .section) {
@@ -214,8 +212,8 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 12px;
-    height: 72px;
+    gap: 10px;
+    height: 64px;
   }
 
   .app :global(.section > .content) {
@@ -232,6 +230,7 @@
   }
 
   .welcome {
+    overflow-y: auto;
     display: grid;
     place-content: center;
     justify-items: center;
@@ -241,7 +240,7 @@
   }
 
   .welcome h1 {
-    margin: 20px 0 32px;
+    margin: 14px 0 20px;
     font-weight: 500;
     font-size: 40px;
     letter-spacing: -0.02em;
@@ -260,9 +259,13 @@
     margin-top: 8px;
   }
 
+  .kinds {
+    width: min(360px, 100%);
+  }
+
   .welcome p {
     max-width: 380px;
-    margin: 8px 0 24px;
+    margin: 6px 0 18px;
     color: var(--text-2);
   }
 
