@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { app } from '../lib/app.svelte'
+  import { app, openMenu } from '../lib/app.svelte'
   import { sameDay, toIso } from '../lib/dates'
   import { formats, t } from '../lib/i18n'
   import { tasksOn } from '../tasks/tasks.svelte'
-  import { calendar, calendarOf, isOn, openFrom, timeText } from './calendar.svelte'
+  import { calendar, calendarOf, eventMenu, isOn, openFrom, timeText } from './calendar.svelte'
   import TaskChip from './TaskChip.svelte'
 
   let { days }: { days: Date[] } = $props()
@@ -34,6 +34,7 @@
               type="button"
               style:--color={calendarOf(event)?.color}
               onclick={(click) => openFrom(event, click)}
+              oncontextmenu={(click) => openMenu(click, eventMenu(event, click))}
             >
               <span class="dot"></span>
               <span class="time">{timeText(event)}</span>

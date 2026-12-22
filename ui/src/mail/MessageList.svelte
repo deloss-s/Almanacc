@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import * as api from '../lib/api'
-  import { account, accountTitle, app, attempt, showSnackbar, mailAccounts, hasDrawer } from '../lib/app.svelte'
+  import { account, accountTitle, app, attempt, mailAccounts, hasDrawer, refreshAll } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -9,7 +9,7 @@
   import { rowAt, rowOffsets } from '../lib/layout'
   import Menu, { type MenuState } from '../lib/Menu.svelte'
   import { moveTargets, threadActions, threadMenu } from './actions'
-  import { key, loadMore, mail, placeName, refresh } from './mail.svelte'
+  import { key, loadMore, mail, placeName } from './mail.svelte'
   import MessageRow from './MessageRow.svelte'
 
   const HEADER = 40
@@ -97,22 +97,8 @@
     mailAccounts().reduce((sum, account) => sum + (app.remaining[account.id] ?? 0), 0),
   )
 
-  let syncing = $state(false)
   let pull = $state(0)
   let pullStart: number | undefined
-
-  async function sync() {
-    if (syncing) return
-    syncing = true
-    await attempt(async () => {
-      await api.syncNow(true)
-      await refresh()
-      app.accounts = await api.accounts()
-      if (app.accounts.every((account) => !account.problem))
-        showSnackbar({ text: t('mail.updated') }, 3)
-    })
-    syncing = false
-  }
 
   function ontouchmove(event: TouchEvent) {
     const y = event.touches[0]?.clientY ?? 0
@@ -121,7 +107,7 @@
   }
 
   function ontouchend() {
-    if (pull >= PULL) void sync()
+    if (pull >= PULL) void refreshAll()
     pull = 0
     pullStart = undefined
   }
@@ -147,9 +133,6 @@
         {/if}
       </h1>
       <span class="space"></span>
-      <span class={{ spinning: syncing || app.syncing }}>
-        <IconButton icon="sync" label={t('mail.sync')} onclick={sync} />
-      </span>
     {/if}
   </header>
   {#if mail.serverSearch}
@@ -277,15 +260,6 @@
     color: var(--primary);
   }
 
-  .spinning :global(svg) {
-    animation: spin 0.8s linear infinite;
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(-360deg);
-    }
-  }
 
   @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .rows {

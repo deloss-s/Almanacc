@@ -6,8 +6,8 @@ use std::{
     sync::{Arc, OnceLock, atomic::Ordering},
 };
 
-use almanacc_core::{Error, Result, model::SyncTrigger};
-use almanacc_providers::{hub::Hub, profile::Profile, secrets::Secrets};
+use almanacc_core::{Error, Result, model::SyncTrigger, storage::Database};
+use almanacc_providers::{hub::Hub, profile::Profile, secrets::Secrets, widgets};
 use jni::{
     Env, EnvUnowned, JavaVM,
     errors::ThrowRuntimeExAndDefault,
@@ -15,7 +15,7 @@ use jni::{
     objects::{JClass, JObject, JString, JValue},
     refs::Global,
     strings::JNIStr,
-    sys::jlong,
+    sys::{jboolean, jlong},
 };
 use tokio::sync::{Mutex, MutexGuard};
 
@@ -158,4 +158,60 @@ pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_r
         })
     })
     .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// Works with the data that the window has open, or opens it.
+fn with_data<T>(directory: &str, work: impl FnOnce(&Database) -> Result<T>) -> Result<T> {
+    if let Some(hub) = WINDOW.get() {
+        return work(&hub.store()?.database);
+    }
+    let profile = Profile::open(Path::new(directory))?;
+    work(&profile.active()?.database)
+}
+
+/// What the widgets can show in a period, as JSON.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_readForWidgets<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    data_directory: JString<'local>,
+    from: jlong,
+    to: jlong,
+    from_date: JString<'local>,
+    to_date: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> std::result::Result<JString<'local>, SyncError> {
+        let directory = data_directory.try_to_string(env)?;
+        let (first, last) = (from_date.try_to_string(env)?, to_date.try_to_string(env)?);
+        let json = with_data(&directory, |database| {
+            widgets::snapshot(database, (from, to), (&first, &last))
+        })?;
+        Ok(JString::new(env, json)?)
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_completeTask<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    data_directory: JString<'local>,
+    id: jlong,
+    completed: jboolean,
+) {
+    env.with_env(|env| -> std::result::Result<(), SyncError> {
+        let directory = data_directory.try_to_string(env)?;
+        with_data(&directory, |database| {
+            widgets::complete_task(database, id, completed)
+        })?;
+        if let Some(hub) = WINDOW.get() {
+            hub.task_changed();
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
 }

@@ -6,6 +6,7 @@
   import AccountGroup from '../shell/AccountGroup.svelte'
   import ManageButton from '../shell/ManageButton.svelte'
   import SidePanel from '../shell/SidePanel.svelte'
+  import SyncButton from '../shell/SyncButton.svelte'
   import TaskLists from './TaskLists.svelte'
   import { createTask, tasks } from './tasks.svelte'
 
@@ -73,6 +74,7 @@
   <div class="topbar">
     <IconButton icon="menu" label={t('panel.toggle')} onclick={togglePanel} />
     <h1>{only?.name ?? t('section.tasks')}</h1>
+    <SyncButton />
   </div>
   <div class="surface page"><TaskLists only={only?.id} /></div>
   {#if app.narrow}

@@ -49,7 +49,7 @@
         role="checkbox"
         aria-checked={task.completed}
         aria-label={t('tasks.complete')}
-        style:--account={owner?.color}
+        style:--account={list?.color}
         onclick={() => toggleTask(task)}
       >
         <Icon name={task.completed ? 'done' : 'circle'} size={26} />

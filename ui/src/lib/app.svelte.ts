@@ -6,6 +6,7 @@ import {
 } from "./accounts";
 import * as api from "./api";
 import { t } from "./i18n";
+import type { MenuItem, MenuState } from "./Menu.svelte";
 
 export type Section = "mail" | "calendar" | "contacts" | "tasks" | "accounts";
 export type CalendarView = "day" | "threeDays" | "week" | "month" | "agenda";
@@ -70,6 +71,10 @@ export const app = $state({
   accountOpen: undefined as
     { account?: api.Account; kind?: AccountKind } | undefined,
   syncing: false,
+  /** The refresh button was used, and the answer is not complete yet. */
+  refreshing: false,
+  /** What a right click, two fingers or a long press opened. */
+  menu: undefined as MenuState | undefined,
   /** Messages that a first sync still has to download, by account. */
   remaining: {} as Record<number, number>,
   shortcutsOpen: false,
@@ -144,6 +149,33 @@ export async function reload() {
   app.info = info;
   app.accounts = accounts;
   app.revision += 1;
+}
+
+/** Asks all servers for news. Every section has the same button for it. */
+export async function refreshAll() {
+  if (app.refreshing) return;
+  app.refreshing = true;
+  await attempt(async () => {
+    await api.syncNow(true);
+    app.accounts = await api.accounts();
+    app.revision += 1;
+    if (app.accounts.every((account) => !account.problem))
+      showSnackbar({ text: t("sync.done") }, 3);
+  });
+  app.refreshing = false;
+}
+
+/** Shows a menu where the user clicked. The keyboard gives no place, so take the element's. */
+export function openMenu(event: MouseEvent, items: MenuItem[]) {
+  event.preventDefault();
+  event.stopPropagation();
+  let { clientX: x, clientY: y } = event;
+  if (x === 0 && y === 0) {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    x = box.left;
+    y = box.bottom;
+  }
+  app.menu = { x, y, items };
 }
 
 let changeTimer: ReturnType<typeof setTimeout> | undefined;

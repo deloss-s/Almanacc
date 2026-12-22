@@ -45,7 +45,7 @@
   {#each cards as { list, open, done } (list.id)}
     {const owner = $derived(account(list.accountId))}
     {const closed = $derived(only === undefined && app.prefs.closedLists.includes(list.id))}
-    <article style:--account={owner?.color} aria-label={list.name}>
+    <article style:--account={list.color} aria-label={list.name}>
       <h2>
         <button
           type="button"

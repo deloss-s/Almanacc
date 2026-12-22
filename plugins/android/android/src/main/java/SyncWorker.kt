@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.Worker
@@ -23,6 +25,9 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(contex
         } catch (error: RuntimeException) {
             Log.w(TAG, "Background sync failed", error)
             Result.retry()
+        } finally {
+            // Even a sync that failed may have brought something.
+            Widgets.refreshSoon(applicationContext)
         }
     }
 
@@ -34,13 +39,25 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(contex
         /** Android does not run periodic work more often than every 15 minutes. */
         private const val INTERVAL_MINUTES = 15L
 
+        private val online =
+            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+        /** Sends what was changed in a widget. Some seconds later, in case there is more to come. */
+        fun soon(context: Context) {
+            val request = OneTimeWorkRequest.Builder(SyncWorker::class.java)
+                .setInputData(workDataOf(DATA_DIRECTORY to dataDirectory(context)))
+                .setConstraints(online)
+                .setInitialDelay(5, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork("widget-change", ExistingWorkPolicy.REPLACE, request)
+        }
+
         fun schedule(context: Context, dataDirectory: String) {
             val request = PeriodicWorkRequest
                 .Builder(SyncWorker::class.java, INTERVAL_MINUTES, TimeUnit.MINUTES)
                 .setInputData(workDataOf(DATA_DIRECTORY to dataDirectory))
-                .setConstraints(
-                    Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-                )
+                .setConstraints(online)
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)

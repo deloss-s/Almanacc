@@ -54,9 +54,10 @@ impl Database {
     pub fn task_lists(&self) -> Result<Vec<TaskList>> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT id, account_id, name, visible FROM task_lists
-             WHERE account_id IN (SELECT id FROM accounts WHERE tasks)
-             ORDER BY account_id, id",
+            "SELECT l.id, l.account_id, l.name, l.visible, coalesce(l.own_color, a.color),
+                    l.own_color IS NOT NULL
+             FROM task_lists l JOIN accounts a ON a.id = l.account_id
+             WHERE a.tasks ORDER BY l.account_id, l.id",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(TaskList {
@@ -64,9 +65,16 @@ impl Database {
                 account_id: row.get(1)?,
                 name: row.get(2)?,
                 visible: row.get(3)?,
+                color: row.get(4)?,
+                own_color: row.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Gives a list a color of its own on this device, or `None` for the one of the account.
+    pub fn set_task_list_color(&self, id: i64, color: Option<&str>) -> Result<()> {
+        self.set_own_color("task_lists", id, color)
     }
 
     pub fn set_task_list_visible(&self, id: i64, visible: bool) -> Result<()> {
@@ -79,11 +87,20 @@ impl Database {
 
     /// All tasks of visible lists: open ones by due date, then those without a date.
     pub fn tasks(&self) -> Result<Vec<Task>> {
+        self.tasks_in("l.visible")
+    }
+
+    /// The same with hidden lists. A widget has a choice of its own.
+    pub fn all_tasks(&self) -> Result<Vec<Task>> {
+        self.tasks_in("true")
+    }
+
+    fn tasks_in(&self, shown: &str) -> Result<Vec<Task>> {
         let connection = self.lock();
         let mut statement = connection.prepare(&format!(
             "SELECT {TASK_COLUMNS} FROM tasks t JOIN task_lists l ON l.id = t.list_id
              JOIN accounts a ON a.id = l.account_id
-             WHERE a.tasks AND l.visible AND t.change IS NOT 'delete'
+             WHERE a.tasks AND {shown} AND t.change IS NOT 'delete'
              ORDER BY t.list_id, t.completed, t.due_date IS NULL, t.due_date, t.id"
         ))?;
         let rows = statement.query_map([], task)?;
@@ -243,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_list_keeps_its_tasks() {
+    fn a_list_can_be_hidden_and_have_a_color() {
         let database = Database::open_in_memory().unwrap();
         let account = database
             .ensure_account("demo", "Me", "me@example.com", "#000000")
@@ -266,5 +283,17 @@ mod tests {
             assert_eq!(database.task_lists().unwrap()[0].visible, visible);
             assert_eq!(database.tasks().unwrap().len(), usize::from(visible));
         }
+        let color = || {
+            let list = database.task_lists().unwrap().remove(0);
+            (list.color, list.own_color)
+        };
+        assert_eq!(color(), ("#000000".into(), false));
+        database
+            .set_task_list_color(list_id, Some("#12ab34"))
+            .unwrap();
+        assert_eq!(color(), ("#12ab34".into(), true));
+        assert!(database.set_task_list_color(list_id, Some("red")).is_err());
+        database.set_task_list_color(list_id, None).unwrap();
+        assert_eq!(color(), ("#000000".into(), false));
     }
 }

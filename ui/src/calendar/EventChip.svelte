@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { CalendarEvent } from '../lib/api'
   import { fromIso, fromSeconds, sameDay } from '../lib/dates'
+  import { openMenu } from '../lib/app.svelte'
   import { formats } from '../lib/i18n'
-  import { colorsOf, isPast, openFrom, timeText } from './calendar.svelte'
+  import { colorsOf, eventMenu, isPast, openFrom, timeText } from './calendar.svelte'
 
   interface Props {
     event: CalendarEvent
@@ -31,6 +32,7 @@
   title={`${event.title}, ${timeText(event)}`}
   aria-label={`${event.title}, ${timeText(event, true)}`}
   {onpointerdown}
+  oncontextmenu={(click) => openMenu(click, eventMenu(event, click))}
   onclick={(click) => {
     click.stopPropagation()
     openFrom(event, click)

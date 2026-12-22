@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { CalendarEvent, EventTime } from '../lib/api'
-  import { app } from '../lib/app.svelte'
+  import { app, openMenu } from '../lib/app.svelte'
   import {
     addDays,
     atMinutes,
@@ -21,6 +21,7 @@
     calendar,
     colorsOf,
     canEdit,
+    eventMenu,
     isOn,
     isPast,
     minutesOn,
@@ -28,6 +29,7 @@
     openDay,
     openFrom,
     openPopover,
+    placeMenu,
     reschedule,
     timeText,
   } from './calendar.svelte'
@@ -104,7 +106,8 @@
 
   /** A finger scrolls the page, so only a mouse or a pen drags. */
   function begin(pointer: PointerEvent, kind: Drag['kind'], event?: CalendarEvent) {
-    if (pointer.button !== 0 || pointer.pointerType === 'touch') return
+    // With Control, a Mac makes a right click of it.
+    if (pointer.button !== 0 || pointer.ctrlKey || pointer.pointerType === 'touch') return
     pointer.stopPropagation()
     const from = locate(pointer)
     if (event) {
@@ -167,17 +170,23 @@
     void reschedule(before, { ...before, time: { ...time } })
   }
 
+  /** The hour from the half that was clicked. */
+  function hourAt(click: MouseEvent): { day: number; time: EventTime } {
+    const { day, minutes } = locate(click)
+    const start = Math.floor(minutes / 30) * 30
+    return { day, time: { kind: 'timed', startsAt: at(day, start), endsAt: at(day, start + 60) } }
+  }
+
   /** A tap on an empty place. The mouse is handled by the drag above. */
   function tap(click: MouseEvent) {
     if ((click as PointerEvent).pointerType !== 'touch') return
-    const { day, minutes } = locate(click)
-    const start = Math.floor(minutes / 30) * 30
-    const event = newEvent({
-      kind: 'timed',
-      startsAt: at(day, start),
-      endsAt: at(day, start + 60),
-    })
+    const event = newEvent(hourAt(click).time)
     if (event) openPopover(event, click)
+  }
+
+  function onplacemenu(click: MouseEvent) {
+    const { day, time } = hourAt(click)
+    openMenu(click, placeMenu(time, days[day] ?? calendar.date))
   }
 
   const showsQuickCreate = $derived(calendar.popover?.event.id === null)
@@ -226,6 +235,7 @@
       bind:this={grid}
       onpointerdown={(pointer) => begin(pointer, 'create')}
       onclick={tap}
+      oncontextmenu={onplacemenu}
     >
       {#each days as day, index (day.getTime())}
         <div class={['column', { today: sameDay(day, calendar.now) }]}><div class="events">
@@ -246,6 +256,7 @@
                 click.stopPropagation()
                 if (!swallowClick) openFrom(event, click)
               }}
+              oncontextmenu={(click) => openMenu(click, eventMenu(event, click))}
             >
               <strong>{event.title || t('calendar.noTitle')}</strong>
               <span>{timeText(event)}</span>

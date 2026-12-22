@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A day of the small month. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/day" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+    <ImageView android:id="@+id/mark" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center"
+        android:importantForAccessibility="no" android:src="@drawable/widget_block" android:visibility="invisible" />
+    <TextView android:id="@+id/number" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+        android:includeFontPadding="false" android:maxLines="1" android:textSize="11dp" android:fontFamily="sans-serif-medium" />
+    <ImageView android:id="@+id/dot" android:layout_width="3dp" android:layout_height="3dp" android:layout_gravity="center_horizontal|bottom"
+        android:importantForAccessibility="no" android:src="@drawable/widget_oval" android:visibility="invisible" />
+</FrameLayout>

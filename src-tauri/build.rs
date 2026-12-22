@@ -54,6 +54,7 @@ fn main() {
         "calendars",
         "set_calendar_visible",
         "set_calendar_color",
+        "set_task_list_color",
         "set_calendars_visible",
         "events",
         "save_event",

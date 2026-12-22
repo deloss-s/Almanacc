@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_corner">24dp</dimen>
+    <string name="widget_month_agenda">Month and schedule</string>
+    <string name="widget_month_agenda_text">The days of the month beside the next events</string>
+    <string name="widget_calendar">Calendar</string>
+    <string name="widget_calendar_text">Schedule, three days, a week or a month</string>
+    <string name="widget_tasks">Tasks</string>
+    <string name="widget_tasks_text">Task lists of your choice, with checkboxes</string>
+    <string name="widget_new_event">New event</string>
+    <string name="widget_new_task">New task</string>
+    <string name="widget_previous">Previous</string>
+    <string name="widget_next">Next</string>
+    <string name="widget_complete">Mark as completed</string>
+    <string name="widget_reopen">Mark as not completed</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_tomorrow">Tomorrow</string>
+    <string name="widget_all_day">All day</string>
+    <string name="widget_no_title">(No title)</string>
+    <string name="widget_nothing">No events</string>
+    <string name="widget_nothing_today">No events today</string>
+    <string name="widget_nothing_soon">No events in the next 2 months</string>
+    <string name="widget_no_tasks">Nothing to do</string>
+    <string name="widget_gone">What was chosen for this widget no longer exists. Open its settings to choose again.</string>
+    <string name="widget_no_account">Open Almanacc to add an account</string>
+    <string name="widget_failed">The data cannot be read. Open Almanacc once.</string>
+    <string name="widget_settings">Widget settings</string>
+    <string name="widget_view">View</string>
+    <string name="widget_view_agenda">Schedule</string>
+    <string name="widget_view_days">3 days</string>
+    <string name="widget_view_week">Week</string>
+    <string name="widget_view_month">Month</string>
+    <string name="widget_calendars">Calendars</string>
+    <string name="widget_lists">Task lists</string>
+    <string name="widget_lists_in_calendar">Task lists, for tasks with a date</string>
+    <string name="widget_as_in_app">The same as in the app</string>
+    <string name="widget_show_completed">Show completed tasks</string>
+    <string name="widget_background">Background</string>
+    <string name="widget_theme_system">As in the system</string>
+    <string name="widget_theme_light">Light</string>
+    <string name="widget_theme_dark">Black</string>
+    <string name="widget_week_start">First day of the week</string>
+    <string name="widget_save">Save</string>
+</resources>

@@ -1,6 +1,7 @@
 package io.github.deloss_s.almanacc
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -13,6 +14,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
   /** The page decides what Back closes. See ui/src/lib/layers.svelte.ts. */
@@ -68,7 +70,34 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private var page: WebView? = null
+  private var latestTarget = 0
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    showTarget(intent)
+  }
+
+  /** What was tapped in a widget. Repeats until the page has loaded. See ui/src/shell/target.ts. */
+  private fun showTarget(intent: Intent) {
+    val target = intent.getStringExtra("io.github.deloss_s.almanacc.OPEN") ?: return
+    intent.removeExtra("io.github.deloss_s.almanacc.OPEN")
+    // Android repeats the last intent when the app is opened from the list of recent apps.
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    val webView = page ?: return
+    val current = ++latestTarget
+    var attempts = 0
+    fun send() {
+      webView.evaluateJavascript("window.almanaccOpen?.(${JSONObject.quote(target)}) ?? false") { done ->
+        if (done != "true" && current == latestTarget && ++attempts < 300) webView.postDelayed(::send, 100)
+      }
+    }
+    send()
+  }
+
   override fun onWebViewCreate(webView: WebView) {
+    page = webView
+    showTarget(intent)
     watchPinch(webView)
     webView.addJavascriptInterface(ThemeBridge(), "almanaccTheme")
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

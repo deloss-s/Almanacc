@@ -80,7 +80,6 @@
     }
     return {
       ...item,
-      color: account.color,
       readOnly: false,
       show,
       actions: [

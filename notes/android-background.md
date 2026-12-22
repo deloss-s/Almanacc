@@ -51,5 +51,5 @@ from the start of the process.
 - A real phone. Manufacturers add their own battery limits. The final check is in milestone 6.
 - Network access from the worker. The demo provider makes no requests. TLS with the system's
   certificates needs Android's context on the Rust side, so check it first in milestone 2.
-- A release build. It removes unused code; `consumer-rules.pro` keeps the class that Rust needs, but this
+- A release build in this proof. It removes unused code; `consumer-rules.pro` keeps the class that Rust needs, but this
   was not run.

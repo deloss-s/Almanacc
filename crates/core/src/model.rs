@@ -256,7 +256,7 @@ impl FolderChange {
 pub enum CollectionChange {
     Create {
         name: String,
-        /// Only for calendars.
+        /// Not for contacts.
         color: Option<String>,
     },
     Rename {
@@ -360,6 +360,9 @@ pub struct TaskList {
     pub id: i64,
     pub account_id: i64,
     pub name: String,
+    /// The one of the account, unless the user has chosen another.
+    pub color: String,
+    pub own_color: bool,
     pub visible: bool,
 }
 

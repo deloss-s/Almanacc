@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Days beside each other, with the hours down the side. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+    <LinearLayout android:id="@+id/heads" android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginStart="30dp" android:baselineAligned="false" />
+    <LinearLayout android:id="@+id/all_day" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="30dp" android:baselineAligned="false" />
+    <FrameLayout android:id="@+id/area" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+</LinearLayout>

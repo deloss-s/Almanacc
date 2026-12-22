@@ -4,9 +4,9 @@
   import IconButton from '../lib/IconButton.svelte'
   import { t, type MessageKey } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
-  import Menu from '../lib/Menu.svelte'
   import Resizer from '../lib/Resizer.svelte'
   import SearchBar from '../shell/SearchBar.svelte'
+  import SyncButton from '../shell/SyncButton.svelte'
   import TasksPanel from '../tasks/TasksPanel.svelte'
   import Agenda from './Agenda.svelte'
   import {
@@ -90,6 +90,7 @@
         value={calendar.query}
         oninput={(text) => (calendar.query = text)}
       />
+      <SyncButton />
     </div>
   {:else}
     <div class="topbar">
@@ -117,6 +118,7 @@
           </button>
         {/if}
       {/if}
+      <SyncButton />
     </div>
   {/if}
   <div class="content">
@@ -159,7 +161,6 @@
 
 {#if calendar.popover}<EventPopover popover={calendar.popover} />{/if}
 {#if calendar.task}<TaskPopover place={calendar.task} />{/if}
-{#if calendar.menu}<Menu menu={calendar.menu} onclose={() => (calendar.menu = undefined)} />{/if}
 {#if calendar.editing}<EventEditor event={calendar.editing} />{/if}
 
 <style>

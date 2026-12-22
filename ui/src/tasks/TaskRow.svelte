@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Task } from '../lib/api'
+  import { openMenu } from '../lib/app.svelte'
   import { fromIso, toIso } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import { formats, t } from '../lib/i18n'
-  import { tasks, toggleTask } from './tasks.svelte'
+  import { taskMenu, tasks, toggleTask } from './tasks.svelte'
 
   let { task }: { task: Task } = $props()
 
@@ -11,7 +12,10 @@
   const overdue = $derived(!task.completed && task.dueDate !== null && task.dueDate < today)
 </script>
 
-<li class={{ done: task.completed }}>
+<li
+  class={{ done: task.completed }}
+  oncontextmenu={(click) => openMenu(click, taskMenu(task))}
+>
   <button
     type="button"
     class="check"

@@ -12,3 +12,4 @@ pub mod secrets;
 mod smtp;
 mod tls;
 mod transfer;
+pub mod widgets;

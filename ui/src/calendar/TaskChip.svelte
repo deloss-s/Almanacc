@@ -1,20 +1,24 @@
 <!-- A task in the calendar. The outline and the round box tell it from an event. -->
 <script lang="ts">
   import type { Task } from '../lib/api'
-  import { account } from '../lib/app.svelte'
+  import { openMenu } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
-  import { tasks, toggleTask } from '../tasks/tasks.svelte'
+  import { taskMenu, tasks, toggleTask } from '../tasks/tasks.svelte'
   import { openTask } from './calendar.svelte'
 
   let { task }: { task: Task } = $props()
 
-  const color = $derived(
-    account(tasks.lists.find((list) => list.id === task.listId)?.accountId ?? 0)?.color,
-  )
+  const color = $derived(tasks.lists.find((list) => list.id === task.listId)?.color)
 </script>
 
-<div class={['chip', { done: task.completed }]} style:--color={color}>
+<!-- The buttons inside do the same for the keyboard. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class={['chip', { done: task.completed }]}
+  style:--color={color}
+  oncontextmenu={(click) => openMenu(click, taskMenu(task))}
+>
   <button
     type="button"
     class="check"

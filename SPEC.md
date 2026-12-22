@@ -133,6 +133,7 @@ Panel widths and collapsed states persist between launches.
 
 - Bottom navigation: **Mail**, **Calendar**, **Tasks**, **Contacts**.
 - Section panel becomes a drawer. The list and message are separate screens. "Compose" is a floating button.
+- Three home screen widgets: month with schedule, a large calendar (schedule, three days, week or month) and tasks with checkboxes. Each has its own choice of calendars and task lists.
 - Configurable swipe actions, pull to refresh, correct system Back behavior, edge-to-edge insets, usable with the keyboard open.
 - Share target for text and files, and `mailto:` handling.
 

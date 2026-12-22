@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { account, app, listWidth } from '../lib/app.svelte'
+  import { account, app, listWidth, openMenu } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
   import Resizer from '../lib/Resizer.svelte'
   import SearchBar from '../shell/SearchBar.svelte'
-  import { contacts, editContact, newContact, shownContacts } from './contacts.svelte'
+  import SyncButton from '../shell/SyncButton.svelte'
+  import { contactMenu, contacts, editContact, newContact, shownContacts } from './contacts.svelte'
   import ContactsPanel from './ContactsPanel.svelte'
   import ContactView from './ContactView.svelte'
   import { titleOf } from './people'
@@ -39,6 +40,7 @@
         value={contacts.query}
         oninput={(text) => (contacts.query = text)}
       />
+      <SyncButton />
     </div>
   {/if}
   <div class="content">
@@ -63,6 +65,7 @@
                 type="button"
                 aria-current={contact.id === contacts.open ? 'true' : undefined}
                 onclick={() => (contacts.open = contact.id ?? undefined)}
+                oncontextmenu={(click) => openMenu(click, contactMenu(contact))}
               >
                 <span class="initial" style:--account={account(contact.accountId)?.color}>
                   {title.charAt(0).toUpperCase()}

@@ -266,6 +266,9 @@ export interface TaskList {
   id: number;
   accountId: number;
   name: string;
+  color: string;
+  /** The user has chosen the color. */
+  ownColor: boolean;
   visible: boolean;
 }
 
@@ -396,6 +399,8 @@ export const calendars = () => invoke<Calendar[]>("calendars");
 export const setCalendarVisible = (id: number, visible: boolean) =>
   invoke("set_calendar_visible", { id, visible });
 /** `null` brings the original color back. */
+export const setTaskListColor = (id: number, color: string | null) =>
+  invoke("set_task_list_color", { id, color });
 export const setCalendarColor = (id: number, color: string | null) =>
   invoke("set_calendar_color", { id, color });
 /** What to do with a whole calendar, task list or contact list. The color is only for calendars. */
