@@ -1,16 +1,13 @@
 //! Runs of the sync engine. It works the same way from the app and from a background worker.
 
-use std::{
-    sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
-    Result,
+    Result, calendar,
     files::Files,
     model::{SyncTrigger, Timestamp},
     outbox,
-    provider::{MailProvider, Synced},
+    provider::{MailProvider, Services},
     storage::Database,
 };
 
@@ -42,17 +39,29 @@ pub async fn push(
 pub async fn sync_once(
     database: &Database,
     files: &Files,
-    accounts: &[(i64, Arc<dyn MailProvider>)],
+    accounts: &[(i64, Services)],
     trigger: SyncTrigger,
     ui_started: bool,
 ) -> Result<i64> {
     let run = database.start_sync_run(trigger, ui_started, now())?;
     let mut added = 0;
     let mut first_error = None;
-    for (account_id, provider) in accounts {
-        match sync_account(database, files, *account_id, provider.as_ref()).await {
-            Ok(synced) => added += synced.added as i64,
-            Err(error) => {
+    for (account_id, services) in accounts {
+        if let Some(mail) = &services.mail {
+            match sync_mail(database, files, *account_id, mail.as_ref()).await {
+                Ok(count) => added += count as i64,
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        if let Some(provider) = &services.calendar {
+            let result = match calendar::push(database, provider.as_ref(), *account_id, now()).await
+            {
+                Ok(_) => provider.sync(database, *account_id).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = result {
                 first_error.get_or_insert(error);
             }
         }
@@ -62,12 +71,12 @@ pub async fn sync_once(
     first_error.map_or(Ok(added), Err)
 }
 
-async fn sync_account(
+async fn sync_mail(
     database: &Database,
     files: &Files,
     account_id: i64,
     provider: &dyn MailProvider,
-) -> Result<Synced> {
+) -> Result<usize> {
     push(database, files, provider, account_id).await?;
-    provider.sync(database, account_id, &|| {}).await
+    Ok(provider.sync(database, account_id, &|| {}).await?.added)
 }

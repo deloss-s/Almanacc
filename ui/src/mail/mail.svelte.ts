@@ -1,5 +1,5 @@
 import * as api from "../lib/api";
-import { account, app, attempt, showSnackbar } from "../lib/app.svelte";
+import { account, app, attempt, showSnackbar, mailAccounts } from "../lib/app.svelte";
 import { formats, t, type MessageKey } from "../lib/i18n";
 import { fromSeconds } from "../lib/dates";
 import type { IconName } from "../lib/icons";
@@ -287,7 +287,7 @@ function signature(accountId: number): string {
 }
 
 export function compose() {
-  const accountId = mail.accountId ?? app.accounts[0]?.id;
+  const accountId = mail.accountId ?? mailAccounts()[0]?.id;
   if (accountId === undefined) return;
   app.drawerOpen = false;
   mail.composer = {

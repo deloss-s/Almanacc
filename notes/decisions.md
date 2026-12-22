@@ -102,9 +102,9 @@ It starts in a second, needs no Docker and can be cut off from the network. On m
 connections by itself, so the test puts its own TLS proxy in front. CI has a separate job for it, because
 Dovecot must not run as root there. *That job has never run yet.*
 
-## 18. Calendar and Tasks are hidden for real accounts
+## 18. Sections without a function are hidden for real accounts
 
-There are no buttons without a function outside the demo. The sections come back with milestone 3.
+Calendar appears when an account uses it. Tasks appear only in the demo until a provider for them exists.
 
 ## 19. Android has no real accounts before its secure storage
 
@@ -122,3 +122,24 @@ time prepares the data.
 It checks certificates against Mozilla's list, which is built into the app (`webpki-roots`), so it behaves the
 same on every system. A private authority that is installed only in the system does not count. A certificate that the user trusts is compared by its
 fingerprint and is valid for one account only.
+
+## 22. Google came before CalDAV
+
+The owner asked for it. Gmail and Google Calendar are done, Google Tasks and CalDAV follow. The list of
+account kinds already shows Microsoft and self-hosted calendars, as the owner wanted, but they cannot be
+chosen and say so.
+
+## 23. Accounts have a page of their own
+
+It sits above Settings and lists every account with its services. *Rejected:* a section in Settings, because
+the accounts are what a user opens most often there.
+
+## 24. Google scopes are `gmail.modify` and `calendar`
+
+*Rejected:* `mail.google.com`, which would also allow deleting mail for good. The app only moves mail to
+the trash.
+
+## 25. The other version wins when an event was changed in two places
+
+The user sees a notice with their own version. *Rejected:* overwriting, because guests may already rely on the
+other version.

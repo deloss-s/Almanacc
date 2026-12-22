@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, problemText } from '../lib/app.svelte'
+  import { app, mailAccounts, problemText } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import type { IconName } from '../lib/icons'
   import { t } from '../lib/i18n'
@@ -40,14 +40,14 @@
     {#each PLACES.filter((place) => place.id !== 'outbox' || waiting > 0) as place (place.id)}
       {@render item(place.id, null, place.icon, t(place.label))}
     {/each}
-    {#each app.accounts as account (account.id)}
+    {#each mailAccounts() as account (account.id)}
       <h2 class="panel-title" title={account.address}>
         <span class="dot" style:background={account.color}></span>
         <span class="name">{title(account)}</span>
       </h2>
       {#if account.problem}
-        <button type="button" class="problem" onclick={() => (app.accountOpen = account)}>
-          <Icon name="warning" size={16} />{problemText(account.problem)}
+        <button type="button" class="problem" onclick={() => (app.accountOpen = { account })}>
+          <Icon name="warning" size={16} />{problemText(account.problem, account.kind)}
         </button>
       {/if}
       {@render item('inbox', account.id, 'inbox', t('mail.inbox'))}
@@ -60,11 +60,11 @@
 
 <style>
   nav {
-    margin-top: 16px;
+    margin-top: 12px;
   }
 
   h2 {
-    margin-top: 12px;
+    margin-top: 8px;
   }
 
   .name {

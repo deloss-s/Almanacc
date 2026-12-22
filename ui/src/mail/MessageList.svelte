@@ -30,7 +30,7 @@
     }
     return all
   })
-  const rowHeight = $derived(app.prefs.density === 'compact' ? 56 : 84)
+  const rowHeight = $derived(app.prefs.density === 'compact' ? 56 : app.narrow ? 84 : 78)
   const offsets = $derived(rowOffsets(rows.map((row) => ('thread' in row ? rowHeight : HEADER))))
 
   let viewport = $state<HTMLDivElement>()
@@ -195,8 +195,8 @@
   header {
     display: flex;
     align-items: center;
-    height: 60px;
-    padding: 0 10px 0 24px;
+    height: 54px;
+    padding: 0 10px 0 20px;
   }
 
   header:has(strong) {
@@ -232,7 +232,7 @@
   }
 
   h2 {
-    padding: 14px 24px 0;
+    padding: 12px 20px 0;
     color: var(--text-2);
     font-weight: 600;
     font-size: 12px;

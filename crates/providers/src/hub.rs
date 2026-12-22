@@ -10,10 +10,10 @@ use std::{
 };
 
 use almanacc_core::{
-    Error, Result, mime,
+    Error, Result, calendar, mime,
     model::{Account, AttachmentSource, MailSettings, SyncTrigger},
     outbox,
-    provider::MailProvider,
+    provider::{CalendarProvider, MailProvider, Services},
     query,
     storage::{Operation, OperationKind},
     sync::now,
@@ -26,10 +26,15 @@ use tokio::{
 };
 
 use crate::{
-    demo, imap,
+    demo,
+    google::{self, Endpoints, gmail::Gmail},
+    imap,
     profile::{Profile, Store},
-    secrets::Secrets,
+    secrets::{self, Secrets},
 };
+
+/// The name of the imported Google client in the secret storage.
+const GOOGLE_CLIENT: &str = "google-client";
 
 /// Pauses after a failure, in seconds. They grow up to the longest one.
 const FIRST_PAUSE: u64 = 10;
@@ -45,6 +50,8 @@ const NEWS_AGE: i64 = 12 * 3600;
 pub enum Event {
     /// Messages, folders or counts are different now.
     MailChanged,
+    /// Calendars or events are different now.
+    CalendarChanged,
     /// Accounts or their problems are different now.
     AccountsChanged,
     /// There are notices to show.
@@ -65,6 +72,9 @@ pub struct Hub {
     secrets: Arc<dyn Secrets>,
     listener: Listener,
     workers: Mutex<HashMap<i64, Worker>>,
+    google: Endpoints,
+    /// Stops a sign-in that waits for the browser.
+    sign_in_stopped: Notify,
 }
 
 struct Worker {
@@ -103,7 +113,15 @@ impl Hub {
             secrets,
             listener,
             workers: Mutex::default(),
+            google: Endpoints::default(),
+            sign_in_stopped: Notify::new(),
         }
+    }
+
+    /// Uses another server in place of Google. Only for tests.
+    #[must_use]
+    pub fn with_google(self, google: Endpoints) -> Self {
+        Self { google, ..self }
     }
 
     pub fn accounts_supported(&self) -> bool {
@@ -126,7 +144,7 @@ impl Hub {
     fn start(&self, store: &Arc<Store>, account: &Account) {
         let context = Arc::new(Context {
             account_id: account.id,
-            provider: provider(store, account, self.secrets.as_ref()),
+            services: self.services(store, account),
             store: Arc::clone(store),
             listener: Arc::clone(&self.listener),
             wake: Notify::new(),
@@ -178,8 +196,8 @@ impl Hub {
         let store = self.profile.active()?;
         let mut providers = Vec::new();
         for account in store.database.accounts()? {
-            if let Ok(provider) = provider(store, &account, self.secrets.as_ref()) {
-                providers.push((account.id, provider));
+            if let Ok(services) = self.services(store, &account) {
+                providers.push((account.id, services));
             }
         }
         almanacc_core::sync::sync_once(
@@ -199,9 +217,27 @@ impl Hub {
         }
         let store = Arc::clone(self.profile.active()?);
         let database = &store.database;
+        if let Some(id) = input.id
+            && input.kind == google::KIND
+        {
+            // There is no password. Everything else was settled in the browser.
+            let known = database.mail_settings(id)?;
+            if input.settings.days > known.days
+                && let Some(cursor) = database.mail_cursor(id)?
+            {
+                database.set_mail_cursor(id, &Gmail::with_more_days(&cursor))?;
+            }
+            database.set_mail_settings(id, &input.settings)?;
+            database.update_account(id, &input.name, &input.color, input.notify)?;
+            self.restart_account(&store, id)?;
+            return Ok(id);
+        }
         let password = match (&input.password, input.id) {
             (Some(password), _) => password.clone(),
-            (None, Some(id)) => self.secrets.get(id)?.unwrap_or_default(),
+            (None, Some(id)) => self
+                .secrets
+                .get(&secrets::of_account(id))?
+                .unwrap_or_default(),
             (None, None) => String::new(),
         };
         if password.is_empty() {
@@ -234,7 +270,7 @@ impl Hub {
         };
         let saved = self
             .secrets
-            .set(id, &password)
+            .set(&secrets::of_account(id), &password)
             .and_then(|()| database.set_mail_settings(id, &input.settings))
             .and_then(|()| database.update_account(id, &input.name, &input.color, input.notify));
         if let Err(error) = saved {
@@ -244,12 +280,127 @@ impl Hub {
             return Err(error);
         }
         database.set_account_problem(id, None)?;
+        self.restart_account(&store, id)?;
+        Ok(id)
+    }
+
+    fn restart_account(&self, store: &Arc<Store>, id: i64) -> Result<()> {
         self.workers().remove(&id);
-        if let Some(account) = database.accounts()?.iter().find(|other| other.id == id) {
-            self.start(&store, account);
+        let accounts = store.database.accounts()?;
+        if let Some(account) = accounts.iter().find(|other| other.id == id) {
+            self.start(store, account);
         }
         (self.listener)(Event::AccountsChanged);
-        Ok(id)
+        Ok(())
+    }
+
+    /// Switches mail and calendar of an account on or off. What is on this device stays here.
+    pub fn switch_services(&self, id: i64, mail: bool, calendar: bool) -> Result<()> {
+        let store = Arc::clone(self.profile.active()?);
+        let database = &store.database;
+        let accounts = database.accounts()?;
+        let account = accounts.iter().find(|account| account.id == id);
+        let account = account.ok_or(Error::NotFound)?;
+        // Nothing can be switched on that the account does not have.
+        let (mail, calendar) = (
+            account.mail.map(|_| mail),
+            account.calendar.map(|_| calendar),
+        );
+        database.set_services(id, mail, calendar)?;
+        if mail != Some(true) && calendar != Some(true) {
+            // Nobody works on it, so nobody would take the message away.
+            database.set_account_problem(id, None)?;
+        }
+        self.restart_account(&store, id)
+    }
+
+    /// Whether the client file from Google Cloud was imported.
+    pub fn has_google_client(&self) -> Result<bool> {
+        Ok(self.google_client()?.is_some())
+    }
+
+    fn google_client(&self) -> Result<Option<google::Client>> {
+        let secret = self.secrets.get(GOOGLE_CLIENT)?;
+        Ok(secret.and_then(|secret| google::Client::from_secret(&secret)))
+    }
+
+    pub fn import_google_client(&self, json: &str) -> Result<()> {
+        let client = google::Client::from_file(json)?;
+        self.secrets.set(GOOGLE_CLIENT, &client.to_secret())
+    }
+
+    /// Adds a Google account, or signs in again to the account `id`. `open` shows an address in the
+    /// browser. Returns `None` when the sign-in was cancelled.
+    pub async fn sign_in_google(
+        &self,
+        id: Option<i64>,
+        color: &str,
+        open: &(dyn Fn(&str) -> Result<()> + Sync),
+    ) -> Result<Option<i64>> {
+        if self.profile.demo_mode()? {
+            return Err(Error::Invalid("turn off demo mode to add an account"));
+        }
+        let client = self.google_client()?.ok_or(Error::Invalid(
+            "import the client file from Google Cloud first",
+        ))?;
+        let store = Arc::clone(self.profile.active()?);
+        let database = &store.database;
+        let expected = match id {
+            Some(id) => {
+                let accounts = database.accounts()?;
+                let account = accounts.into_iter().find(|account| account.id == id);
+                Some(account.ok_or(Error::NotFound)?)
+            }
+            None => None,
+        };
+        self.cancel_sign_in();
+        let address = expected.as_ref().map(|account| account.address.as_str());
+        let grant = tokio::select! {
+            grant = google::sign_in(&self.google, &client, address, open) => grant?,
+            () = self.sign_in_stopped.notified() => return Ok(None),
+        };
+        if address.is_some_and(|address| !address.eq_ignore_ascii_case(&grant.address)) {
+            return Err(Error::Invalid(
+                "this was another Google account. Choose the same address in the browser",
+            ));
+        }
+        let accounts = database.accounts()?;
+        let known = accounts.iter().find(|account| {
+            account.kind == google::KIND && account.address.eq_ignore_ascii_case(&grant.address)
+        });
+        let id = match known {
+            Some(account) => account.id,
+            None => database.ensure_account(google::KIND, &grant.name, &grant.address, color)?,
+        };
+        // A service that the user has switched off stays off.
+        let service = |allowed: bool, before: Option<bool>| allowed.then(|| before.unwrap_or(true));
+        let mail = service(grant.mail, known.and_then(|account| account.mail));
+        let calendar = service(grant.calendar, known.and_then(|account| account.calendar));
+        let saved = self
+            .secrets
+            .set(&secrets::of_account(id), &grant.refresh_token)
+            .and_then(|()| database.set_services(id, mail, calendar));
+        if let Err(error) = saved {
+            if known.is_none() {
+                database.remove_account(id)?;
+            }
+            return Err(error);
+        }
+        if known.is_none() {
+            let settings = MailSettings {
+                login: grant.address,
+                days: 90,
+                ..MailSettings::default()
+            };
+            database.set_mail_settings(id, &settings)?;
+        }
+        database.set_account_problem(id, None)?;
+        self.restart_account(&store, id)?;
+        Ok(Some(id))
+    }
+
+    pub fn cancel_sign_in(&self) {
+        self.sign_in_stopped.notify_waiters();
     }
 
     /// Deletes an account with its local data and password. The server keeps its mail.
@@ -257,7 +408,7 @@ impl Hub {
         self.workers().remove(&id);
         let store = self.profile.active()?;
         if !self.profile.demo_mode()? {
-            self.secrets.delete(id)?;
+            self.secrets.delete(&secrets::of_account(id))?;
         }
         for message in store.database.message_ids(id)? {
             store.files.forget(message);
@@ -333,10 +484,45 @@ impl Hub {
             .iter()
             .filter(|(id, _)| account_id.is_none_or(|wanted| wanted == **id))
             .filter_map(|(_, worker)| {
-                let provider = worker.context.provider.as_ref().ok()?;
-                Some((Arc::clone(&worker.context), Arc::clone(provider)))
+                let mail = worker.context.services.as_ref().ok()?.mail.as_ref()?;
+                Some((Arc::clone(&worker.context), Arc::clone(mail)))
             })
             .collect()
+    }
+
+    /// Connects the services of an account that are switched on.
+    fn services(&self, store: &Store, account: &Account) -> Result<Services> {
+        let (mail, calendar) = (account.mail == Some(true), account.calendar == Some(true));
+        if account.kind == demo::KIND {
+            let provider = Arc::new(demo::DemoMail::new(&account.address));
+            return Ok(Services {
+                mail: mail.then_some(provider as _),
+                calendar: None,
+            });
+        }
+        if !mail && !calendar {
+            return Ok(Services::default());
+        }
+        let settings = store.database.mail_settings(account.id)?;
+        let secret = self
+            .secrets
+            .get(&secrets::of_account(account.id))?
+            .ok_or_else(|| Error::SignIn("the password is missing".into()))?;
+        if account.kind != google::KIND {
+            let provider = Arc::new(imap::ImapMail::new(settings, secret));
+            return Ok(Services {
+                mail: mail.then_some(provider as _),
+                calendar: None,
+            });
+        }
+        let client = self
+            .google_client()?
+            .ok_or_else(|| Error::SignIn("the Google client is missing".into()))?;
+        let api = Arc::new(google::Api::new(self.google.clone(), client, secret));
+        Ok(Services {
+            mail: mail.then(|| Arc::new(Gmail::new(Arc::clone(&api), settings.days)) as _),
+            calendar: calendar.then(|| Arc::new(google::calendar::GoogleCalendar::new(api)) as _),
+        })
     }
 
     fn workers(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Worker>> {
@@ -344,27 +530,11 @@ impl Hub {
     }
 }
 
-/// Creates the provider for an account.
-fn provider(
-    store: &Store,
-    account: &Account,
-    secrets: &dyn Secrets,
-) -> Result<Arc<dyn MailProvider>> {
-    if account.kind == demo::KIND {
-        return Ok(Arc::new(demo::DemoMail::new(&account.address)));
-    }
-    let settings = store.database.mail_settings(account.id)?;
-    let password = secrets
-        .get(account.id)?
-        .ok_or_else(|| Error::SignIn("the password is missing".into()))?;
-    Ok(Arc::new(imap::ImapMail::new(settings, password)))
-}
-
 /// Everything that the tasks of one account share.
 struct Context {
     account_id: i64,
     /// Or why there is none.
-    provider: Result<Arc<dyn MailProvider>>,
+    services: Result<Services>,
     store: Arc<Store>,
     listener: Listener,
     wake: Notify,
@@ -388,8 +558,8 @@ impl Context {
     /// Sends local changes and syncs, as often as necessary.
     async fn work(self: Arc<Self>) {
         let database = &self.store.database;
-        let provider = match &self.provider {
-            Ok(provider) => Arc::clone(provider),
+        let services = match &self.services {
+            Ok(services) => services.clone(),
             Err(error) => {
                 self.note(Some(error));
                 loop {
@@ -402,14 +572,18 @@ impl Context {
         let mut failures = 0;
         let mut next_sync = Instant::now();
         loop {
-            let mut result = self.push(provider.as_ref()).await;
             let wanted = self.sync_wanted.swap(false, Ordering::Relaxed);
+            let result = self.round(&services, wanted).await;
             if wanted && result.is_ok() {
-                result = self.sync(provider.as_ref()).await;
-                let interval = provider.poll_interval();
+                let mail = services.mail.as_ref().and_then(|mail| mail.poll_interval());
+                let calendar = services.calendar.as_ref().map(|c| c.poll_interval());
                 // A century is as good as never.
-                next_sync =
-                    Instant::now() + interval.unwrap_or(Duration::from_secs(100 * 365 * 24 * 3600));
+                next_sync = Instant::now()
+                    + mail
+                        .into_iter()
+                        .chain(calendar)
+                        .min()
+                        .unwrap_or(Duration::from_secs(100 * 365 * 24 * 3600));
             }
             if wanted {
                 self.rounds.send_modify(|rounds| *rounds += 1);
@@ -421,11 +595,18 @@ impl Context {
                         failures = 0;
                         self.connected.notify_one();
                         let _ = database.hurry_operations(self.account_id);
+                        let _ = database.hurry_event_changes(self.account_id);
                     }
                     if wanted {
                         self.note(None);
                     }
-                    if let Ok(Some(due)) = database.next_operation_at(self.account_id) {
+                    let mail = services.mail.is_some();
+                    let calendar = services.calendar.is_some();
+                    let due = [
+                        mail.then(|| database.next_operation_at(self.account_id)),
+                        calendar.then(|| database.next_event_change_at(self.account_id)),
+                    ];
+                    if let Some(due) = due.into_iter().flatten().flatten().flatten().min() {
                         let seconds = u64::try_from(due - now()).unwrap_or(0);
                         wake_at = wake_at.min(Instant::now() + Duration::from_secs(seconds));
                     }
@@ -449,9 +630,54 @@ impl Context {
         }
     }
 
+    /// Sends local changes and, if wanted, syncs. A problem with one service does not stop the
+    /// other, unless it concerns both.
+    async fn round(&self, services: &Services, sync: bool) -> Result<()> {
+        let mut result = Ok(());
+        if let Some(mail) = &services.mail {
+            result = self.push(mail.as_ref()).await;
+            if result.is_ok() && sync {
+                result = self.sync(mail.as_ref()).await;
+            }
+            if matches!(result, Err(Error::Offline(_) | Error::SignIn(_))) {
+                return result;
+            }
+        }
+        if let Some(calendar) = &services.calendar {
+            result = result.and(self.round_of_calendar(calendar.as_ref(), sync).await);
+        }
+        result
+    }
+
+    async fn round_of_calendar(&self, provider: &dyn CalendarProvider, sync: bool) -> Result<()> {
+        let (database, id) = (&self.store.database, self.account_id);
+        if calendar::push(database, provider, id, now()).await? {
+            self.tell(Event::CalendarChanged);
+            self.tell(Event::Notices);
+        }
+        if !sync {
+            return Ok(());
+        }
+        let _turn = AT_ONCE.acquire().await;
+        self.tell(Event::Syncing { active: true });
+        let result = provider.sync(database, id).await;
+        self.tell(Event::Syncing { active: false });
+        // Even a sync that failed may have brought something.
+        if !matches!(result, Ok(false)) {
+            self.tell(Event::CalendarChanged);
+        }
+        result.map(|_| ())
+    }
+
     /// Waits for the server to announce changes.
     async fn listen(self: Arc<Self>) {
-        let Ok(provider) = &self.provider else { return };
+        let Ok(Services {
+            mail: Some(provider),
+            ..
+        }) = &self.services
+        else {
+            return;
+        };
         let mut failures = 0;
         loop {
             let started = Instant::now();

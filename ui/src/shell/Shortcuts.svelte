@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../lib/app.svelte'
+  import { app, sections } from '../lib/app.svelte'
   import Dialog from '../lib/Dialog.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t, type MessageKey } from '../lib/i18n'
@@ -10,6 +10,7 @@
       keys: [
         ['1', 'section.mail'],
         ['2', 'section.calendar'],
+        ['3', 'settings.accounts'],
         ['/', 'keys.search'],
         ['[', 'panel.toggle'],
         [',', 'settings.title'],
@@ -42,13 +43,18 @@
     },
   ]
 
-  // Real accounts have only mail so far.
+  const available = $derived(sections())
   const shown = $derived(
-    app.info?.demoMode
-      ? groups
-      : groups
-          .filter((group) => group.title !== 'section.calendar')
-          .map(({ title, keys }) => ({ title, keys: keys.filter(([key]) => key !== '2') })),
+    groups
+      .filter(({ title }) => title !== 'section.calendar' || available.calendar)
+      .map(({ title, keys }) => ({
+        title,
+        keys: keys.filter(
+          ([, label]) =>
+            (label !== 'section.calendar' || available.calendar) &&
+            (label !== 'section.tasks' || available.tasks),
+        ),
+      })),
   )
 </script>
 

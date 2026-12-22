@@ -1,9 +1,8 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { app, attempt, problemText, reload, type SwipeAction } from '../lib/app.svelte'
+  import { app, attempt, mailAccounts, type SwipeAction } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Dialog from '../lib/Dialog.svelte'
-  import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { formatDate, t } from '../lib/i18n'
   import { SWIPES } from '../mail/actions'
@@ -35,25 +34,6 @@
       } finally {
         atLogin = await api.launchAtLogin()
       }
-    })
-
-  function openAccount(account: api.Account | 'new') {
-    close()
-    app.accountOpen = account
-  }
-
-  const startDemo = () =>
-    attempt(async () => {
-      await api.setDemoMode(true)
-      close()
-      await reload()
-    })
-
-  const leaveDemo = () =>
-    attempt(async () => {
-      await api.setDemoMode(false)
-      close()
-      await reload()
     })
 </script>
 
@@ -136,7 +116,7 @@
         </select>
       </label>
     {/if}
-    {#each app.accounts as account (account.id)}
+    {#each mailAccounts() as account (account.id)}
       <label class="field">
         {t('settings.signature', { address: account.address })}
         <textarea rows="2" bind:value={app.prefs.signatures[account.address]}></textarea>
@@ -205,42 +185,6 @@
   {/if}
 
   <section>
-    <h3>{t('settings.accounts')}</h3>
-    {#each app.accounts as account (account.id)}
-      <div class="row">
-        <span class="account">
-          <span class="dot" style:background={account.color}></span>
-          <span>
-            {account.name} <small>{account.address}</small>
-            {#if account.problem}<br /><small class="problem">{problemText(account.problem)}</small>{/if}
-          </span>
-        </span>
-        {#if !app.info?.demoMode}
-          <button type="button" class="button text" onclick={() => openAccount(account)}
-            >{t('action.edit')}</button
-          >
-        {/if}
-      </div>
-    {/each}
-    {#if app.info?.demoMode}
-      <div class="row">
-        <span>{t('settings.demo')}</span>
-        <button type="button" class="button text" onclick={leaveDemo}>{t('demo.leave')}</button>
-      </div>
-      {#if app.info.accountsSupported}
-        <small>{t('settings.demoAccounts')}</small>
-      {/if}
-    {:else}
-      <div class="row">
-        <button type="button" class="button text add" onclick={() => openAccount('new')}>
-          <Icon name="add" size={20} />{t('account.add')}
-        </button>
-        <button type="button" class="button text" onclick={startDemo}>{t('welcome.demo')}</button>
-      </div>
-    {/if}
-  </section>
-
-  <section>
     <h3>{t('runs.title')}</h3>
     <ul>
       {#each runs as run (run.id)}
@@ -278,7 +222,7 @@
   }
 
   h2 {
-    font-size: 24px;
+    font-size: 22px;
   }
 
   h3 {
@@ -288,7 +232,7 @@
   }
 
   section {
-    padding-top: 20px;
+    padding-top: 16px;
   }
 
   .row {
@@ -297,31 +241,16 @@
     align-items: center;
     justify-content: space-between;
     gap: 4px 16px;
-    min-height: 48px;
+    min-height: 44px;
   }
 
   .field {
     margin-top: 8px;
   }
 
-  .account {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  small,
   ul {
     color: var(--text-2);
     font-size: 13px;
-  }
-
-  .problem {
-    color: var(--danger);
-  }
-
-  .add {
-    margin-left: -14px;
   }
 
   .times {

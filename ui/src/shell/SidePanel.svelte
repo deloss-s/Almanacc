@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { app } from '../lib/app.svelte'
+  import { app, openSection } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
@@ -23,6 +23,10 @@
     <aside class="drawer" aria-label={label}>
       <div class="brand"><Wordmark /></div>
       <div class="scroll">{@render children()}</div>
+      <button type="button" class="nav-item" onclick={() => openSection('accounts')}>
+        <Icon name="people" size={20} />
+        <span class="label">{t('settings.accounts')}</span>
+      </button>
       <button
         type="button"
         class="nav-item"

@@ -1,0 +1,550 @@
+//! A small stand-in for Google: the sign-in, Gmail and Google Calendar, as far as the app uses them.
+//! It keeps everything in memory and knows only invented data.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex, MutexGuard},
+};
+
+use almanacc_providers::google::Endpoints;
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+use reqwest::Url;
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+};
+
+pub const ADDRESS: &str = "me@example.com";
+pub const CLIENT: &str = r#"{"installed":{"client_id":"1.apps.googleusercontent.com","client_secret":"made-up","redirect_uris":["http://localhost"]}}"#;
+const MAIL: &str = "https://www.googleapis.com/auth/gmail.modify";
+const CALENDAR: &str = "https://www.googleapis.com/auth/calendar";
+
+pub struct Google {
+    pub base: String,
+    state: Arc<Mutex<State>>,
+}
+
+#[derive(Clone)]
+pub struct Letter {
+    pub thread: String,
+    pub labels: Vec<String>,
+    pub raw: String,
+    date: i64,
+}
+
+#[derive(Default)]
+pub struct State {
+    /// Counts everything that happens. It also makes identifiers and versions.
+    clock: u64,
+    pub letters: BTreeMap<String, Letter>,
+    history: Vec<(u64, Value)>,
+    /// The history before this is gone.
+    pub history_from: u64,
+    pub labels: BTreeMap<String, String>,
+    pub drafts: BTreeMap<String, String>,
+    /// By calendar and identifier, with the time of the last change.
+    pub events: BTreeMap<(String, String), (u64, Value)>,
+    /// Sync tokens from before this are not accepted.
+    pub tokens_from: u64,
+    pub scopes: String,
+    pub address: String,
+    /// The access was taken back.
+    pub revoked: bool,
+    /// Carries out the next upload but does not answer.
+    pub lose_answer: bool,
+    challenges: HashMap<String, String>,
+    pub requests: Vec<String>,
+}
+
+struct Request {
+    method: String,
+    path: Vec<String>,
+    query: HashMap<String, String>,
+    labels: Vec<String>,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+type Answer = (u16, Value);
+
+impl State {
+    fn tick(&mut self) -> u64 {
+        self.clock += 1;
+        self.clock
+    }
+
+    pub fn put_letter(&mut self, labels: &[&str], raw: &str, date: i64) -> String {
+        let number = self.tick();
+        let id = format!("{:016x}", 0x1900_0000_0000_0000_u64 + number);
+        let letter = Letter {
+            thread: id.clone(),
+            labels: labels.iter().map(|label| (*label).to_owned()).collect(),
+            raw: raw.to_owned(),
+            date,
+        };
+        self.letters.insert(id.clone(), letter);
+        self.note("messagesAdded", &id);
+        id
+    }
+
+    fn note(&mut self, kind: &str, id: &str) {
+        let at = self.tick();
+        let mut entry = json!({ "message": { "id": id } });
+        if kind == "labelsAdded" {
+            entry["labelIds"] = json!(self.letters[id].labels);
+        }
+        self.history.push((at, json!({ kind: [entry] })));
+    }
+
+    pub fn relabel(&mut self, id: &str, add: &[&str], remove: &[&str]) {
+        let letter = self.letters.get_mut(id).unwrap();
+        letter
+            .labels
+            .retain(|label| !remove.contains(&label.as_str()));
+        for label in add {
+            if !letter.labels.iter().any(|other| other == label) {
+                letter.labels.push((*label).to_owned());
+            }
+        }
+        self.note("labelsAdded", id);
+    }
+
+    pub fn drop_letter(&mut self, id: &str) {
+        self.letters.remove(id);
+        self.drafts.retain(|_, letter| letter != id);
+        self.note("messagesDeleted", id);
+    }
+
+    pub fn put_event(&mut self, calendar: &str, id: &str, changes: &Value) -> Value {
+        let at = self.tick();
+        let key = (calendar.to_owned(), id.to_owned());
+        let entry = self.events.entry(key).or_insert_with(|| {
+            let new = json!({
+                "id": id, "status": "confirmed", "reminders": { "useDefault": true }
+            });
+            (at, new)
+        });
+        entry.0 = at;
+        merge(&mut entry.1, changes);
+        entry.1["etag"] = json!(format!("\"{at}\""));
+        entry.1.clone()
+    }
+
+    /// Letters with a header or text, for looking at what has arrived.
+    pub fn find(&self, text: &str) -> Vec<Letter> {
+        let found = self.letters.values().filter(|l| l.raw.contains(text));
+        found.cloned().collect()
+    }
+
+    fn token(&mut self, form: &HashMap<String, String>) -> Answer {
+        if form["client_secret"] != "made-up" {
+            return (401, json!({ "error": "invalid_client" }));
+        }
+        if form["grant_type"] == "refresh_token" {
+            return if self.revoked {
+                (400, json!({ "error": "invalid_grant" }))
+            } else {
+                (200, json!({ "access_token": "access", "expires_in": 3600 }))
+            };
+        }
+        let digest =
+            aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, form["code_verifier"].as_bytes());
+        let challenge = BASE64_URL_SAFE_NO_PAD.encode(digest);
+        if self.challenges.remove(&form["code"]) != Some(challenge) {
+            return (400, json!({ "error": "invalid_grant" }));
+        }
+        self.revoked = false;
+        let claims = json!({ "email": self.address, "name": "Mia Example" }).to_string();
+        let claims = BASE64_URL_SAFE_NO_PAD.encode(claims);
+        let answer = json!({
+            "access_token": "access",
+            "expires_in": 3600,
+            "refresh_token": "refresh",
+            "scope": self.scopes,
+            "id_token": format!("e30.{claims}.x"),
+        });
+        (200, answer)
+    }
+
+    fn gmail(&mut self, request: &Request) -> Answer {
+        let path: Vec<_> = request.path.iter().map(String::as_str).collect();
+        match (request.method.as_str(), path.as_slice()) {
+            ("GET", ["profile"]) => (200, json!({ "historyId": self.clock.to_string() })),
+            ("GET", ["labels"]) => {
+                let mut labels = vec![json!({ "id": "INBOX", "name": "INBOX", "type": "system" })];
+                for (id, name) in &self.labels {
+                    labels.push(json!({ "id": id, "name": name, "type": "user" }));
+                }
+                (200, json!({ "labels": labels }))
+            }
+            ("GET", ["messages"]) => self.list(request),
+            ("GET", ["messages", id]) => match self.letters.get(*id) {
+                Some(letter) => (200, show(id, letter, &request.query["format"])),
+                None => (404, json!({})),
+            },
+            ("POST", ["messages", id, "modify"]) => {
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                if !self.letters.contains_key(*id) {
+                    return (404, json!({}));
+                }
+                let names = |list: &Value| -> Vec<String> {
+                    let list = list.as_array().unwrap();
+                    list.iter().map(|v| v.as_str().unwrap().into()).collect()
+                };
+                let (add, remove) = (names(&body["addLabelIds"]), names(&body["removeLabelIds"]));
+                let borrowed = |list: &[String]| -> Vec<&'static str> {
+                    // Tests are short, so leaking a few names does no harm.
+                    list.iter().map(|name| &*name.clone().leak()).collect()
+                };
+                self.relabel(id, &borrowed(&add), &borrowed(&remove));
+                (200, json!({}))
+            }
+            ("GET", ["history"]) => {
+                let from: u64 = request.query["startHistoryId"].parse().unwrap();
+                if from < self.history_from {
+                    return (404, json!({}));
+                }
+                let news = self.history.iter().filter(|(at, _)| *at > from);
+                let news: Vec<_> = news.map(|(_, entry)| entry).collect();
+                let answer = json!({ "history": news, "historyId": self.clock.to_string() });
+                (200, answer)
+            }
+            ("GET", ["drafts"]) => {
+                let drafts: Vec<_> = self
+                    .drafts
+                    .iter()
+                    .map(|(id, letter)| json!({ "id": id, "message": { "id": letter } }))
+                    .collect();
+                (200, json!({ "drafts": drafts }))
+            }
+            ("DELETE", ["drafts", id]) => match self.drafts.remove(*id) {
+                Some(letter) => {
+                    self.drop_letter(&letter);
+                    (204, Value::Null)
+                }
+                None => (404, json!({})),
+            },
+            _ => panic!("{} {path:?}", request.method),
+        }
+    }
+
+    fn list(&self, request: &Request) -> Answer {
+        let query = request.query.get("q").cloned().unwrap_or_default();
+        let everywhere = request.query["includeSpamTrash"] == "true";
+        let fits = |letter: &Letter| {
+            let has = |label: &str| letter.labels.iter().any(|other| other == label);
+            query.split(' ').all(|term| match term.split_once(':') {
+                Some(("before", at)) => letter.date < at.parse().unwrap(),
+                Some(("newer_than", _)) => {
+                    letter.date > chrono::Utc::now().timestamp() - 90 * 86_400
+                }
+                Some(("in", place)) => has(&place.to_uppercase()),
+                Some(("rfc822msgid", id)) => {
+                    letter.raw.contains(&format!("\r\nMessage-ID: <{id}>"))
+                }
+                _ => letter.raw.contains(term.trim_matches('"')),
+            }) && request.labels.iter().all(|label| has(label))
+                && (everywhere || !has("TRASH") && !has("SPAM"))
+        };
+        let mut found: Vec<_> = self.letters.iter().filter(|(_, l)| fits(l)).collect();
+        found.sort_by_key(|(_, letter)| -letter.date);
+        let limit = request.query["maxResults"].parse().unwrap();
+        let found: Vec<_> = found
+            .iter()
+            .take(limit)
+            .map(|(id, _)| json!({ "id": id }))
+            .collect();
+        (200, json!({ "messages": found }))
+    }
+
+    fn upload(&mut self, request: &Request) -> Answer {
+        let body = String::from_utf8(request.body.clone()).unwrap();
+        let boundary = body.lines().next().unwrap().to_owned();
+        let parts: Vec<_> = body.split(&boundary).collect();
+        let content = |part: &str| part.split_once("\r\n\r\n").unwrap().1.trim_end().to_owned();
+        let (meta, raw) = (content(parts[1]), content(parts[2]));
+        let meta: Value = serde_json::from_str(&meta).unwrap();
+        let is_draft = request.path[0] == "drafts";
+        let meta = if is_draft { &meta["message"] } else { &meta };
+        let now = chrono::Utc::now().timestamp();
+        // Google gives a sent message an identifier of its own. The worst case is tested here.
+        let raw = if is_draft {
+            raw
+        } else {
+            let number = self.tick();
+            let lines = raw.split("\r\n").map(|line| {
+                if line.starts_with("Message-ID:") {
+                    format!("Message-ID: <real{number}@mail.example>")
+                } else {
+                    line.to_owned()
+                }
+            });
+            lines.collect::<Vec<_>>().join("\r\n")
+        };
+        let id = self.put_letter(&[if is_draft { "DRAFT" } else { "SENT" }], &raw, now);
+        if let Some(thread) = meta["threadId"].as_str() {
+            assert!(self.letters.values().any(|letter| letter.thread == thread));
+            self.letters.get_mut(&id).unwrap().thread = thread.to_owned();
+        }
+        let message = json!({ "id": id, "threadId": self.letters[&id].thread });
+        if is_draft {
+            let draft = format!("r{}", self.tick());
+            self.drafts.insert(draft.clone(), id);
+            return (200, json!({ "id": draft, "message": message }));
+        }
+        (200, message)
+    }
+
+    fn calendar(&mut self, request: &Request) -> Answer {
+        let path: Vec<_> = request.path.iter().map(String::as_str).collect();
+        let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+        if path == ["users", "me", "calendarList"] {
+            let calendars = json!([
+                { "id": "holidays@example.com", "summary": "Holidays", "accessRole": "reader",
+                  "backgroundColor": "#8430ce", "selected": true },
+                { "id": ADDRESS, "summary": "Mia", "accessRole": "owner", "primary": true,
+                  "backgroundColor": "#188038", "selected": true,
+                  "defaultReminders": [{ "method": "popup", "minutes": 30 }] },
+                { "id": "work@example.com", "summary": "Work", "accessRole": "writer",
+                  "backgroundColor": "#e37400", "selected": true },
+            ]);
+            return (200, json!({ "items": calendars }));
+        }
+        let ["calendars", calendar, "events", rest @ ..] = path.as_slice() else {
+            panic!("{path:?}");
+        };
+        let calendar = (*calendar).to_owned();
+        if let ("GET", []) = (request.method.as_str(), rest) {
+            assert_eq!(request.query["singleEvents"], "true");
+            let from: u64 = match request.query.get("syncToken") {
+                Some(token) => token.parse().unwrap(),
+                None => 0,
+            };
+            if from > 0 && from < self.tokens_from {
+                return (410, json!({}));
+            }
+            let items = self.events.iter().filter(|((of, _), (at, item))| {
+                *of == calendar && *at > from && (from > 0 || item["status"] != "cancelled")
+            });
+            let items: Vec<_> = items.map(|(_, (_, item))| item.clone()).collect();
+            let token = self.clock.to_string();
+            return (200, json!({ "items": items, "nextSyncToken": token }));
+        }
+        if rest.is_empty() {
+            let id = body["id"].as_str().unwrap().to_owned();
+            if self.events.contains_key(&(calendar.clone(), id.clone())) {
+                return (409, json!({}));
+            }
+            return (200, self.put_event(&calendar, &id, &body));
+        }
+        let key = (calendar.clone(), rest[0].to_owned());
+        let Some((_, item)) = self.events.get(&key).cloned() else {
+            return (404, json!({}));
+        };
+        if let Some(etag) = request.headers.get("if-match")
+            && item["etag"] != **etag
+        {
+            return (412, json!({}));
+        }
+        let gone = json!({ "status": "cancelled" });
+        match (request.method.as_str(), rest) {
+            ("GET", [_]) => (200, item),
+            _ if item["status"] == "cancelled" => (410, json!({})),
+            ("PATCH", [id]) if body["summary"] != "refuse" => {
+                (200, self.put_event(&calendar, id, &body))
+            }
+            ("PATCH", _) => (400, json!({ "error": { "message": "no such title" } })),
+            ("DELETE", [id]) => {
+                self.put_event(&calendar, id, &gone);
+                (204, Value::Null)
+            }
+            ("POST", [id, "move"]) => {
+                self.put_event(&calendar, id, &gone);
+                let target = request.query["destination"].clone();
+                (200, self.put_event(&target, id, &item))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// Like Google's PATCH: `null` removes a field, objects are merged, everything else is replaced.
+fn merge(target: &mut Value, changes: &Value) {
+    let (Some(target), Some(changes)) = (target.as_object_mut(), changes.as_object()) else {
+        return;
+    };
+    for (name, value) in changes {
+        if value.is_null() {
+            target.remove(name);
+        } else if value.is_object() {
+            let inner = target.entry(name.clone()).or_insert_with(|| json!({}));
+            merge(inner, value);
+        } else {
+            target.insert(name.clone(), value.clone());
+        }
+    }
+}
+
+fn show(id: &str, letter: &Letter, format: &str) -> Value {
+    let headers: Vec<_> = letter
+        .raw
+        .split("\r\n")
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_once(": "))
+        .map(|(name, value)| json!({ "name": name, "value": value }))
+        .collect();
+    let mut answer = json!({
+        "id": id,
+        "threadId": letter.thread,
+        "labelIds": letter.labels,
+        "internalDate": (letter.date * 1000).to_string(),
+        "sizeEstimate": letter.raw.len(),
+        "payload": { "headers": headers },
+    });
+    if format == "raw" {
+        answer["raw"] = json!(BASE64_URL_SAFE_NO_PAD.encode(&letter.raw));
+    }
+    answer
+}
+
+impl Google {
+    /// `port` can be 0 for any that is free.
+    pub async fn start(port: u16) -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let state = Arc::new(Mutex::new(State {
+            scopes: format!("openid email profile {MAIL} {CALENDAR}"),
+            address: ADDRESS.into(),
+            ..State::default()
+        }));
+        let shared = Arc::clone(&state);
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(serve(stream, Arc::clone(&shared)));
+            }
+        });
+        Self { base, state }
+    }
+
+    pub fn endpoints(&self) -> Endpoints {
+        Endpoints::on(&self.base)
+    }
+
+    pub fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+}
+
+async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
+    let mut data = Vec::new();
+    let mut buffer = [0; 16 * 1024];
+    let (head, length) = loop {
+        let count = stream.read(&mut buffer).await.unwrap_or(0);
+        if count == 0 {
+            return;
+        }
+        data.extend_from_slice(&buffer[..count]);
+        if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8(data[..end].to_vec()).unwrap();
+            data.drain(..end + 4);
+            let length = head.lines().find_map(|line| {
+                line.to_lowercase()
+                    .strip_prefix("content-length: ")?
+                    .parse()
+                    .ok()
+            });
+            break (head, length.unwrap_or(0));
+        }
+    };
+    while data.len() < length {
+        let count = stream.read(&mut buffer).await.unwrap_or(0);
+        data.extend_from_slice(&buffer[..count]);
+    }
+    let mut lines = head.lines();
+    let mut first = lines.next().unwrap().split(' ');
+    let (method, target) = (first.next().unwrap(), first.next().unwrap());
+    let url = Url::parse("http://localhost")
+        .unwrap()
+        .join(target)
+        .unwrap();
+    let decoded = |text: &str| {
+        let fake = Url::parse(&format!("http://localhost/?x={}", text.replace('+', "%2B")));
+        let fake = fake.unwrap();
+        fake.query_pairs()
+            .next()
+            .map_or(String::new(), |(_, value)| value.into_owned())
+    };
+    let mut path: Vec<_> = url.path_segments().unwrap().map(decoded).collect();
+    let service = path.remove(0);
+    let request = Request {
+        method: method.to_owned(),
+        path,
+        query: url.query_pairs().into_owned().collect(),
+        labels: url
+            .query_pairs()
+            .filter(|(name, _)| name == "labelIds")
+            .map(|(_, value)| value.into_owned())
+            .collect(),
+        headers: lines
+            .filter_map(|line| line.split_once(": "))
+            .map(|(name, value)| (name.to_lowercase(), value.to_owned()))
+            .collect(),
+        body: data,
+    };
+    let (answer, location) = {
+        let mut state = state.lock().unwrap();
+        state.requests.push(format!("{method} {target}"));
+        let has_access = !state.revoked
+            && request
+                .headers
+                .get("authorization")
+                .is_some_and(|a| a == "Bearer access");
+        let mut location = None;
+        let answer = match service.as_str() {
+            "auth" => {
+                let query = &request.query;
+                assert_eq!(query["code_challenge_method"], "S256");
+                let code = format!("code{}", state.tick());
+                state
+                    .challenges
+                    .insert(code.clone(), query["code_challenge"].clone());
+                location = Some(format!(
+                    "{}/?state={}&code={code}",
+                    query["redirect_uri"], query["state"]
+                ));
+                (302, Value::Null)
+            }
+            "token" => {
+                let form = String::from_utf8(request.body.clone()).unwrap();
+                let form = Url::parse(&format!("http://localhost/?{form}")).unwrap();
+                state.token(&form.query_pairs().into_owned().collect())
+            }
+            _ if !has_access => (401, json!({})),
+            "gmail" => state.gmail(&request),
+            "calendar" => state.calendar(&request),
+            "upload" => {
+                let answer = state.upload(&request);
+                if std::mem::take(&mut state.lose_answer) {
+                    return;
+                }
+                answer
+            }
+            other => panic!("{other}"),
+        };
+        (answer, location)
+    };
+    let (status, body) = answer;
+    let body = if body.is_null() {
+        String::new()
+    } else {
+        body.to_string()
+    };
+    let location = location.map_or(String::new(), |to| format!("Location: {to}\r\n"));
+    let response = format!(
+        "HTTP/1.1 {status} X\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}

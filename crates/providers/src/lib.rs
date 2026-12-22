@@ -2,6 +2,7 @@
 
 pub mod demo;
 pub mod discover;
+pub mod google;
 pub mod hub;
 pub mod imap;
 pub mod profile;

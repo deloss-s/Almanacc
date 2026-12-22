@@ -1,10 +1,24 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::Database;
+use super::{Database, remote_calendar};
 use crate::{
     Error, Result,
     model::{Calendar, Event, EventTime, Timestamp},
 };
+
+/// Columns of an `Event` in the table alias `e`.
+pub(super) const EVENT_COLUMNS: &str = "e.id, e.calendar_id, e.title, e.starts_at, e.ends_at, e.start_date, e.end_date, e.location, \
+     e.description, e.guests, e.reminder_minutes";
+
+/// Undo is possible for a few seconds. The server learns of a deletion only after that.
+const DELETE_DELAY: i64 = 8;
+
+/// What a calendar allows.
+struct Rights {
+    account_id: i64,
+    read_only: bool,
+    is_remote: bool,
+}
 
 impl Database {
     pub fn add_calendar(
@@ -26,6 +40,7 @@ impl Database {
         let connection = self.lock();
         let mut statement = connection.prepare(
             "SELECT id, account_id, name, color, visible, read_only FROM calendars
+             WHERE account_id IN (SELECT id FROM accounts WHERE calendar)
              ORDER BY account_id, id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -57,50 +72,47 @@ impl Database {
         (from_date, to_date): (&str, &str),
     ) -> Result<Vec<Event>> {
         let connection = self.lock();
-        let mut statement = connection.prepare(
-            "SELECT e.id, e.calendar_id, e.title, e.starts_at, e.ends_at, e.start_date, e.end_date,
-                    e.location, e.description, e.guests, e.reminder_minutes
+        let mut statement = connection.prepare(&format!(
+            "SELECT {EVENT_COLUMNS}
              FROM events e JOIN calendars c ON c.id = e.calendar_id
-             WHERE c.visible
+             JOIN accounts a ON a.id = c.account_id
+             WHERE c.visible AND a.calendar AND e.change IS NOT 'delete'
                AND ((e.starts_at < ?2 AND (e.ends_at > ?1 OR e.starts_at >= ?1))
                  OR (e.start_date < ?4 AND e.end_date >= ?3))
-             ORDER BY e.start_date IS NULL, e.start_date, e.starts_at, e.ends_at DESC, e.id",
-        )?;
+             ORDER BY e.start_date IS NULL, e.start_date, e.starts_at, e.ends_at DESC, e.id"
+        ))?;
         let rows = statement.query_map(params![from, to, from_date, to_date], event)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Creates or updates an event for the user and returns its id.
-    pub fn save_event(&self, event: &Event) -> Result<i64> {
-        let connection = self.lock();
-        let editable = |calendar_id: i64| -> Result<()> {
-            let read_only = connection
-                .query_row(
-                    "SELECT read_only FROM calendars WHERE id = ?1",
-                    [calendar_id],
-                    |row| row.get(0),
-                )
-                .optional()?
-                .ok_or(Error::NotFound)?;
-            if read_only {
-                Err(Error::ReadOnly)
-            } else {
-                Ok(())
-            }
+    /// Creates or updates an event for the user and returns its id. An event that was deleted
+    /// meanwhile is created again.
+    pub fn save_event(&self, event: &Event, now: Timestamp) -> Result<i64> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        let target = writable(&transaction, event.calendar_id)?;
+        let mut before = match event.id {
+            Some(id) => find_event(&transaction, id)?,
+            None => None,
         };
-        editable(event.calendar_id)?;
-        if let Some(id) = event.id {
-            let current = connection
-                .query_row(
-                    "SELECT calendar_id FROM events WHERE id = ?1",
-                    [id],
-                    |row| row.get(0),
-                )
-                .optional()?
-                .ok_or(Error::NotFound)?;
-            editable(current)?;
+        if let Some(old) = &before {
+            let source = writable(&transaction, old.calendar_id)?;
+            if source.account_id != target.account_id {
+                // The other account knows nothing of this event, so it gets a new one.
+                remove(&transaction, old, &source, now)?;
+                before = None;
+            }
         }
-        write_event(&connection, event)
+        let wanted = Event {
+            id: before.as_ref().and_then(|old| old.id),
+            ..event.clone()
+        };
+        let id = write_event(&transaction, &wanted)?;
+        if target.is_remote {
+            remote_calendar::add_change(&transaction, id, "save", before.as_ref(), now)?;
+        }
+        transaction.commit()?;
+        Ok(id)
     }
 
     /// Stores an event that comes from a provider, also in a read-only calendar.
@@ -108,21 +120,65 @@ impl Database {
         write_event(&self.lock(), event)
     }
 
-    pub fn delete_event(&self, id: i64) -> Result<()> {
-        let deleted = self.lock().execute(
-            "DELETE FROM events WHERE id = ?1
-             AND calendar_id IN (SELECT id FROM calendars WHERE NOT read_only)",
-            [id],
-        )?;
-        if deleted == 0 {
-            Err(Error::ReadOnly)
-        } else {
-            Ok(())
-        }
+    pub fn delete_event(&self, id: i64, now: Timestamp) -> Result<()> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        let event = find_event(&transaction, id)?.ok_or(Error::NotFound)?;
+        let rights = writable(&transaction, event.calendar_id)?;
+        remove(&transaction, &event, &rights, now + DELETE_DELAY)?;
+        transaction.commit()?;
+        Ok(())
     }
 }
 
-fn write_event(connection: &Connection, event: &Event) -> Result<i64> {
+fn writable(connection: &Connection, calendar_id: i64) -> Result<Rights> {
+    let rights = connection
+        .query_row(
+            "SELECT account_id, read_only, remote_id IS NOT NULL FROM calendars WHERE id = ?1",
+            [calendar_id],
+            |row| {
+                Ok(Rights {
+                    account_id: row.get(0)?,
+                    read_only: row.get(1)?,
+                    is_remote: row.get(2)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or(Error::NotFound)?;
+    if rights.read_only {
+        Err(Error::ReadOnly)
+    } else {
+        Ok(rights)
+    }
+}
+
+fn remove(
+    connection: &Connection,
+    event: &Event,
+    rights: &Rights,
+    next_at: Timestamp,
+) -> Result<()> {
+    let id = event.id.ok_or(Error::NotFound)?;
+    if rights.is_remote {
+        remote_calendar::add_change(connection, id, "delete", Some(event), next_at)
+    } else {
+        connection.execute("DELETE FROM events WHERE id = ?1", [id])?;
+        Ok(())
+    }
+}
+
+fn find_event(connection: &Connection, id: i64) -> Result<Option<Event>> {
+    Ok(connection
+        .query_row(
+            &format!("SELECT {EVENT_COLUMNS} FROM events e WHERE e.id = ?1"),
+            [id],
+            event,
+        )
+        .optional()?)
+}
+
+pub(super) fn write_event(connection: &Connection, event: &Event) -> Result<i64> {
     let (starts_at, ends_at, start_date, end_date) = match &event.time {
         EventTime::Timed { starts_at, ends_at } if ends_at >= starts_at => {
             (Some(starts_at), Some(ends_at), None, None)
@@ -161,7 +217,7 @@ fn write_event(connection: &Connection, event: &Event) -> Result<i64> {
     )?)
 }
 
-fn event(row: &Row<'_>) -> rusqlite::Result<Event> {
+pub(super) fn event(row: &Row<'_>) -> rusqlite::Result<Event> {
     let time = match row.get(3)? {
         Some(starts_at) => EventTime::Timed {
             starts_at,
@@ -215,6 +271,9 @@ mod tests {
         let account = database
             .ensure_account("demo", "Me", "me@example.com", "#000000")
             .unwrap();
+        database
+            .set_services(account, Some(true), Some(true))
+            .unwrap();
         let own = database
             .add_calendar(account, "Own", "#0b57d0", false)
             .unwrap();
@@ -229,12 +288,12 @@ mod tests {
         let (database, calendar, _) = with_calendars();
         for (starts_at, ends_at) in [(50, 100), (90, 110), (150, 150), (200, 210)] {
             database
-                .save_event(&event(calendar, EventTime::Timed { starts_at, ends_at }))
+                .save_event(&event(calendar, EventTime::Timed { starts_at, ends_at }), 0)
                 .unwrap();
         }
         for (start, end) in [("2026-03-01", "2026-03-02"), ("2026-03-03", "2026-03-03")] {
             database
-                .save_event(&event(calendar, all_day(start, end)))
+                .save_event(&event(calendar, all_day(start, end)), 0)
                 .unwrap();
         }
         assert_eq!(database.events((100, 200), DATES).unwrap().len(), 3);
@@ -252,10 +311,35 @@ mod tests {
                 ends_at: 200,
             },
         );
-        lunch.id = Some(database.save_event(&lunch).unwrap());
+        lunch.id = Some(database.save_event(&lunch, 0).unwrap());
         lunch.time = all_day("2026-03-02", "2026-03-02");
-        database.save_event(&lunch).unwrap();
+        database.save_event(&lunch, 0).unwrap();
         assert_eq!(database.events((0, 0), DATES).unwrap(), [lunch]);
+    }
+
+    #[test]
+    fn a_deleted_event_can_be_brought_back() {
+        let (database, calendar, _) = with_calendars();
+        let mut lunch = event(calendar, all_day("2026-03-02", "2026-03-02"));
+        lunch.id = Some(database.save_event(&lunch, 0).unwrap());
+        database.delete_event(lunch.id.unwrap(), 0).unwrap();
+        assert!(database.events((0, 0), DATES).unwrap().is_empty());
+        database.save_event(&lunch, 0).unwrap();
+        assert_eq!(database.events((0, 0), DATES).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_calendar_that_is_switched_off_is_hidden_but_kept() {
+        let (database, calendar, _) = with_calendars();
+        let day = event(calendar, all_day("2026-03-02", "2026-03-02"));
+        database.save_event(&day, 0).unwrap();
+        let account = database.accounts().unwrap()[0].id;
+        for on in [false, true] {
+            let mail = Some(true);
+            database.set_services(account, mail, Some(on)).unwrap();
+            assert_eq!(database.calendars().unwrap().is_empty(), !on);
+            assert_eq!(database.events((0, 0), DATES).unwrap().is_empty(), !on);
+        }
     }
 
     #[test]
@@ -263,7 +347,7 @@ mod tests {
         let (database, own, holidays) = with_calendars();
         let day = all_day("2026-03-02", "2026-03-02");
         assert!(matches!(
-            database.save_event(&event(holidays, day.clone())),
+            database.save_event(&event(holidays, day.clone()), 0),
             Err(Error::ReadOnly)
         ));
         let reversed = EventTime::Timed {
@@ -271,11 +355,11 @@ mod tests {
             ends_at: 4,
         };
         assert!(matches!(
-            database.save_event(&event(own, reversed)),
+            database.save_event(&event(own, reversed), 0),
             Err(Error::Invalid(_))
         ));
 
-        let id = database.save_event(&event(own, day)).unwrap();
+        let id = database.save_event(&event(own, day), 0).unwrap();
         database
             .lock()
             .execute(
@@ -283,6 +367,6 @@ mod tests {
                 [holidays, id],
             )
             .unwrap();
-        assert!(matches!(database.delete_event(id), Err(Error::ReadOnly)));
+        assert!(matches!(database.delete_event(id, 0), Err(Error::ReadOnly)));
     }
 }

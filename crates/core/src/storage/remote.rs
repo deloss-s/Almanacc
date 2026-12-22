@@ -12,6 +12,7 @@ use super::{
 use crate::{
     Error, Result,
     model::{Attachment, NewMessage, Timestamp, mailbox},
+    provider::Place,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -35,6 +36,16 @@ pub struct KnownMessage {
     pub id: i64,
     pub unread: bool,
     pub starred: bool,
+}
+
+/// Marks and mailboxes of a message, for servers on which it can be in several places.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteState {
+    pub id: i64,
+    pub unread: bool,
+    pub starred: bool,
+    /// Where the message can be shown. If it is in one of these already, it stays there.
+    pub mailboxes: Vec<String>,
 }
 
 impl Database {
@@ -163,10 +174,24 @@ impl Database {
         path: &str,
         messages: Vec<(u32, NewMessage)>,
     ) -> Result<Vec<i64>> {
+        let placed = messages
+            .into_iter()
+            .map(|(uid, message)| ((path.to_owned(), uid), message))
+            .collect();
+        self.add_placed_messages(account_id, placed)
+    }
+
+    /// The same for messages at different places.
+    pub fn add_placed_messages(
+        &self,
+        account_id: i64,
+        messages: Vec<(Place, NewMessage)>,
+    ) -> Result<Vec<i64>> {
         let mut guard = self.lock();
         let transaction = guard.transaction()?;
         let mut added = Vec::new();
-        for (uid, mut message) in messages {
+        for ((path, uid), mut message) in messages {
+            let path = path.as_str();
             if is_deleted_here(&transaction, account_id, path, uid)? {
                 continue;
             }
@@ -179,6 +204,12 @@ impl Database {
                 )
                 .optional()?;
             if known.is_some() {
+                continue;
+            }
+            if !message.own_message_id.is_empty()
+                && let Some(id) = adopt(&transaction, account_id, &message)?
+            {
+                set_place(&transaction, id, Some((path, uid)))?;
                 continue;
             }
             let own: Option<i64> = transaction
@@ -271,6 +302,86 @@ impl Database {
         }
         set_place(&transaction, id, place)?;
         transaction.commit()?;
+        Ok(())
+    }
+
+    /// Messages that are on the server, by the first part of their place.
+    pub fn placed_messages(&self, account_id: i64) -> Result<HashMap<String, i64>> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(
+            "SELECT remote_folder, id FROM messages
+             WHERE account_id = ?1 AND remote_uid IS NOT NULL",
+        )?;
+        let rows = statement.query_map([account_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Takes over marks and mailboxes, except where a local change still waits to be sent. Returns
+    /// how many messages changed.
+    pub fn apply_remote_states(&self, states: &[RemoteState]) -> Result<usize> {
+        let marks: Vec<_> = states
+            .iter()
+            .map(|state| KnownMessage {
+                id: state.id,
+                unread: state.unread,
+                starred: state.starred,
+            })
+            .collect();
+        let mut changed = self.apply_remote_marks(&marks)?;
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        for state in states {
+            let current: Option<String> = transaction
+                .prepare_cached(
+                    "SELECT mailbox FROM messages WHERE id = ?1
+                     AND NOT EXISTS (SELECT 1 FROM outbox WHERE message = ?1 AND kind = 'move')",
+                )?
+                .query_row([state.id], |row| row.get(0))
+                .optional()?;
+            if let (Some(current), Some(first)) = (current, state.mailboxes.first())
+                && !state.mailboxes.contains(&current)
+            {
+                changed += transaction.execute(
+                    "UPDATE messages SET mailbox = ?2 WHERE id = ?1",
+                    params![state.id, first],
+                )?;
+            }
+        }
+        transaction.commit()?;
+        Ok(changed)
+    }
+
+    /// Moves messages along when their folder gets another name.
+    pub fn rename_mailbox(&self, account_id: i64, old: &str, new: &str) -> Result<()> {
+        self.lock().execute(
+            "UPDATE messages SET mailbox = ?3 WHERE account_id = ?1 AND mailbox = ?2",
+            params![account_id, old, new],
+        )?;
+        Ok(())
+    }
+
+    /// Takes over the Message-ID and the thread that the server gave a message of this device.
+    /// `message` names it by `own_message_id`.
+    pub fn adopt_message(&self, account_id: i64, message: &NewMessage) -> Result<()> {
+        adopt(&self.lock(), account_id, message)?;
+        Ok(())
+    }
+
+    /// When the oldest message of a mailbox arrived.
+    pub fn oldest_message_at(&self, account_id: i64, mailbox: &str) -> Result<Option<Timestamp>> {
+        Ok(self.lock().query_row(
+            "SELECT min(received_at) FROM messages WHERE account_id = ?1 AND remote_uid IS NOT NULL
+             AND (mailbox = ?2 OR (?2 = 'starred' AND starred))",
+            params![account_id, mailbox],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn set_mail_cursor(&self, account_id: i64, cursor: &str) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET mail_cursor = ?2 WHERE id = ?1",
+            params![account_id, cursor],
+        )?;
         Ok(())
     }
 
@@ -409,6 +520,32 @@ impl Database {
             |row| row.get(0),
         )?)
     }
+}
+
+/// Returns the row of the message, if it is known.
+fn adopt(connection: &Connection, account_id: i64, message: &NewMessage) -> Result<Option<i64>> {
+    let id: Option<i64> = connection
+        .query_row(
+            "UPDATE messages SET message_id = ?3, thread_id = coalesce(nullif(?4, ''), thread_id)
+             WHERE id = (SELECT id FROM messages WHERE account_id = ?1 AND message_id = ?2
+                         AND mailbox NOT IN ('drafts', 'outbox') LIMIT 1)
+             RETURNING id",
+            params![
+                account_id,
+                message.own_message_id,
+                message.message_id,
+                message.thread_id,
+            ],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = id {
+        connection.execute(
+            "INSERT OR IGNORE INTO message_refs VALUES (?1, ?2, ?3)",
+            params![id, account_id, message.message_id],
+        )?;
+    }
+    Ok(id)
 }
 
 fn remote_id(path: &str, uid: u32) -> String {

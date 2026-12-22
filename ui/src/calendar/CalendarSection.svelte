@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, attempt, type CalendarView } from '../lib/app.svelte'
+  import { app, attempt, sections, type CalendarView } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t, type MessageKey } from '../lib/i18n'
@@ -23,6 +23,7 @@
   import MonthGrid from './MonthGrid.svelte'
   import TimeGrid from './TimeGrid.svelte'
 
+  const hasTasks = $derived(sections().tasks)
   const days = $derived(visibleDays())
   const view = $derived(calendar.query.trim() ? 'agenda' : app.prefs.calendarView)
   const views: { id: CalendarView; label: MessageKey }[] = $derived([
@@ -61,15 +62,17 @@
     {#if !app.narrow}
       {@render period()}
       <span class="space"></span>
-      <button
-        type="button"
-        class={['button', 'toggle', { on: app.prefs.tasksOpen }]}
-        aria-pressed={app.prefs.tasksOpen}
-        onclick={() => (app.prefs.tasksOpen = !app.prefs.tasksOpen)}
-      >
-        <Icon name={app.prefs.tasksOpen ? 'tasksFill' : 'tasks'} size={20} />
-        {t('section.tasks')}
-      </button>
+      {#if hasTasks}
+        <button
+          type="button"
+          class={['button', 'toggle', { on: app.prefs.tasksOpen }]}
+          aria-pressed={app.prefs.tasksOpen}
+          onclick={() => (app.prefs.tasksOpen = !app.prefs.tasksOpen)}
+        >
+          <Icon name={app.prefs.tasksOpen ? 'tasksFill' : 'tasks'} size={20} />
+          {t('section.tasks')}
+        </button>
+      {/if}
     {/if}
   </div>
   <div class="content">
@@ -104,7 +107,7 @@
         {/if}
       </div>
     </section>
-    {#if !app.narrow && app.prefs.tasksOpen}
+    {#if !app.narrow && hasTasks && app.prefs.tasksOpen}
       <Resizer
         label={t('panel.resize')}
         bind:value={app.prefs.tasksWidth}
@@ -159,15 +162,15 @@
   header {
     display: flex;
     align-items: center;
-    height: 64px;
-    padding: 0 16px 0 24px;
+    height: 56px;
+    padding: 0 12px 0 20px;
   }
 
   h1 {
     margin-right: 10px;
     overflow: hidden;
     font-weight: 500;
-    font-size: 22px;
+    font-size: 20px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

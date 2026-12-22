@@ -29,6 +29,7 @@ use tauri::{
     AppHandle, State,
     ipc::{Channel, InvokeBody, Request},
 };
+use tauri_plugin_opener::OpenerExt;
 
 use crate::{app::MAIL_SCHEME, attachments, mail_frame};
 
@@ -144,8 +145,8 @@ macro_rules! database_commands {
     };
 }
 
-/// The same for commands that leave something in the outbox.
-macro_rules! mail_commands {
+/// The same for commands that leave something for the server.
+macro_rules! server_commands {
     ($($name:ident($($argument:ident: $kind:ty),*) -> $output:ty = $call:expr;)*) => {
         $(#[tauri::command(async)]
         pub fn $name(
@@ -181,8 +182,6 @@ database_commands! {
         |db, id, visible| db.set_calendar_visible(id, visible);
     events(from: i64, to: i64, from_date: String, to_date: String) -> Vec<Event> =
         |db, from, to, from_date, to_date| db.events((from, to), (&from_date, &to_date));
-    save_event(event: Event) -> i64 = |db, event| db.save_event(&event);
-    delete_event(id: i64) -> () = |db, id| db.delete_event(id);
     task_lists() -> Vec<TaskList> = |db| db.task_lists();
     tasks() -> Vec<Task> = |db| db.tasks();
     save_task(task: Task) -> i64 = |db, task| db.save_task(&task);
@@ -190,7 +189,9 @@ database_commands! {
     sync_runs(limit: u32) -> Vec<SyncRun> = |db, limit| db.sync_runs(limit);
 }
 
-mail_commands! {
+server_commands! {
+    save_event(event: Event) -> i64 = |db, event| db.save_event(&event, now());
+    delete_event(id: i64) -> () = |db, id| db.delete_event(id, now());
     change_threads(threads: Vec<ThreadRef>, mailbox: String, change: MailChange)
         -> Vec<MessageState> = |db, threads, mailbox, change| {
             db.change_threads(&threads, &mailbox, &change)
@@ -258,6 +259,54 @@ pub async fn save_account(
 #[tauri::command(async)]
 pub fn remove_account(hub: HubState<'_>, id: i64) -> CommandResult<()> {
     Ok(hub.remove_account(id)?)
+}
+
+#[tauri::command]
+pub async fn switch_services(
+    hub: HubState<'_>,
+    id: i64,
+    mail: bool,
+    calendar: bool,
+) -> CommandResult<()> {
+    Ok(hub.switch_services(id, mail, calendar)?)
+}
+
+#[tauri::command(async)]
+pub fn has_google_client(hub: HubState<'_>) -> CommandResult<bool> {
+    Ok(hub.has_google_client()?)
+}
+
+/// Keeps the client from a file of Google Cloud in the secret storage.
+#[tauri::command(async)]
+pub fn import_google_client(hub: HubState<'_>, json: &str) -> CommandResult<()> {
+    Ok(hub.import_google_client(json)?)
+}
+
+/// Signs in with the system browser. Returns nothing when the user has cancelled it.
+#[tauri::command]
+pub async fn sign_in_google(
+    app: AppHandle,
+    hub: HubState<'_>,
+    id: Option<i64>,
+    color: String,
+) -> CommandResult<Option<i64>> {
+    let open = |url: &str| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|_| Error::Invalid("no browser could be opened"))
+    };
+    let result = hub.sign_in_google(id, &color, &open).await;
+    // The browser is still in front.
+    #[cfg(desktop)]
+    if !matches!(result, Ok(None)) {
+        crate::desktop::show_window(&app);
+    }
+    Ok(result?)
+}
+
+#[tauri::command(async)]
+pub fn cancel_sign_in(hub: HubState<'_>) {
+    hub.cancel_sign_in();
 }
 
 /// `by_user` is false when the window only came back to the front.

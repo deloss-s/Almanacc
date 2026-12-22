@@ -44,6 +44,25 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
 - Threads come from `Message-ID`, `In-Reply-To` and `References`, in any order of arrival.
 - Large messages and older mail load when they are needed.
 
+## Google
+
+- Sign-in uses the system browser, PKCE and a random port on 127.0.0.1. The refresh token and the client live in
+  the system keychain, access tokens only in memory.
+- Gmail is read through its API, not IMAP. A cursor of `history.list` brings the changes. When Google has
+  forgotten it, everything is compared again.
+- Every message gets an own header. After a broken connection the app finds it in Sent by this header, because
+  Google may replace the `Message-ID`.
+- Calendars use `syncToken`. The window is one year back and two years ahead, with repeating events
+  already expanded by Google.
+
+## Calendars
+
+- `CalendarProvider` has `sync` and `push`. A changed event keeps its server version in `events.base`, and is
+  sent with `If-Match`. If somebody else was faster, their version stays and a notice shows the user's own.
+- A deletion waits 8 seconds before it goes out, so that it can be undone.
+- `accounts.mail` and `accounts.calendar`: `NULL` means that the account does not have the service, 0 off, 1 on.
+  A service that is off is hidden and not synced, but keeps its data.
+
 ## Not built yet
 
-The `CalendarProvider` and `TaskProvider` traits arrive with milestone 3.
+The `TaskProvider` trait, CalDAV and Outlook.

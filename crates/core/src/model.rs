@@ -14,6 +14,10 @@ pub struct Account {
     pub notify: bool,
     /// Why the account does not sync now.
     pub problem: Option<String>,
+    /// Whether mail is switched on. `None` if the account has no mail.
+    pub mail: Option<bool>,
+    /// The same for calendars.
+    pub calendar: Option<bool>,
 }
 
 /// How to protect a connection to a mail server.
@@ -95,6 +99,8 @@ pub struct NewMessage {
     /// Empty when the provider has no threads. Then `message_id` and `references` decide.
     pub thread_id: String,
     pub message_id: String,
+    /// The Message-ID that this device gave a message that it sent, if the server changed it.
+    pub own_message_id: String,
     pub references: Vec<String>,
     pub mailbox: String,
     pub sender_name: String,

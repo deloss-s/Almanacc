@@ -1,0 +1,528 @@
+//! Ordinary use of a Google account, with a small server in place of Google.
+
+#[path = "fake/google.rs"]
+mod fake;
+
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use almanacc_core::{
+    Error, Result,
+    model::{Calendar, Draft, Event as Appointment, EventTime, MailChange, ThreadRef},
+    storage::Database,
+    sync::now,
+};
+use almanacc_providers::{
+    hub::{Event, Hub},
+    profile::{Profile, Store},
+    secrets::MemorySecrets,
+};
+use fake::{ADDRESS, CLIENT, Google};
+use serde_json::json;
+use tokio::time::sleep;
+
+struct App {
+    hub: Hub,
+    store: Arc<Store>,
+    events: Arc<Mutex<Vec<Event>>>,
+    account: i64,
+    _directory: tempfile::TempDir,
+}
+
+/// Does what the browser of the user does.
+fn browse(url: &str) -> Result<()> {
+    let url = url.to_owned();
+    // Fails only if it was done before.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    tokio::spawn(async move { reqwest::get(url).await.unwrap() });
+    Ok(())
+}
+
+async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if check() {
+            return;
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    panic!("this did not happen: {what}");
+}
+
+fn letter(number: u32, subject: &str) -> String {
+    format!(
+        "From: Zoe <zoe@example.com>\r\nTo: {ADDRESS}\r\nMessage-ID: <{number}@example.com>\r\n\
+         Subject: {subject}\r\n\r\nText of {subject}\r\n"
+    )
+}
+
+impl App {
+    async fn start(google: &Google) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let profile = Arc::new(Profile::open(directory.path()).unwrap());
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&events);
+        let hub = Hub::new(
+            Arc::clone(&profile),
+            Arc::new(MemorySecrets::default()),
+            Arc::new(move |event| log.lock().unwrap().push(event)),
+        )
+        .with_google(google.endpoints());
+        assert!(!hub.has_google_client().unwrap());
+        let early = hub.sign_in_google(None, "#000000", &browse).await;
+        assert!(matches!(early, Err(Error::Invalid(_))));
+        hub.import_google_client(CLIENT).unwrap();
+        let account = hub.sign_in_google(None, "#000000", &browse).await;
+        let app = Self {
+            hub,
+            store: Arc::clone(profile.active().unwrap()),
+            events,
+            account: account.unwrap().unwrap(),
+            _directory: directory,
+        };
+        app.sync().await;
+        app
+    }
+
+    fn database(&self) -> &Database {
+        &self.store.database
+    }
+
+    async fn sync(&self) {
+        self.hub.sync_now(true).await;
+    }
+
+    fn subjects(&self, mailbox: &str) -> Vec<String> {
+        let list = self
+            .database()
+            .conversations(mailbox, None, 100, 0)
+            .unwrap();
+        let mut subjects: Vec<_> = list.into_iter().map(|c| c.subject).collect();
+        subjects.sort();
+        subjects
+    }
+
+    fn thread(&self, mailbox: &str, subject: &str) -> ThreadRef {
+        let list = self
+            .database()
+            .conversations(mailbox, None, 100, 0)
+            .unwrap();
+        let found = list.into_iter().find(|c| c.subject == subject).unwrap();
+        ThreadRef {
+            account_id: found.account_id,
+            thread_id: found.thread_id,
+        }
+    }
+
+    fn change(&self, mailbox: &str, subject: &str, change: &MailChange) {
+        let thread = self.thread(mailbox, subject);
+        let database = self.database();
+        database.change_threads(&[thread], mailbox, change).unwrap();
+        self.hub.push();
+    }
+
+    fn calendar(&self, name: &str) -> Calendar {
+        let calendars = self.database().calendars().unwrap();
+        calendars.into_iter().find(|c| c.name == name).unwrap()
+    }
+
+    fn titles(&self) -> Vec<String> {
+        let all = self.all_events();
+        all.into_iter().map(|event| event.title).collect()
+    }
+
+    fn all_events(&self) -> Vec<Appointment> {
+        let far = now() + 10 * 365 * 86_400;
+        let dates = ("0000-01-01", "9999-01-01");
+        self.database().events((0, far), dates).unwrap()
+    }
+
+    fn save(&self, event: &Appointment) -> i64 {
+        let id = self.database().save_event(event, now()).unwrap();
+        self.hub.push();
+        id
+    }
+
+    fn problem(&self) -> Option<String> {
+        self.database().accounts().unwrap()[0].problem.clone()
+    }
+
+    fn notices(&self) -> String {
+        let notices = self.database().take_notices().unwrap();
+        notices.into_iter().map(|notice| notice.text).collect()
+    }
+}
+
+fn appointment(calendar_id: i64, title: &str) -> Appointment {
+    let start = now() / 3600 * 3600 + 86_400;
+    Appointment {
+        id: None,
+        calendar_id,
+        title: title.into(),
+        time: EventTime::Timed {
+            starts_at: start,
+            ends_at: start + 3600,
+        },
+        location: String::new(),
+        description: String::new(),
+        guests: String::new(),
+        reminder_minutes: Some(10),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mail_goes_both_ways() {
+    let google = Google::start(0).await;
+    let (first, second);
+    {
+        let mut state = google.state();
+        state.labels.insert("Label_1".into(), "Bills".into());
+        first = state.put_letter(&["INBOX", "UNREAD"], &letter(1, "First"), now() - 500);
+        second = state.put_letter(&["INBOX"], &letter(2, "Second"), now() - 400);
+        state.put_letter(&["Label_1"], &letter(3, "Rent"), now() - 300);
+        state.put_letter(&["SPAM"], &letter(4, "Prize"), now() - 200);
+        let long_ago = now() - 200 * 86_400;
+        state.put_letter(&["INBOX"], &letter(5, "Ancient"), long_ago);
+    }
+    let app = App::start(&google).await;
+    assert_eq!(app.subjects("inbox"), ["First", "Second"]);
+    assert_eq!(app.subjects("folder:Bills"), ["Rent"]);
+    assert_eq!(app.subjects("spam"), ["Prize"]);
+    let account = &app.database().accounts().unwrap()[0];
+    assert_eq!(
+        (account.name.as_str(), account.address.as_str()),
+        ("Mia Example", ADDRESS)
+    );
+    assert_eq!((account.mail, account.calendar), (Some(true), Some(true)));
+    let is_news = |event: &Event| matches!(event, Event::NewMail { .. });
+    assert!(!app.events.lock().unwrap().iter().any(is_news));
+
+    // Older mail comes when asked for.
+    assert_eq!(app.hub.load_older(None, "inbox").await.unwrap(), 1);
+    assert_eq!(app.hub.load_older(None, "inbox").await.unwrap(), 0);
+    assert_eq!(app.subjects("inbox"), ["Ancient", "First", "Second"]);
+
+    // Changes from here.
+    let read = MailChange {
+        unread: Some(false),
+        starred: Some(true),
+        ..MailChange::default()
+    };
+    app.change("inbox", "First", &read);
+    let to = |mailbox: &str| MailChange {
+        mailbox: Some(mailbox.into()),
+        ..MailChange::default()
+    };
+    app.change("inbox", "Second", &to("folder:Bills"));
+    app.change("folder:Bills", "Rent", &to("archive"));
+    eventually("the changes arrive", || {
+        let state = google.state();
+        state.letters[&first].labels == ["INBOX", "STARRED"]
+            && state.letters[&second].labels == ["Label_1"]
+            && state.find("Rent")[0].labels.is_empty()
+    })
+    .await;
+    app.sync().await;
+    assert_eq!(app.subjects("folder:Bills"), ["Second"]);
+    assert_eq!(app.subjects("archive"), ["Rent"]);
+
+    // Changes from elsewhere.
+    {
+        let mut state = google.state();
+        state.labels.insert("Label_1".into(), "Invoices".into());
+        state.relabel(&first, &["TRASH"], &["INBOX"]);
+        state.drop_letter(&second);
+        state.put_letter(&["INBOX", "UNREAD"], &letter(6, "News"), now());
+    }
+    app.sync().await;
+    assert_eq!(app.subjects("inbox"), ["Ancient", "News"]);
+    assert_eq!(app.subjects("trash"), ["First"]);
+    assert!(app.subjects("folder:Invoices").is_empty());
+    assert_eq!(app.database().folders().unwrap()[0].name, "Invoices");
+    assert!(app.events.lock().unwrap().iter().any(is_news));
+
+    // Google has forgotten what happened, so everything is compared.
+    {
+        let mut state = google.state();
+        state.relabel(&first, &["INBOX"], &["TRASH"]);
+        state.put_letter(&["INBOX"], &letter(7, "Missed"), now());
+        state.history_from = u64::MAX;
+    }
+    app.sync().await;
+    assert_eq!(
+        app.subjects("inbox"),
+        ["Ancient", "First", "Missed", "News"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_is_sent_once_even_when_the_connection_breaks() {
+    let google = Google::start(0).await;
+    google
+        .state()
+        .put_letter(&["INBOX"], &letter(1, "Question"), now() - 500);
+    let app = App::start(&google).await;
+    let database = app.database();
+    let question = database
+        .conversations("inbox", None, 1, 0)
+        .unwrap()
+        .remove(0);
+    let mut draft = Draft {
+        account_id: app.account,
+        to: "zoe@example.com".into(),
+        bcc: "secret@example.com".into(),
+        subject: "Re: Question".into(),
+        html: "<p>Version 1</p>".into(),
+        quoted_id: Some(question.message_id),
+        ..Draft::default()
+    };
+    // The draft is uploaded, and its next version replaces the first.
+    for version in [1, 2] {
+        draft.html = format!("<p>Version {version}</p>");
+        let id = database.save_draft(&draft, now() - 60).unwrap();
+        draft.id = Some(id);
+        app.hub.push();
+        eventually("the draft is there", || {
+            let state = google.state();
+            let drafts = state.find(&format!("Version {version}"));
+            state.drafts.len() == 1 && drafts.len() == 1 && drafts[0].thread == question.thread_id
+        })
+        .await;
+    }
+    app.sync().await;
+    assert_eq!(app.subjects("drafts"), ["Re: Question"]);
+
+    google.state().lose_answer = true;
+    let id = draft.id.unwrap();
+    database
+        .queue_draft(id, "own@example.com", now(), now())
+        .unwrap();
+    app.hub.push();
+    eventually("the message is sent", || {
+        let state = google.state();
+        state.drafts.is_empty() && state.find("Version 2").len() == 1
+    })
+    .await;
+    // The app tries again, but looks first whether the message has left.
+    eventually("the app knows it", || app.subjects("sent").len() == 1).await;
+    sleep(Duration::from_secs(6)).await;
+    app.sync().await;
+    let sent = google.state().find("Version 2");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].labels, ["SENT"]);
+    assert!(sent[0].raw.contains("Bcc: ") && sent[0].raw.contains("In-Reply-To: <1@example.com>"));
+    assert_eq!(app.subjects("sent"), ["Re: Question"]);
+    // Both messages are one conversation, and Google's own Message-ID is known.
+    let thread = app.thread("sent", "Re: Question");
+    assert_eq!(thread.thread_id, question.thread_id);
+    assert_eq!(database.thread(&thread, "inbox").unwrap().len(), 2);
+    let (message_id, _) = database.outgoing_headers(id).unwrap();
+    assert!(message_id.starts_with("real"), "{message_id}");
+    assert_eq!(app.notices(), "");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn events_go_both_ways() {
+    let google = Google::start(0).await;
+    let start = now() / 3600 * 3600;
+    let at = |seconds: i64| {
+        let time = chrono::DateTime::from_timestamp(seconds, 0).unwrap();
+        json!({ "dateTime": time.to_rfc3339() })
+    };
+    let lunch = json!({
+        "summary": "Lunch", "start": at(start), "end": at(start + 3600), "colorId": "4",
+        "attendees": [{ "email": "zoe@example.com", "responseStatus": "accepted" }],
+    });
+    {
+        let mut state = google.state();
+        state.put_event(ADDRESS, "lunch", &lunch);
+        let day = json!({ "summary": "Free day", "start": { "date": "2026-05-01" },
+                          "end": { "date": "2026-05-02" } });
+        state.put_event("holidays@example.com", "free", &day);
+    }
+    let app = App::start(&google).await;
+    let names: Vec<_> = app.database().calendars().unwrap();
+    let names: Vec<_> = names
+        .iter()
+        .map(|c| (c.name.as_str(), c.read_only))
+        .collect();
+    assert_eq!(names, [("Mia", false), ("Work", false), ("Holidays", true)]);
+    assert_eq!(app.titles(), ["Free day", "Lunch"]);
+
+    // A new event, an edited one, and one that moves to another calendar.
+    let new = app.save(&appointment(app.calendar("Mia").id, "Dentist"));
+    let mut event = app.all_events().remove(1);
+    assert_eq!(event.reminder_minutes, Some(30));
+    event.title = "Late lunch".into();
+    event.guests += ", ben@example.com";
+    event.calendar_id = app.calendar("Work").id;
+    app.save(&event);
+    let on_server = |calendar: &str, title: &str| {
+        let state = google.state();
+        let found = state.events.iter().find(|((of, _), (_, item))| {
+            of == calendar && item["summary"] == title && item["status"] != "cancelled"
+        });
+        found.map(|(_, (_, item))| item.clone())
+    };
+    eventually("the events arrive", || {
+        on_server(ADDRESS, "Dentist").is_some()
+            && on_server("work@example.com", "Late lunch").is_some()
+    })
+    .await;
+    let item = on_server("work@example.com", "Late lunch").unwrap();
+    assert_eq!(item["colorId"], "4");
+    assert_eq!(item["attendees"][0]["responseStatus"], "accepted");
+    assert_eq!(item["attendees"][1]["email"], "ben@example.com");
+    assert!(on_server(ADDRESS, "Lunch").is_none());
+    app.sync().await;
+    assert_eq!(app.titles().len(), 3);
+
+    // Google no longer accepts the token, and an event has gone meanwhile.
+    {
+        let mut state = google.state();
+        state.put_event(
+            "work@example.com",
+            "lunch",
+            &json!({ "status": "cancelled" }),
+        );
+        state.tokens_from = u64::MAX;
+    }
+    app.sync().await;
+    assert_eq!(app.titles(), ["Free day", "Dentist"]);
+    google.state().tokens_from = 0;
+
+    // Somebody else was faster, so that version stays and the user learns of the own one.
+    let id = on_server(ADDRESS, "Dentist").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let elsewhere = json!({ "location": "Main street" });
+    google.state().put_event(ADDRESS, &id, &elsewhere);
+    let mut mine = appointment(app.calendar("Mia").id, "Doctor");
+    mine.id = Some(new);
+    app.save(&mine);
+    eventually("the other version is here", || {
+        app.all_events()
+            .iter()
+            .any(|event| event.location == "Main street")
+    })
+    .await;
+    assert_eq!(app.titles(), ["Free day", "Dentist"]);
+    let notice = app.notices();
+    assert!(
+        notice.contains("somewhere else") && notice.contains("Doctor"),
+        "{notice}"
+    );
+
+    // A refusal is undone.
+    mine.title = "refuse".into();
+    app.save(&mine);
+    eventually("the title is back", || {
+        app.titles() == ["Free day", "Dentist"]
+    })
+    .await;
+    assert!(app.notices().contains("no such title"));
+
+    // A deletion can be undone for a moment. Afterwards it reaches the server.
+    let dentist = app.all_events().remove(1);
+    app.database().delete_event(new, now()).unwrap();
+    assert_eq!(app.titles(), ["Free day"]);
+    assert_eq!(app.save(&dentist), new);
+    app.sync().await;
+    assert!(on_server(ADDRESS, "Dentist").is_some());
+    app.database().delete_event(new, now() - 60).unwrap();
+    app.hub.push();
+    eventually("the event is gone", || {
+        on_server(ADDRESS, "Dentist").is_none()
+    })
+    .await;
+    app.sync().await;
+    assert_eq!(app.titles(), ["Free day"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sign_in_can_expire_and_services_can_be_switched_off() {
+    let google = Google::start(0).await;
+    google
+        .state()
+        .put_letter(&["INBOX"], &letter(1, "First"), now() - 500);
+    let app = App::start(&google).await;
+
+    // Changes wait until the user signs in again. A connection in use does not notice it at once.
+    google.state().revoked = true;
+    app.save(&appointment(app.calendar("Mia").id, "Party"));
+    app.sync().await;
+    eventually("the app asks for a sign-in", || {
+        app.problem()
+            .is_some_and(|problem| problem.starts_with("signIn:"))
+    })
+    .await;
+    assert_eq!(app.subjects("inbox"), ["First"]);
+    assert_eq!(app.titles(), ["Party"]);
+    google.state().address = "other@example.com".into();
+    let other = app.hub.sign_in_google(Some(app.account), "", &browse).await;
+    assert!(matches!(other, Err(Error::Invalid(_))));
+    google.state().address = ADDRESS.into();
+    let same = app.hub.sign_in_google(Some(app.account), "", &browse).await;
+    assert_eq!(same.unwrap(), Some(app.account));
+    eventually("the event arrives", || !google.state().events.is_empty()).await;
+    assert_eq!(app.problem(), None);
+
+    // Mail off: it is hidden, and nobody asks Google for it.
+    app.hub.switch_services(app.account, false, true).unwrap();
+    google.state().requests.clear();
+    app.sync().await;
+    assert!(app.subjects("inbox").is_empty() && app.titles() == ["Party"]);
+    let asked = google.state().requests.clone();
+    assert!(!asked.is_empty() && !asked.iter().any(|line| line.contains("/gmail/")));
+    app.hub.switch_services(app.account, true, false).unwrap();
+    assert!(app.subjects("inbox") == ["First"] && app.titles().is_empty());
+
+    // The user allows only the calendar.
+    google.state().scopes = "openid email https://www.googleapis.com/auth/calendar".into();
+    let again = app.hub.sign_in_google(Some(app.account), "", &browse).await;
+    again.unwrap();
+    let account = &app.database().accounts().unwrap()[0];
+    assert_eq!((account.mail, account.calendar), (None, Some(false)));
+
+    // A sign-in that nobody finishes can be stopped.
+    let nothing = |_: &str| Ok(());
+    let (result, ()) = tokio::join!(app.hub.sign_in_google(None, "", &nothing), async {
+        sleep(Duration::from_millis(200)).await;
+        app.hub.cancel_sign_in();
+    });
+    assert_eq!(result.unwrap(), None);
+}
+
+/// Not a test: keeps the server running, to try the app by hand. See the README.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "runs until it is stopped"]
+async fn serve() {
+    let google = Google::start(48_123).await;
+    {
+        let mut state = google.state();
+        state.labels.insert("Label_1".into(), "Bills".into());
+        for number in 1..=30 {
+            let labels: &[&str] = match number % 6 {
+                0 => &["Label_1"],
+                1 => &["INBOX", "UNREAD"],
+                _ => &["INBOX"],
+            };
+            let date = now() - i64::from(number) * 9000;
+            state.put_letter(labels, &letter(number, &format!("Letter {number}")), date);
+        }
+        for number in 0..5_i64 {
+            let start = now() / 3600 * 3600 + (number - 1) * 86_400;
+            let time = |at: i64| {
+                let time = chrono::DateTime::from_timestamp(at, 0).unwrap();
+                json!({ "dateTime": time.to_rfc3339() })
+            };
+            let event = json!({ "summary": format!("Meeting {number}"), "start": time(start),
+                                "end": time(start + 3600) });
+            state.put_event(ADDRESS, &format!("meeting{number}"), &event);
+        }
+    }
+    println!("{}", google.base);
+    std::future::pending::<()>().await;
+}

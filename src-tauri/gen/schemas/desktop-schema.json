@@ -387,6 +387,12 @@
           "markdownDescription": "Enables the cancel_send command without any pre-configured scope."
         },
         {
+          "description": "Enables the cancel_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-sign-in",
+          "markdownDescription": "Enables the cancel_sign_in command without any pre-configured scope."
+        },
+        {
           "description": "Enables the change_threads command without any pre-configured scope.",
           "type": "string",
           "const": "allow-change-threads",
@@ -451,6 +457,18 @@
           "type": "string",
           "const": "allow-folders",
           "markdownDescription": "Enables the folders command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the has_google_client command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-has-google-client",
+          "markdownDescription": "Enables the has_google_client command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the import_google_client command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-google-client",
+          "markdownDescription": "Enables the import_google_client command without any pre-configured scope."
         },
         {
           "description": "Enables the launch_at_login command without any pre-configured scope.",
@@ -573,6 +591,18 @@
           "markdownDescription": "Enables the set_ui_state command without any pre-configured scope."
         },
         {
+          "description": "Enables the sign_in_google command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sign-in-google",
+          "markdownDescription": "Enables the sign_in_google command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the switch_services command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-switch-services",
+          "markdownDescription": "Enables the switch_services command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sync_now command without any pre-configured scope.",
           "type": "string",
           "const": "allow-sync-now",
@@ -669,6 +699,12 @@
           "markdownDescription": "Denies the cancel_send command without any pre-configured scope."
         },
         {
+          "description": "Denies the cancel_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-sign-in",
+          "markdownDescription": "Denies the cancel_sign_in command without any pre-configured scope."
+        },
+        {
           "description": "Denies the change_threads command without any pre-configured scope.",
           "type": "string",
           "const": "deny-change-threads",
@@ -733,6 +769,18 @@
           "type": "string",
           "const": "deny-folders",
           "markdownDescription": "Denies the folders command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the has_google_client command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-has-google-client",
+          "markdownDescription": "Denies the has_google_client command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_google_client command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-google-client",
+          "markdownDescription": "Denies the import_google_client command without any pre-configured scope."
         },
         {
           "description": "Denies the launch_at_login command without any pre-configured scope.",
@@ -853,6 +901,18 @@
           "type": "string",
           "const": "deny-set-ui-state",
           "markdownDescription": "Denies the set_ui_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sign_in_google command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sign-in-google",
+          "markdownDescription": "Denies the sign_in_google command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the switch_services command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-switch-services",
+          "markdownDescription": "Denies the switch_services command without any pre-configured scope."
         },
         {
           "description": "Denies the sync_now command without any pre-configured scope.",
