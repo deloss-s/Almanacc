@@ -16,6 +16,7 @@ key.properties
 
 # Build output
 /target/
+/installers/
 node_modules/
 dist/
 *.apk
