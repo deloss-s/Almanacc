@@ -18,6 +18,7 @@
     const all: Item[] = [
       { id: 'mail', label: t('section.mail'), icon: 'mail', active: 'mailFill' },
       { id: 'calendar', label: t('section.calendar'), icon: 'calendar', active: 'calendarFill' },
+      { id: 'contacts', label: t('section.contacts'), icon: 'contacts', active: 'contactsFill' },
       { id: 'tasks', label: t('section.tasks'), icon: 'tasks', active: 'tasksFill' },
     ]
     return all.filter(({ id }) => id !== 'accounts' && available[id] && (id !== 'tasks' || app.narrow))

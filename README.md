@@ -1,12 +1,12 @@
 # Almanacc
 
-A personal mail, calendar and tasks app for macOS, Windows and Android. It talks directly to your
-mail and calendar providers. There is no server in between, no telemetry and no app account.
+A personal mail, calendar, contacts and tasks app for macOS, Windows and Android. It talks directly to your
+providers. There is no server in between, no telemetry and no app account.
 
-**Status: in development.** On macOS the app works with mail over IMAP and SMTP, with calendars
-and tasks over CalDAV, and with Gmail, Google Calendar and Google Tasks. The sign-in and the download of mail and events were tried with one real Google account. Sending and changing were
+**Status: in development.** On macOS the app works with mail over IMAP and SMTP, with calendars,
+tasks and contacts over CalDAV and CardDAV, and with Gmail, Google Calendar, Google Tasks and Google Contacts. The sign-in and the download of mail and events were tried with one real Google account. Sending and changing were
 tested with a local mail server and a stand-in for Google, and iCloud not at all. Google Tasks
-were tested only with the stand-in, and CalDAV with a local Radicale. Android has only the demo so far.
+and Google Contacts were tested only with the stand-in, and CalDAV and CardDAV with a local Radicale. Android has only the demo so far.
 
 | Light | Dark |
 |---|---|
@@ -16,13 +16,13 @@ were tested only with the stand-in, and CalDAV with a local Radicale. Android ha
 
 ## 1. Supported accounts
 
-| Account | Mail | Calendar | Tasks | Arrives in |
-|---|---|---|---|---|
-| iCloud | macOS | planned | not offered by Apple | now, calendar in milestone 3 |
-| Self-hosted mail | macOS | separate CalDAV account | separate CalDAV account | now |
-| CalDAV, such as Radicale | none | macOS | macOS | now |
-| Google | macOS | macOS | macOS | now |
-| Outlook | planned | planned | planned | milestone 5 |
+| Account | Mail | Calendar | Tasks | Contacts | Arrives in |
+|---|---|---|---|---|---|
+| iCloud | macOS | planned | not offered by Apple | not planned | now, calendar in milestone 3 |
+| Self-hosted mail | macOS | separate CalDAV account | separate CalDAV account | separate CalDAV account | now |
+| CalDAV, such as Radicale | none | macOS | macOS | macOS | now |
+| Google | macOS | macOS | macOS | macOS | now |
+| Outlook | planned | planned | planned | not planned | milestone 5 |
 
 ## 2. Install and first launch
 
@@ -35,7 +35,7 @@ There are no installers to download yet. Build them as described in [Development
    accounts. To go back, open **Accounts** and press **Leave demo**.
 
 **Accounts** in the left bar lists what is connected. Open an account to change it, or to switch its mail,
-calendar or tasks on or off. **Account name** is what the app calls the account. Recipients see **Your name**. What is already on the computer stays there while a service is off.
+calendar, tasks or contacts on or off. **Account name** is what the app calls the account. Recipients see **Your name**. What is already on the computer stays there while a service is off.
 
 In the side panels, a click on an account folds up everything that belongs to it. The switch beside an account
 in the calendar hides all of its calendars at once, together with its tasks in the calendar.
@@ -61,6 +61,11 @@ programs can import it. Repeating events stay repeating events. The export asks 
 connection. Tasks are not part of the file. On Android the file goes to the app's own folder, which other apps can
 hardly reach.
 
+**Import events** in the same menu adds the events of an `.ics` file to a calendar, for example one that Google
+or Apple has exported. Repeating events stay repeating events, with their exceptions. Events that are there
+already are skipped, so you can repeat an import that was interrupted. Nobody is invited: in Google, the guests of
+an imported event stand in its description. Tasks in the file are left out. The import needs a connection.
+
 In a conversation, a click on the top line of a message opens or closes it. With all of them closed you see the
 beginning of each.
 
@@ -78,6 +83,22 @@ What you can try in the demo:
 - **Calendar:** day, week, month and agenda. Click an empty time to add an event, and drag an event to
   move it or to change its length.
 - **Tasks:** lists beside the calendar. Tasks with a date also appear in the calendar.
+- **Contacts:** the people of all accounts in one list, with a search by name, company, address or number.
+
+**Contact lists.** Each account shows its lists in the side panel. Untick one to hide it. A click with the right
+button on a list or an account, or holding it on Android, opens the menu to create, rename, delete, import and
+export lists.
+
+- **Google:** the lists are the labels of Google Contacts, and a contact can have several. **No label** holds the
+  others. If you delete a label, its contacts stay.
+- **CardDAV:** the lists are address books, and a contact is in one of them. If you delete one, its contacts are
+  deleted on the server too.
+
+**Export contacts** saves a list, or all contacts of an account, as a `.vcf` file in your downloads. From CardDAV
+the file has everything that the server has, including photos. From Google it has the fields that the app
+shows. **Import contacts** adds the contacts of a `.vcf` file to a list and skips those that are the same there
+already. The app does not show photos, but they stay on the server. Google accepts imported contacts one after
+another, so a thousand take about a quarter of an hour. You can use the app meanwhile.
 - **On a phone:** swipe a message to archive or delete it. You can change both swipes in **Settings**.
 - **Keyboard:** press `?` to see all shortcuts.
 
@@ -98,10 +119,11 @@ once. Adding an account afterwards takes about a minute.
 
 1. Create a project: <https://console.cloud.google.com/projectcreate>.
 2. Check that the new project is selected at the top of the page.
-3. Open these three pages and press **Enable** on each:
+3. Open these four pages and press **Enable** on each:
    [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com),
-   [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) and
-   [Google Tasks API](https://console.cloud.google.com/apis/library/tasks.googleapis.com).
+   [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com),
+   [Google Tasks API](https://console.cloud.google.com/apis/library/tasks.googleapis.com) and
+   [People API](https://console.cloud.google.com/apis/library/people.googleapis.com), which is for contacts.
    Google then says that you may need to create credentials. That is a hint, not an error. Do not press
    **Create credentials** there.
 4. Open <https://console.cloud.google.com/auth/overview> and press **Get started**. Enter the app name
@@ -173,9 +195,9 @@ Google accounts do not work on Android yet. They arrive with milestone 6.
 2. Choose the account and sign in. Almanacc never sees the password.
 3. On "Google hasn't verified this app" choose **Advanced → Go to Almanacc**. This is right for a client that
    you created yourself. Do not do it for apps that you do not know.
-4. Tick the boxes for Gmail, Calendar and Tasks, and continue.
+4. Tick the boxes for Gmail, Calendar, Tasks and Contacts, and continue.
 5. Return to the app. The account appears under **Accounts**. Open it there to give it a name, or
-   to switch **Mail**, **Calendar** or **Tasks** on or off.
+   to switch **Mail**, **Calendar**, **Tasks** or **Contacts** on or off.
 
 Every device needs its own sign-in. To take the access back, open
 <https://myaccount.google.com/connections>.
@@ -185,11 +207,11 @@ Every device needs its own sign-in. To take the access back, open
 | Problem | What to do |
 |---|---|
 | "Access blocked" or `access_denied` | Add the address under **Audience → Test users**. |
-| Tasks are missing for an account that you added earlier | Enable the Google Tasks API from Part A, step 3. Then open the account, press **Sign in again** and tick the box for tasks. |
+| Tasks or contacts are missing for an account that you added earlier | Enable the Google Tasks API or the People API from Part A, step 3. Then open the account, press **Sign in again** and tick the boxes. |
 | You have to sign in every week | The project still has the status **Testing**. Follow Part B. |
 | **Publish app** cannot be pressed | Fill in all links under **Branding**, as in Part B. |
 | "API has not been used in project" or "is disabled" | Enable the API from Part A, step 3, and wait a few minutes. |
-| Mail, calendar or tasks are missing | Its box was not ticked. Open the account and press **Sign in again**. |
+| Mail, calendar, tasks or contacts are missing | Its box was not ticked. Open the account and press **Sign in again**. |
 | The first download takes long | Google allows about 80 messages a minute. The inbox comes first, spam and trash last, and calendar and tasks at the same time. You can use the app meanwhile. |
 | The client secret is lost | Create a new client of the type **Desktop app** and choose its file in the sign-in window. |
 | `redirect_uri_mismatch`, or the app refuses the file | The client has the wrong type. Create one of the type **Desktop app**. |
@@ -245,11 +267,11 @@ Only this one certificate is trusted, and only for this account. After you renew
 
 ## 7. CalDAV
 
-CalDAV is a common language for calendars and tasks. Radicale, a small server for your own computer, speaks it.
+CalDAV is a common language for calendars and tasks, and CardDAV the one for contacts. Radicale, a small server for your own computer, speaks both.
 
 1. Press **Add account** and choose **Selfhosted Calendar Account**.
-2. Enter the address of the server, for example `https://radicale.example.com`. The app finds all calendars and
-   task lists of the user. The address of a single calendar works too.
+2. Enter the address of the server, for example `https://radicale.example.com`. The app finds all calendars,
+   task lists and address books of the user. The address of a single calendar works too.
 3. Enter the user name and password of that server, and save. The app signs in first and saves the account
    only if that works.
 
@@ -261,6 +283,7 @@ either directly or through a VPN. Until then your changes wait in the app and go
 
 Good to know:
 
+- A server without address books is fine. Create the first one under **Contacts**.
 - A collection that holds events and tasks appears both as a calendar and as a task list.
 - In a repeating event, a change or deletion applies only to the one date that you opened.
 - Guests are saved, but the app sends them no invitations.

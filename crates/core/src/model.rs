@@ -23,6 +23,8 @@ pub struct Account {
     pub calendar: Option<bool>,
     /// The same for tasks.
     pub tasks: Option<bool>,
+    /// The same for contacts.
+    pub contacts: Option<bool>,
     /// How the user calls the account. Empty if it has no name of its own.
     pub label: String,
     /// Whether the calendars that are visible are shown at all.
@@ -248,7 +250,7 @@ impl FolderChange {
     }
 }
 
-/// What the user wants to do with a whole calendar or task list.
+/// What the user wants to do with a whole calendar, task list or contact list.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum CollectionChange {
@@ -298,8 +300,9 @@ pub struct Draft {
     pub quoted_id: Option<i64>,
 }
 
+/// Somebody to write to, as a suggestion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Contact {
+pub struct Recipient {
     pub name: String,
     pub address: String,
 }
@@ -370,6 +373,133 @@ pub struct Task {
     pub notes: String,
     pub due_date: Option<String>,
     pub completed: bool,
+}
+
+/// An address book of a CardDAV server or a label of Google.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactList {
+    pub id: i64,
+    pub account_id: i64,
+    pub name: String,
+    /// Holds the contacts that are in no other list of the account. If an account has such a list,
+    /// its contacts can be in several of the others.
+    pub is_main: bool,
+    pub visible: bool,
+    pub read_only: bool,
+}
+
+/// An email address or a phone number.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Detail {
+    /// `home`, `work`, `mobile`, another word, or nothing.
+    pub label: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PostalAddress {
+    /// As in `Detail`.
+    pub label: String,
+    pub street: String,
+    pub city: String,
+    pub region: String,
+    pub postal_code: String,
+    pub country: String,
+}
+
+/// What is known about a person. Servers may know more, which stays there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Card {
+    pub given_name: String,
+    pub middle_name: String,
+    pub family_name: String,
+    pub company: String,
+    pub job_title: String,
+    pub emails: Vec<Detail>,
+    pub phones: Vec<Detail>,
+    pub addresses: Vec<PostalAddress>,
+    /// `1990-05-01`, or `--05-01` without a year.
+    pub birthday: Option<String>,
+    pub notes: String,
+}
+
+impl Card {
+    /// The name to show, or whatever else identifies the person.
+    pub fn title(&self) -> String {
+        let name = [&self.given_name, &self.middle_name, &self.family_name]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let first = |list: &[Detail]| list.first().map(|detail| detail.value.clone());
+        [name, self.company.clone()]
+            .into_iter()
+            .find(|text| !text.is_empty())
+            .or_else(|| first(&self.emails))
+            .or_else(|| first(&self.phones))
+            .unwrap_or_default()
+    }
+
+    /// Removes spaces around texts, and details without content.
+    pub fn tidy(&mut self) {
+        let trim = |text: &mut String| {
+            if text.trim().len() != text.len() {
+                *text = text.trim().to_owned();
+            }
+        };
+        for text in [
+            &mut self.given_name,
+            &mut self.middle_name,
+            &mut self.family_name,
+            &mut self.company,
+            &mut self.job_title,
+            &mut self.notes,
+        ] {
+            trim(text);
+        }
+        for detail in self.emails.iter_mut().chain(&mut self.phones) {
+            trim(&mut detail.label);
+            trim(&mut detail.value);
+        }
+        self.emails.retain(|detail| !detail.value.is_empty());
+        self.phones.retain(|detail| !detail.value.is_empty());
+        for address in &mut self.addresses {
+            for text in [
+                &mut address.label,
+                &mut address.street,
+                &mut address.city,
+                &mut address.region,
+                &mut address.postal_code,
+                &mut address.country,
+            ] {
+                trim(text);
+            }
+        }
+        self.addresses.retain(|address| {
+            *address
+                != PostalAddress {
+                    label: address.label.clone(),
+                    ..PostalAddress::default()
+                }
+        });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Contact {
+    /// `None` for a contact that is not saved yet.
+    pub id: Option<i64>,
+    pub account_id: i64,
+    /// The lists that have the contact, in ascending order.
+    pub lists: Vec<i64>,
+    #[serde(flatten)]
+    pub card: Card,
 }
 
 /// What started a sync run.

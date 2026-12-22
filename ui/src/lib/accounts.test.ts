@@ -24,6 +24,7 @@ const account = (
   mail,
   calendar,
   tasks,
+  contacts: false,
   label: "",
   calendarsVisible: true,
 });
@@ -44,11 +45,14 @@ test("a section appears only when an account uses it", () => {
     mail: true,
     calendar: false,
     tasks: false,
+    contacts: false,
   });
-  expect(accountsWith([...accounts, account(3, false, true)], "calendar")).toHaveLength(1);
+  expect(
+    accountsWith([...accounts, account(3, false, true)], "calendar"),
+  ).toHaveLength(1);
   expect(accounts.map(servicesOf)).toEqual([
-    ["mail", "tasks"],
-    ["mail", "calendar", "tasks"],
+    ["mail", "tasks", "contacts"],
+    ["mail", "calendar", "tasks", "contacts"],
   ]);
 });
 
@@ -57,6 +61,8 @@ test("tasks also show when Google has not been asked for them yet", () => {
   expect(sectionsFor([account(1, true, null, null)]).tasks).toBe(true);
   const other = { ...account(1, true, null, null), kind: "icloud" };
   expect(sectionsFor([other]).tasks).toBe(false);
+  const old = { ...account(1, true, null), contacts: null };
+  expect(sectionsFor([old]).contacts).toBe(true);
 });
 
 test("accounts are told apart by what they are called", () => {

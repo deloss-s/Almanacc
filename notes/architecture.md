@@ -68,7 +68,7 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
   sent with `If-Match`. If somebody else was faster, their version stays and a notice shows the user's own.
 - A deletion waits 8 seconds before it goes out, so that it can be undone.
 - `accounts.calendars_visible` hides a whole account in the calendar and keeps the choice of its calendars.
-- `accounts.mail`, `accounts.calendar` and `accounts.tasks`: `NULL` means that the account does not have the service, 0 off, 1 on.
+- `accounts.mail`, `accounts.calendar`, `accounts.tasks` and `accounts.contacts`: `NULL` means that the account does not have the service, 0 off, 1 on.
   A service that is off is hidden and not synced, but keeps its data.
 
 ## Tasks
@@ -77,12 +77,23 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
   `If-Match`, so the server's version is read before each change.
 - `tasks.remote_id` is `''` while a new task may already exist on the server. See decision 28.
 
+## Contacts
+
+- `ContactProvider`, `storage/contacts.rs`, `storage/remote_contacts.rs` and `contacts.rs` follow the tasks.
+  A contact is one `Card` as JSON, and `contact_members` says in which lists it is. See decision 36.
+- Google: `google/contacts.rs` uses the People API with a `syncToken`, kept with the main list. Everything is
+  compared after 6 days, because Google forgets tokens after 7. Changes go out 0.8 seconds apart.
+- CardDAV: `caldav/contacts.rs` uses the same `dav.rs`, and `vcard.rs` edits vCards in place. `remote_id` is the
+  whole path of the file. A move writes the new file first and then deletes the old one.
+- `contacts.source` keeps the vCard of an imported contact until the server has it.
+
 ## CalDAV
 
 - `crates/providers/src/caldav`: `dav.rs` speaks HTTP, `ics.rs` reads and writes iCalendar, `events.rs` and
   `tasks.rs` implement the traits. The address of the account is `login@host`.
 - Discovery goes from the address to the principal and its calendar home, then tries `/.well-known/caldav`.
   Redirects are followed only on the same host, because the password goes with every request.
+- A failed `PROPFIND` or `REPORT` is repeated once, because Radicale answers 500 while a collection comes or goes.
 - Changes come by `sync-collection`. Without it, a changed ctag leads to a full read.
 - A file is changed in place, so that properties which the app does not know survive. Writes use `If-Match`. After
   a conflict fields are merged, and only the same field follows decision 25.
@@ -90,7 +101,7 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
 
 ## Calendars and lists as a whole
 
-`change_calendar` and `change_task_list` take a `CollectionChange`: create, rename or delete. They run at once and
+`change_calendar`, `change_task_list` and `change_contact_list` take a `CollectionChange`: create, rename or delete. They run at once and
 not through a queue, as for folders (decision 29). `Calendar::is_main` marks what cannot be deleted.
 
 ## Export
@@ -98,6 +109,16 @@ not through a queue, as for folders (decision 29). `Calendar::is_main` marks wha
 `Hub::export_calendar` sends waiting changes and then asks the provider for the whole calendar.
 `caldav/export.rs` puts the events into one file and describes time zones that have no `VTIMEZONE`. Google's events
 are read again with `singleEvents=false`, which keeps series. See decision 34.
+
+`Hub::export_contacts` takes the vCards of a CardDAV server as they are, and writes those of Google from the
+fields of the app.
+
+## Import
+
+`Hub::import_calendar` works online like the export. `caldav/import.rs` makes one part of each `UID`, with its
+exceptions and time zones. CalDAV gets the part as a file whose name comes from the `UID`. Google gets it by
+`events.import`, and the exceptions by changing the instances. If an exception fails, the series is removed
+again. Contacts go through the queue instead. See decision 39.
 
 ## Not built yet
 

@@ -3,6 +3,7 @@
 //! This crate knows nothing about Tauri, so that background workers can use it without a UI.
 
 pub mod calendar;
+pub mod contacts;
 pub mod error;
 pub mod files;
 pub mod mime;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as api from '../lib/api'
   import { app, attempt, accountTitle, calendarAccounts, reload, showSnackbar } from '../lib/app.svelte'
+  import { chooseFiles, importFiles } from '../lib/files'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
@@ -32,6 +33,11 @@
       showSnackbar({ text: t('message.saved', { path }) })
     })
 
+  const importCalendar = (item: api.Calendar) =>
+    chooseFiles('.ics,.ical,text/calendar', (files) =>
+      importFiles(item.name, files, (text) => api.importCalendar(item.id, text), refreshCalendar),
+    )
+
   /** Hides or shows all calendars of an account and keeps which of them are chosen. */
   const toggleAccount = (id: number, visible: boolean) =>
     attempt(async () => {
@@ -54,6 +60,12 @@
         label: t('calendar.export'),
         run: () => exportCalendar(item),
       })
+      if (!item.readOnly)
+        items.push({
+          icon: 'upload',
+          label: t('calendar.import'),
+          run: () => importCalendar(item),
+        })
       if (!item.isMain)
         items.push({ icon: 'trash', label: t('calendar.delete'), run: start('delete') })
     } else {

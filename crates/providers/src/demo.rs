@@ -4,7 +4,10 @@ use std::sync::{Mutex, PoisonError};
 
 use almanacc_core::{
     Error, Result,
-    model::{Attachment, Event, EventTime, FolderChange, NewMessage, Task, mailbox},
+    model::{
+        Attachment, Card, Contact, Detail, Event, EventTime, FolderChange, NewMessage, Task,
+        mailbox,
+    },
     provider::{MailCapabilities, MailProvider, Synced},
     storage::Database,
     sync,
@@ -15,7 +18,7 @@ use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
 pub const KIND: &str = "demo";
 
 /// Increase after changing the generated data. Existing demo data is then created again.
-const DATA_VERSION: &str = "4";
+const DATA_VERSION: &str = "5";
 const VERSION_KEY: &str = "demo_data_version";
 
 const HOUR: i64 = 3600;
@@ -374,7 +377,7 @@ impl MailProvider for DemoMail {
     }
 }
 
-/// Creates the demo accounts, mail, calendars and tasks, unless this version of them already exists.
+/// Creates the demo accounts, mail, calendars, tasks and contacts, unless this version of them already exists.
 pub fn prepare(database: &Database) -> Result<()> {
     // On Android the app and its background sync can start at the same moment.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -386,7 +389,7 @@ pub fn prepare(database: &Database) -> Result<()> {
     let today = Local::now().date_naive();
     for (index, account) in ACCOUNTS.iter().enumerate() {
         let id = database.ensure_account(KIND, account.name, account.address, account.color)?;
-        database.set_services(id, Some(true), Some(true), Some(true))?;
+        database.set_services(id, Some(true), Some(true), Some(true), Some(true))?;
         for folder in account.folders {
             database.add_folder(id, folder)?;
         }
@@ -394,8 +397,10 @@ pub fn prepare(database: &Database) -> Result<()> {
         database.apply_mail_changes(id, &mail.messages, &mail.cursor)?;
         if index == 0 {
             add_personal_plans(database, id, today)?;
+            add_contacts(database, id, true, PERSONAL_CONTACTS)?;
         } else {
             add_work_plans(database, id, today)?;
+            add_contacts(database, id, false, WORK_CONTACTS)?;
         }
     }
     database.set_setting(VERSION_KEY, DATA_VERSION)
@@ -457,6 +462,163 @@ fn add_tasks(
             completed: *completed,
         };
         database.save_task(&task, 0)?;
+    }
+    Ok(())
+}
+
+/// Name, family name, company, phone, birthday and lists.
+type DemoContact = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+/// The empty list name stands for contacts without a label.
+const PERSONAL_CONTACTS: &[DemoContact] = &[
+    (
+        "Maya",
+        "Lind",
+        "",
+        "+46 70 555 01 12",
+        "1991-04-17",
+        &["Friends", "Sport"],
+    ),
+    (
+        "Elsa",
+        "Berg",
+        "",
+        "+46 70 555 01 34",
+        "--12-24",
+        &["Family"],
+    ),
+    (
+        "Oskar",
+        "Berg",
+        "",
+        "+46 70 555 01 35",
+        "1958-09-02",
+        &["Family"],
+    ),
+    ("Jonas", "Ek", "", "+46 70 555 01 78", "", &["Friends"]),
+    (
+        "Nora",
+        "Dahl",
+        "City pool",
+        "+46 40 555 02 10",
+        "",
+        &["Sport"],
+    ),
+    ("", "", "Trattoria Lago", "+46 40 555 02 44", "", &[""]),
+    (
+        "Dr. Karin",
+        "Holm",
+        "Dental practice",
+        "+46 40 555 02 61",
+        "",
+        &[""],
+    ),
+];
+const WORK_CONTACTS: &[DemoContact] = &[
+    (
+        "Priya",
+        "Nair",
+        "Nordlicht Studio",
+        "+49 30 555 03 11",
+        "",
+        &["Colleagues"],
+    ),
+    (
+        "Omar",
+        "Haddad",
+        "Nordlicht Studio",
+        "+49 30 555 03 12",
+        "",
+        &["Colleagues"],
+    ),
+    (
+        "Tomas",
+        "Novak",
+        "Nordlicht Studio",
+        "+49 30 555 03 13",
+        "",
+        &["Colleagues"],
+    ),
+    (
+        "Lena",
+        "Fischer",
+        "Fischer Print",
+        "+49 30 555 04 20",
+        "",
+        &["Suppliers"],
+    ),
+    (
+        "Hugo",
+        "Martin",
+        "Atelier Martin",
+        "+33 1 55 55 05 30",
+        "",
+        &["Suppliers"],
+    ),
+];
+
+fn add_contacts(
+    database: &Database,
+    account_id: i64,
+    has_labels: bool,
+    contacts: &[DemoContact],
+) -> Result<()> {
+    let mut lists: Vec<(&str, i64)> = Vec::new();
+    if has_labels {
+        lists.push(("", database.add_contact_list(account_id, "No label", true)?));
+    }
+    for (given, family, company, phone, birthday, wanted) in contacts {
+        for name in *wanted {
+            if lists.iter().all(|(known, _)| known != name) {
+                lists.push((name, database.add_contact_list(account_id, name, false)?));
+            }
+        }
+        let detail = |label: &str, value: String| Detail {
+            label: label.into(),
+            value,
+        };
+        let is_person = !family.is_empty();
+        let host = if has_labels {
+            "example.com"
+        } else {
+            "work.example"
+        };
+        let user = if is_person { given } else { company };
+        let user = user.rsplit(' ').next().unwrap_or_default().to_lowercase();
+        let card = Card {
+            given_name: (*given).into(),
+            family_name: (*family).into(),
+            company: (*company).into(),
+            emails: vec![detail(
+                if company.is_empty() { "home" } else { "work" },
+                format!("{user}@{host}"),
+            )],
+            phones: vec![detail(
+                if is_person { "mobile" } else { "work" },
+                (*phone).into(),
+            )],
+            birthday: Some((*birthday).to_owned()).filter(|day| !day.is_empty()),
+            ..Card::default()
+        };
+        let in_lists = lists
+            .iter()
+            .filter(|(name, _)| wanted.contains(name))
+            .map(|(_, id)| *id)
+            .collect();
+        let contact = Contact {
+            id: None,
+            account_id,
+            lists: in_lists,
+            card,
+        };
+        database.save_contact(&contact, 0)?;
     }
     Ok(())
 }

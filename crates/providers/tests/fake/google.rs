@@ -1,4 +1,5 @@
-//! A small stand-in for Google: the sign-in, Gmail, Google Calendar and Google Tasks, as far as the app uses them.
+//! A small stand-in for Google: the sign-in, Gmail, Google Calendar, Google Tasks and Google
+//! Contacts, as far as the app uses them.
 //! It keeps everything in memory and knows only invented data.
 
 use std::{
@@ -20,6 +21,7 @@ pub const CLIENT: &str = r#"{"installed":{"client_id":"1.apps.googleusercontent.
 const MAIL: &str = "https://www.googleapis.com/auth/gmail.modify";
 const CALENDAR: &str = "https://www.googleapis.com/auth/calendar";
 const TASKS: &str = "https://www.googleapis.com/auth/tasks";
+const CONTACTS: &str = "https://www.googleapis.com/auth/contacts";
 
 pub struct Google {
     pub base: String,
@@ -48,6 +50,10 @@ pub struct State {
     pub events: BTreeMap<(String, String), (u64, Value)>,
     /// By list and identifier.
     pub tasks: BTreeMap<(String, String), Value>,
+    /// By name, with the time of the last change.
+    pub people: BTreeMap<String, (u64, Value)>,
+    /// Labels of contacts.
+    pub groups: Vec<Value>,
     /// The user's list of calendars.
     pub calendars: Vec<Value>,
     pub task_lists: Vec<Value>,
@@ -385,6 +391,41 @@ impl State {
             let token = self.clock.to_string();
             return (200, json!({ "items": items, "nextSyncToken": token }));
         }
+        if rest == ["import"] {
+            let id = format!("i{}", self.tick());
+            assert!(body["start"]["timeZone"].is_string() || body["start"]["date"].is_string());
+            let created = self.put_event(&calendar, &id, &body);
+            for rule in body["recurrence"].as_array().into_iter().flatten() {
+                // Enough for the tests: each day at the same time in winter.
+                let Some(count) = rule
+                    .as_str()
+                    .unwrap()
+                    .strip_prefix("RRULE:FREQ=DAILY;COUNT=")
+                else {
+                    continue;
+                };
+                let time = |name: &str, day: i64| {
+                    let at = body[name]["dateTime"].as_str().unwrap();
+                    let at = chrono::DateTime::parse_from_rfc3339(at).unwrap();
+                    let at = at + chrono::TimeDelta::days(day);
+                    json!({ "dateTime": at.to_rfc3339() })
+                };
+                for day in 0..count.parse().unwrap() {
+                    let part = json!({ "recurringEventId": id, "summary": body["summary"],
+                        "originalStartTime": time("start", day),
+                        "start": time("start", day), "end": time("end", day) });
+                    self.put_event(&calendar, &format!("{id}_{day}"), &part);
+                }
+            }
+            return (200, created);
+        }
+        if let [series, "instances"] = rest {
+            let items = self.events.values().map(|(_, item)| item);
+            let items: Vec<_> = items
+                .filter(|item| item["recurringEventId"] == **series)
+                .collect();
+            return (200, json!({ "items": items }));
+        }
         if rest.is_empty() {
             let id = body["id"].as_str().unwrap().to_owned();
             if self.events.contains_key(&(calendar.clone(), id.clone())) {
@@ -509,6 +550,139 @@ impl State {
     }
 }
 
+impl State {
+    pub fn put_person(&mut self, name: &str, changes: &Value) -> Value {
+        let at = self.tick();
+        let new = || {
+            (
+                at,
+                json!({ "resourceName": name, "memberships": [group("myContacts")] }),
+            )
+        };
+        let (changed_at, person) = self.people.entry(name.to_owned()).or_insert_with(new);
+        *changed_at = at;
+        for (field, value) in changes.as_object().unwrap() {
+            // The real one replaces whole fields, too.
+            person[field] = value.clone();
+        }
+        person["etag"] = json!(format!("%{at}"));
+        person["metadata"]["sources"] =
+            json!([{ "type": "CONTACT", "id": name, "etag": format!("#{at}") }]);
+        person.clone()
+    }
+
+    fn people(&mut self, request: &Request) -> Answer {
+        let path: Vec<_> = request.path.iter().map(String::as_str).collect();
+        let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+        let checked = |body: &Value| {
+            let groups = body["memberships"].as_array();
+            assert!(groups.is_none_or(|groups| !groups.is_empty()));
+            for field in ["names", "biographies", "birthdays"] {
+                assert!(body[field].as_array().is_none_or(|items| items.len() < 2));
+            }
+        };
+        match (request.method.as_str(), path.as_slice()) {
+            ("GET", ["contactGroups"]) => {
+                let mut all = vec![json!({ "resourceName": "contactGroups/myContacts",
+                    "name": "myContacts", "groupType": "SYSTEM_CONTACT_GROUP" })];
+                all.extend(self.groups.clone());
+                (200, json!({ "contactGroups": all }))
+            }
+            ("POST", ["contactGroups"]) => {
+                let name = &body["contactGroup"]["name"];
+                if self.groups.iter().any(|group| group["name"] == *name) {
+                    let error = json!({ "message": "Contact group name already exists." });
+                    return (409, json!({ "error": error }));
+                }
+                let new = json!({ "resourceName": format!("contactGroups/g{}", self.tick()),
+                    "etag": "e", "name": name, "groupType": "USER_CONTACT_GROUP" });
+                self.groups.push(new.clone());
+                (200, new)
+            }
+            (method, ["contactGroups", id]) => {
+                let name = format!("contactGroups/{id}");
+                let index = self.groups.iter().position(|g| g["resourceName"] == name);
+                let Some(index) = index else {
+                    return (404, json!({}));
+                };
+                match method {
+                    "PUT" => {
+                        assert_eq!(body["contactGroup"]["etag"], "e");
+                        self.groups[index]["name"] = body["contactGroup"]["name"].clone();
+                    }
+                    "DELETE" => {
+                        assert_eq!(request.query["deleteContacts"], "false");
+                        self.groups.remove(index);
+                        for (_, person) in self.people.values_mut() {
+                            let groups = person["memberships"].as_array_mut().unwrap();
+                            groups.retain(|item| *item != group(id));
+                        }
+                        return (200, json!({}));
+                    }
+                    _ => {}
+                }
+                (200, self.groups[index].clone())
+            }
+            ("GET", ["people", "me", "connections"]) => {
+                assert_eq!(request.query["requestSyncToken"], "true");
+                let from = request.query.get("syncToken");
+                let from: u64 = from.map_or(0, |token| token.parse().unwrap());
+                if from > 0 && from < self.tokens_from {
+                    let error = json!({ "message": "Sync token is expired.",
+                        "details": [{ "reason": "EXPIRED_SYNC_TOKEN" }] });
+                    return (400, json!({ "error": error }));
+                }
+                let found = self.people.values().filter(|(at, person)| {
+                    *at > from && (from > 0 || person["metadata"]["deleted"] != true)
+                });
+                let found: Vec<_> = found.map(|(_, person)| person.clone()).collect();
+                let token = self.clock.to_string();
+                (200, json!({ "connections": found, "nextSyncToken": token }))
+            }
+            ("POST", ["people:createContact"]) => {
+                checked(&body);
+                let name = format!("people/c{}", self.tick());
+                (200, self.put_person(&name, &body))
+            }
+            (method, ["people", id]) => {
+                let (id, action) = id.split_once(':').unwrap_or((id, ""));
+                let name = format!("people/{id}");
+                let person = self.people.get(&name).map(|(_, person)| person.clone());
+                let Some(person) = person.filter(|p| p["metadata"]["deleted"] != true) else {
+                    return (404, json!({}));
+                };
+                match (method, action) {
+                    ("GET", "") => (200, person),
+                    ("DELETE", "deleteContact") => {
+                        self.put_person(&name, &json!({ "metadata": { "deleted": true } }));
+                        (200, json!({}))
+                    }
+                    ("PATCH", "updateContact") => {
+                        checked(&body);
+                        let source = &body["metadata"]["sources"][0];
+                        if source["etag"] != person["metadata"]["sources"][0]["etag"] {
+                            let error = json!({ "message": "failedPrecondition" });
+                            return (400, json!({ "error": error }));
+                        }
+                        let mut changes = json!({});
+                        for field in request.query["updatePersonFields"].split(',') {
+                            changes[field] = body[field].clone();
+                        }
+                        (200, self.put_person(&name, &changes))
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+pub fn group(id: &str) -> Value {
+    json!({ "contactGroupMembership": {
+        "contactGroupResourceName": format!("contactGroups/{id}") } })
+}
+
 fn task_time(at: u64) -> String {
     let time = chrono::DateTime::from_timestamp(1_790_000_000 + i64::try_from(at).unwrap(), 0);
     let time = time.unwrap();
@@ -560,7 +734,7 @@ impl Google {
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let state = Arc::new(Mutex::new(State {
-            scopes: format!("openid email profile {MAIL} {CALENDAR} {TASKS}"),
+            scopes: format!("openid email profile {MAIL} {CALENDAR} {TASKS} {CONTACTS}"),
             address: ADDRESS.into(),
             calendars: vec![
                 json!({ "id": "holidays@example.com", "summary": "Holidays", "accessRole": "reader",
@@ -570,6 +744,12 @@ impl Google {
                         "defaultReminders": [{ "method": "popup", "minutes": 30 }] }),
                 json!({ "id": "work@example.com", "summary": "Work", "accessRole": "writer",
                         "backgroundColor": "#e37400", "selected": true }),
+            ],
+            groups: vec![
+                json!({ "resourceName": "contactGroups/family", "etag": "e", "name": "Family",
+                        "groupType": "USER_CONTACT_GROUP" }),
+                json!({ "resourceName": "contactGroups/work", "etag": "e", "name": "Work",
+                        "groupType": "USER_CONTACT_GROUP" }),
             ],
             task_lists: vec![
                 json!({ "id": "list1", "title": "My Tasks" }),
@@ -682,6 +862,13 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
             _ if !has_access => (401, json!({})),
             "gmail" => state.gmail(&request),
             "calendar" => state.calendar(&request),
+            "people" => {
+                let answer = state.people(&request);
+                if method == "POST" && std::mem::take(&mut state.lose_answer) {
+                    return;
+                }
+                answer
+            }
             "tasks" => {
                 let answer = state.tasks(&request);
                 if method == "POST" && std::mem::take(&mut state.lose_answer) {

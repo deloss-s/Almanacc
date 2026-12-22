@@ -11,7 +11,8 @@ use crate::{
     outbox::Outgoing,
     query::Term,
     storage::{
-        Database, EventChange, NewCalendar, NewTaskList, RemoteEvent, RemoteTask, TaskChange,
+        ContactChange, Database, EventChange, Imported, NewCalendar, NewContactList, NewTaskList,
+        RemoteContact, RemoteEvent, RemoteTask, TaskChange,
     },
 };
 
@@ -169,7 +170,7 @@ pub trait MailProvider: Send + Sync {
     }
 }
 
-/// What became of a change of an event or a task.
+/// What became of a change of an event, a task or a contact.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pushed<T = RemoteEvent> {
     /// The item as the server has it now.
@@ -201,6 +202,9 @@ pub trait CalendarProvider: Send + Sync {
     /// The whole calendar as an iCalendar file, with repeating events as such.
     async fn export_calendar(&self, remote_id: &str, name: &str) -> Result<String>;
 
+    /// Adds the events of an iCalendar file, but none that is there already. Sends no invitations.
+    async fn import_calendar(&self, remote_id: &str, text: &str) -> Result<Imported>;
+
     /// How often to look for changes that the server does not announce.
     fn poll_interval(&self) -> Duration;
 }
@@ -224,12 +228,42 @@ pub trait TaskProvider: Send + Sync {
     fn poll_interval(&self) -> Duration;
 }
 
+/// Contacts of one account. The errors of `push` mean the same as for calendars.
+#[async_trait]
+pub trait ContactProvider: Send + Sync {
+    /// Brings lists and contacts up to date. Returns whether anything visible is different.
+    async fn sync(&self, database: &Database, account_id: i64) -> Result<bool>;
+
+    /// Saves or deletes a contact on the server. Repeating it must not create a second one.
+    async fn push(
+        &self,
+        database: &Database,
+        change: &ContactChange,
+    ) -> Result<Pushed<RemoteContact>>;
+
+    async fn create_list(&self, name: &str) -> Result<NewContactList>;
+
+    async fn rename_list(&self, remote_id: &str, name: &str) -> Result<()>;
+
+    async fn delete_list(&self, remote_id: &str) -> Result<()>;
+
+    /// The lists as vCards with everything that the server knows. `None` if this device knows as
+    /// much as the app could learn from the server.
+    async fn export(&self, _remote_ids: &[String]) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// How often to look for changes that the server does not announce.
+    fn poll_interval(&self) -> Duration;
+}
+
 /// The services of an account that are switched on and need a server.
 #[derive(Clone, Default)]
 pub struct Services {
     pub mail: Option<Arc<dyn MailProvider>>,
     pub calendar: Option<Arc<dyn CalendarProvider>>,
     pub tasks: Option<Arc<dyn TaskProvider>>,
+    pub contacts: Option<Arc<dyn ContactProvider>>,
 }
 
 fn unsupported() -> Error {

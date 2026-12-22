@@ -14,21 +14,21 @@ Fixed requirements:
 - **One user.** Not published in any store. No billing, onboarding funnel or app-level accounts.
 - **One codebase** for all three platforms.
 - **An installed application, not a website.** It has its own window, icon and installer, works without a browser, and opens no local web server for its UI. HTML and CSS are used only inside the Tauri window. The browser opens only for OAuth sign-in and for links the user clicks.
-- **One sign-in per account.** Adding a Google account enables its mail, calendar and tasks together. The same applies to Outlook, and to iCloud for mail and calendar.
+- **One sign-in per account.** Adding a Google account enables its mail, calendar, tasks and contacts together. The same applies to Outlook, and to iCloud for mail and calendar.
 - **CalDAV accounts stand alone.** Radicale is added without any mail account.
 - **Modern Google look** (Material 3), based on the owner's GFiles project.
 
-Not in scope: iOS, Linux packages, a web version, contacts management, chat, PGP/S-MIME, AI features, settings sync between devices.
+Not in scope: iOS, Linux packages, a web version, chat, PGP/S-MIME, AI features, settings sync between devices.
 
 ## 2. Account types
 
-| Type | Sign-in | Mail | Calendar | Tasks |
-|---|---|---|---|---|
-| Google | OAuth 2.0 | Gmail API | Google Calendar API | Google Tasks API |
-| Outlook | OAuth 2.0 | Microsoft Graph | Microsoft Graph | Microsoft To Do (Graph) |
-| iCloud | Apple ID + app-specific password | IMAP/SMTP | CalDAV | Not available |
-| Self-hosted mail | Login + password | IMAP/SMTP | Optional CalDAV | Optional CalDAV |
-| CalDAV (Radicale) | URL + login + password | None | CalDAV | CalDAV `VTODO` |
+| Type | Sign-in | Mail | Calendar | Tasks | Contacts |
+|---|---|---|---|---|---|
+| Google | OAuth 2.0 | Gmail API | Google Calendar API | Google Tasks API | People API |
+| Outlook | OAuth 2.0 | Microsoft Graph | Microsoft Graph | Microsoft To Do (Graph) | No |
+| iCloud | Apple ID + app-specific password | IMAP/SMTP | CalDAV | Not available | No |
+| Self-hosted mail | Login + password | IMAP/SMTP | Optional CalDAV | Optional CalDAV | Optional CardDAV |
+| CalDAV (Radicale) | URL + login + password | None | CalDAV | CalDAV `VTODO` | CardDAV |
 
 Notes:
 

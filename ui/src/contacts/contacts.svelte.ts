@@ -1,0 +1,114 @@
+import * as api from "../lib/api";
+import { attempt, showSnackbar } from "../lib/app.svelte";
+import { chooseFiles, importFiles } from "../lib/files";
+import { t } from "../lib/i18n";
+import { byLetter, matches } from "./people";
+
+export const contacts = $state({
+  lists: [] as api.ContactList[],
+  items: [] as api.Contact[],
+  query: "",
+  /** The contact on the screen. */
+  open: undefined as number | undefined,
+  editing: undefined as api.Contact | undefined,
+});
+
+export async function refreshContacts() {
+  const [lists, items] = await Promise.all([
+    api.contactLists(),
+    api.contacts(),
+  ]);
+  contacts.lists = lists;
+  contacts.items = items;
+  if (!items.some((item) => item.id === contacts.open))
+    contacts.open = undefined;
+}
+
+/** What the list shows, by letter. */
+export const shownContacts = () =>
+  byLetter(
+    contacts.items.filter((item) => matches(item, contacts.query.trim())),
+  );
+
+/** Opens the next or previous contact. */
+export function stepContact(direction: 1 | -1) {
+  const all = shownContacts().flatMap((group) => group.contacts);
+  const index = all.findIndex((item) => item.id === contacts.open);
+  const next = index < 0 ? all[0] : all[index + direction];
+  if (next?.id) contacts.open = next.id;
+}
+
+const editable = () => contacts.lists.filter((list) => !list.readOnly);
+
+/** An empty contact, or `undefined` if there is no list for it. */
+export function newContact(
+  list = editable().find((item) => item.visible) ?? editable()[0],
+): api.Contact | undefined {
+  if (!list) return undefined;
+  return {
+    id: null,
+    accountId: list.accountId,
+    lists: [list.id],
+    givenName: "",
+    middleName: "",
+    familyName: "",
+    company: "",
+    jobTitle: "",
+    emails: [{ label: "home", value: "" }],
+    phones: [{ label: "mobile", value: "" }],
+    addresses: [],
+    birthday: null,
+    notes: "",
+  };
+}
+
+/** Opens the editor with a copy, so that nothing changes before it is saved. */
+export function editContact(contact: api.Contact | undefined) {
+  if (contact) contacts.editing = $state.snapshot(contact);
+  else showSnackbar({ text: t("contacts.noList") });
+}
+
+export const saveContact = (contact: api.Contact) =>
+  attempt(async () => {
+    const id = await api.saveContact($state.snapshot(contact));
+    contacts.editing = undefined;
+    await refreshContacts();
+    if (contacts.items.some((item) => item.id === id)) contacts.open = id;
+  });
+
+export async function removeContact(contact: api.Contact) {
+  const { id } = contact;
+  if (id === null) return;
+  const copy = $state.snapshot(contact);
+  await attempt(async () => {
+    await api.deleteContact(id);
+    contacts.editing = undefined;
+    await refreshContacts();
+    showSnackbar({
+      text: t("contacts.deleted"),
+      action: { label: t("action.undo"), run: () => saveContact(copy) },
+    });
+  });
+}
+
+/** Saves a list, or all contacts of an account, to the downloads. */
+export const exportContacts = (
+  accountId: number,
+  list: api.ContactList | undefined,
+  name: string,
+) =>
+  attempt(async () => {
+    showSnackbar({ text: t("contacts.exporting", { name }) }, 60);
+    const path = await api.exportContacts(accountId, list?.id ?? null);
+    showSnackbar({ text: t("message.saved", { path }) });
+  });
+
+export const importContacts = (list: api.ContactList) =>
+  chooseFiles(".vcf,.vcard,text/vcard,text/x-vcard", (files) =>
+    importFiles(
+      list.name,
+      files,
+      (text) => api.importContacts(list.id, text),
+      refreshContacts,
+    ),
+  );

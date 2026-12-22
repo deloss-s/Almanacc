@@ -1,8 +1,13 @@
-import { accountsWith, sectionsFor, titleOf, type AccountKind } from "./accounts";
+import {
+  accountsWith,
+  sectionsFor,
+  titleOf,
+  type AccountKind,
+} from "./accounts";
 import * as api from "./api";
 import { t } from "./i18n";
 
-export type Section = "mail" | "calendar" | "tasks" | "accounts";
+export type Section = "mail" | "calendar" | "contacts" | "tasks" | "accounts";
 export type CalendarView = "day" | "week" | "month" | "agenda";
 export type SwipeAction = "archive" | "trash" | "read" | "star" | "none";
 
@@ -25,6 +30,7 @@ const defaults = {
   /** Addresses of the accounts that are folded up in the side panels. */
   closedInMail: [] as string[],
   closedInCalendar: [] as string[],
+  closedInContacts: [] as string[],
 };
 
 interface Snackbar {
@@ -124,6 +130,7 @@ export function onHubEvent(event: api.HubEvent) {
     case "mailChanged":
     case "calendarChanged":
     case "tasksChanged":
+    case "contactsChanged":
       // A first sync reports many changes one after another.
       changeTimer ??= setTimeout(() => {
         changeTimer = undefined;
@@ -160,7 +167,7 @@ export function onHubEvent(event: api.HubEvent) {
 /** Says in the user's words why an account does not sync. */
 export function problemText(problem: string, kind: string): string {
   if (problem === "offline") return t("problem.offline");
-  if (problem.startsWith("signIn:")) 
+  if (problem.startsWith("signIn:"))
     return t(kind === "google" ? "problem.signInAgain" : "problem.signIn");
   if (problem.startsWith("certificate:")) return t("problem.certificate");
   return t("problem.other", { reason: problem });
@@ -183,7 +190,8 @@ export function currentSection(): Section {
     return app.narrow ? section : "calendar";
   if (section !== "tasks" && available[section]) return section;
   if (available.mail) return "mail";
-  return available.calendar ? "calendar" : "accounts";
+  if (available.calendar) return "calendar";
+  return available.contacts ? "contacts" : "accounts";
 }
 
 export const account = (id: number) =>

@@ -40,7 +40,15 @@ impl Component {
         }
     }
 
-    /// Reads the first calendar in `text`.
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
+    pub fn lines_mut(&mut self) -> &mut Vec<String> {
+        &mut self.lines
+    }
+
+    /// Reads the first calendar or vCard in `text`.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.replace("\r\n", "\n");
         let text = text.replace("\n ", "").replace("\n\t", "");
@@ -53,7 +61,10 @@ impl Component {
                 let done = open.pop()?;
                 match open.last_mut() {
                     Some(parent) => parent.children.push(done),
-                    None => return Some(done).filter(|done| done.name == "VCALENDAR"),
+                    None => {
+                        return Some(done)
+                            .filter(|done| ["VCALENDAR", "VCARD"].contains(&done.name.as_str()));
+                    }
                 }
             } else {
                 open.last_mut()?.lines.push(line.to_owned());
@@ -143,7 +154,7 @@ impl Component {
     }
 }
 
-fn split(line: &str) -> (&str, Property<'_>) {
+pub(super) fn split(line: &str) -> (&str, Property<'_>) {
     let mut quoted = false;
     let mut name = None;
     for (at, byte) in line.bytes().enumerate() {
@@ -182,7 +193,7 @@ impl Property<'_> {
     }
 }
 
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     text.replace("\r\n", "\n")
         .replace('\\', "\\\\")
         .replace(';', "\\;")
@@ -190,7 +201,7 @@ fn escape(text: &str) -> String {
         .replace(['\n', '\r'], "\\n")
 }
 
-fn unescape(text: &str) -> String {
+pub(super) fn unescape(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut letters = text.chars();
     while let Some(letter) = letters.next() {
@@ -448,6 +459,36 @@ impl Moment {
         }
     }
 
+    /// The zone, or for one without an official name another whose clocks show the same during the
+    /// years after this moment.
+    fn official(&self) -> Option<chrono_tz::Tz> {
+        let zone = match self.zone.as_ref()? {
+            Zone::Utc => return Some(chrono_tz::UTC),
+            Zone::Named(zone) => return Some(*zone),
+            zone => zone,
+        };
+        let start = zone.to_utc(self.local);
+        let samples: Vec<_> = (0..150)
+            .map(|step| start + step * 7 * 86_400)
+            .map(|at| (naive(at), zone.to_local(at)))
+            .collect();
+        let same = |zone: &&chrono_tz::Tz| {
+            samples
+                .iter()
+                .all(|(at, local)| zone.from_utc_datetime(at).naive_local() == *local)
+        };
+        // Better known names first.
+        ["Europe/", "America/", "Asia/", "Australia/", ""]
+            .into_iter()
+            .find_map(|region| {
+                let zones = chrono_tz::TZ_VARIANTS.iter();
+                zones
+                    .filter(|zone| zone.name().starts_with(region))
+                    .find(same)
+                    .copied()
+            })
+    }
+
     /// The day on the clock of this device.
     pub fn day(&self) -> NaiveDate {
         match self.when() {
@@ -561,7 +602,7 @@ pub struct Occurrence<'a> {
     pub component: &'a Component,
 }
 
-fn is_series(component: &Component) -> bool {
+pub fn is_series(component: &Component) -> bool {
     component.get("RRULE").is_some() || component.get("RDATE").is_some()
 }
 
@@ -573,6 +614,35 @@ fn master<'a>(root: &'a Component, kind: &str) -> Option<&'a Component> {
 
 fn planned(root: &Component, component: &Component) -> Option<When> {
     Moment::read(root, component.get("RECURRENCE-ID")?).map(|moment| moment.when())
+}
+
+/// An event as it stands in the file. For a series that is the first time.
+pub fn written<'a>(root: &Component, component: &'a Component) -> Option<Occurrence<'a>> {
+    let start = Moment::read(root, component.get("DTSTART")?)?.when();
+    Some(Occurrence {
+        planned: planned(root, component),
+        start,
+        end: start.plus(length(root, component, start)),
+        component,
+    })
+}
+
+/// All times in properties such as `EXDATE`.
+pub fn times(root: &Component, component: &Component, name: &str) -> Vec<When> {
+    let mut list = Vec::new();
+    for property in component.all(name) {
+        for value in property.value.split(',') {
+            // Of a period only the beginning counts.
+            let value = value.split('/').next().unwrap_or(value);
+            list.extend(Moment::read_value(root, property, value).map(|m| m.when()));
+        }
+    }
+    list
+}
+
+/// The official name of the time zone in which an event begins.
+pub fn zone_of(root: &Component, component: &Component) -> Option<chrono_tz::Tz> {
+    Moment::read(root, component.get("DTSTART")?)?.official()
 }
 
 fn length(root: &Component, component: &Component, start: When) -> i64 {
@@ -626,17 +696,7 @@ pub fn occurrences(root: &Component, from: i64, to: i64) -> Vec<Occurrence<'_>> 
     }
     let zone = first.zone.clone().unwrap_or(Zone::Utc);
     let mut rule = Rule::read(component, &zone);
-    let list = |name: &str| -> Vec<When> {
-        let mut list = Vec::new();
-        for property in component.all(name) {
-            for value in property.value.split(',') {
-                // Of a period only the beginning counts.
-                let value = value.split('/').next().unwrap_or(value);
-                list.extend(Moment::read_value(root, property, value).map(|m| m.when()));
-            }
-        }
-        list
-    };
+    let list = |name: &str| times(root, component, name);
     rule.dates = list("RDATE")
         .into_iter()
         .map(|when| first.local_of(when))

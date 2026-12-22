@@ -1,17 +1,23 @@
 //! SQLite storage: one connection behind a mutex, WAL mode, versioned migrations.
 
 mod calendar;
+mod contacts;
 mod mail;
 mod outbox;
 mod query;
 mod remote;
 mod remote_calendar;
+mod remote_contacts;
 mod remote_tasks;
 mod tasks;
 
+pub use contacts::Imported;
 pub use outbox::{Operation, OperationKind};
 pub use remote::{KnownMessage, RemoteFolder, RemoteState};
 pub use remote_calendar::{EventChange, NewCalendar, RemoteCalendar, RemoteEvent};
+pub use remote_contacts::{
+    ContactChange, NewContactList, RemoteContact, RemoteContactList, ReportScope,
+};
 pub use remote_tasks::{NewTaskList, RemoteTask, RemoteTaskList, TaskChange};
 
 use std::{
@@ -36,6 +42,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0005_google_tasks.sql"),
     include_str!("../../migrations/0006_own_calendar_colors.sql"),
     include_str!("../../migrations/0007_visible_task_lists.sql"),
+    include_str!("../../migrations/0008_contacts.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.
@@ -120,7 +127,7 @@ impl Database {
         let connection = self.lock();
         let mut statement = connection.prepare(
             "SELECT id, kind, name, address, color, notify, problem, mail, calendar, tasks,
-                    label, calendars_visible
+                    label, calendars_visible, contacts
              FROM accounts ORDER BY id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -137,6 +144,7 @@ impl Database {
                 tasks: row.get(9)?,
                 label: row.get(10)?,
                 calendars_visible: row.get(11)?,
+                contacts: row.get(12)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -205,10 +213,11 @@ impl Database {
         mail: Option<bool>,
         calendar: Option<bool>,
         tasks: Option<bool>,
+        contacts: Option<bool>,
     ) -> Result<()> {
         self.lock().execute(
-            "UPDATE accounts SET mail = ?2, calendar = ?3, tasks = ?4 WHERE id = ?1",
-            params![id, mail, calendar, tasks],
+            "UPDATE accounts SET mail = ?2, calendar = ?3, tasks = ?4, contacts = ?5 WHERE id = ?1",
+            params![id, mail, calendar, tasks, contacts],
         )?;
         Ok(())
     }

@@ -22,6 +22,7 @@ use super::{
 const MAIL: &str = "https://www.googleapis.com/auth/gmail.modify";
 const CALENDAR: &str = "https://www.googleapis.com/auth/calendar";
 const TASKS: &str = "https://www.googleapis.com/auth/tasks";
+const CONTACTS: &str = "https://www.googleapis.com/auth/contacts";
 /// How long the user has for the pages of Google.
 const PATIENCE: Duration = Duration::from_secs(600);
 const LONGEST_REQUEST: usize = 16 * 1024;
@@ -34,6 +35,7 @@ pub struct Grant {
     pub mail: bool,
     pub calendar: bool,
     pub tasks: bool,
+    pub contacts: bool,
 }
 
 /// Opens the browser with `open` and waits until the user is done there. Dropping the future
@@ -60,7 +62,7 @@ pub async fn sign_in(
         .append_pair("response_type", "code")
         .append_pair(
             "scope",
-            &format!("openid email profile {MAIL} {CALENDAR} {TASKS}"),
+            &format!("openid email profile {MAIL} {CALENDAR} {TASKS} {CONTACTS}"),
         )
         .append_pair("state", &state)
         .append_pair("code_challenge", &challenge)
@@ -92,8 +94,9 @@ pub async fn sign_in(
     ];
     let tokens = api::tokens(&http(), endpoints, client, &form).await?;
     let allowed = |scope: &str| tokens.scope.split(' ').any(|granted| granted == scope);
-    let (mail, calendar, tasks) = (allowed(MAIL), allowed(CALENDAR), allowed(TASKS));
-    if !mail && !calendar && !tasks {
+    let (mail, calendar) = (allowed(MAIL), allowed(CALENDAR));
+    let (tasks, contacts) = (allowed(TASKS), allowed(CONTACTS));
+    if !mail && !calendar && !tasks && !contacts {
         return Err(Error::Invalid(
             "nothing was allowed. Sign in again and tick the boxes on the page of Google",
         ));
@@ -121,6 +124,7 @@ pub async fn sign_in(
         mail,
         calendar,
         tasks,
+        contacts,
     })
 }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Account, TaskList } from '../lib/api'
-  import { lacksTasks } from '../lib/accounts'
+  import { lacks } from '../lib/accounts'
   import { accountTitle, app } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -104,7 +104,7 @@
           onclick={() => (task = { kind: 'create', account, of: 'list' })}>{t('list.create')}</button
         >
       {/if}
-      {#if lacksTasks(account)}
+      {#if lacks(account, 'tasks')}
         <h2 class="panel-title">
           <span class="dot" style:background={account.color}></span>
           {accountTitle(account)}

@@ -119,6 +119,7 @@
           mail: current.mail === true,
           calendar: current.calendar === true,
           tasks: current.tasks === true,
+          contacts: current.contacts === true,
           [service]: on,
         })
       } finally {

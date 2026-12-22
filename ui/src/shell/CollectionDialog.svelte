@@ -1,16 +1,21 @@
 <script lang="ts" module>
-  import type { Account, Calendar, TaskList } from '../lib/api'
+  import type { Account, Calendar, ContactList, TaskList } from '../lib/api'
 
-  /** What to do with a calendar or a task list. A new one has no `item`. */
+  /** What to do with a calendar, a task list or a contact list. A new one has no `item`. */
   export type CollectionTask = {
     kind: 'create' | 'edit' | 'delete'
     account: Account
-  } & ({ of: 'calendar'; item?: Calendar } | { of: 'list'; item?: TaskList })
+  } & (
+    | { of: 'calendar'; item?: Calendar }
+    | { of: 'list'; item?: TaskList }
+    | { of: 'contactList'; item?: ContactList }
+  )
 </script>
 
 <script lang="ts">
   import * as api from '../lib/api'
   import { accountTitle, reload } from '../lib/app.svelte'
+  import { contacts } from '../contacts/contacts.svelte'
   import ColorPicker from '../lib/ColorPicker.svelte'
   import Dialog from '../lib/Dialog.svelte'
   import { t } from '../lib/i18n'
@@ -30,9 +35,19 @@
 
   const title = t(of === 'calendar' && kind === 'edit' ? 'calendar.change' : `${of}.${kind}`)
   const change = (wanted: api.CollectionChange) =>
-    (of === 'calendar' ? api.changeCalendar : api.changeTaskList)(account.id, wanted)
+    ({
+      calendar: api.changeCalendar,
+      list: api.changeTaskList,
+      contactList: api.changeContactList,
+    })[of](account.id, wanted)
 
   const warning = () => {
+    if (of === 'contactList') {
+      const hasMain = contacts.lists.some((list) => list.accountId === account.id && list.isMain)
+      return t(hasMain ? 'contactList.deleteLabel' : 'contactList.deleteText', {
+        name: item?.name ?? '',
+      })
+    }
     if (account.kind === 'caldav') return t('collection.deleteAll', { name: item?.name ?? '' })
     if (of === 'list') return t('list.deleteText', { name: item?.name ?? '' })
     return t(account.kind === 'google' ? 'calendar.deleteGoogle' : 'calendar.deleteText', {
