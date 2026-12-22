@@ -90,19 +90,7 @@ impl Database {
 
     /// Gives a calendar a color of its own on this device, or `None` for the original one.
     pub fn set_calendar_color(&self, id: i64, color: Option<&str>) -> Result<()> {
-        let is_color = |color: &str| {
-            color.len() == 7
-                && color.starts_with('#')
-                && color[1..].bytes().all(|digit| digit.is_ascii_hexdigit())
-        };
-        if color.is_some_and(|color| !is_color(color)) {
-            return Err(Error::Invalid("this is not a color"));
-        }
-        self.lock().execute(
-            "UPDATE calendars SET own_color = ?2 WHERE id = ?1",
-            params![id, color],
-        )?;
-        Ok(())
+        self.set_own_color("calendars", id, color)
     }
 
     pub fn set_calendar_visible(&self, id: i64, visible: bool) -> Result<()> {
@@ -115,17 +103,31 @@ impl Database {
 
     /// Events of visible calendars that touch the period. The end of both ranges is exclusive.
     /// All-day events are compared by date, so the caller passes its local dates as well.
-    pub fn events(
+    pub fn events(&self, times: (Timestamp, Timestamp), dates: (&str, &str)) -> Result<Vec<Event>> {
+        self.events_in(times, dates, "c.visible AND a.calendars_visible")
+    }
+
+    /// The same with hidden calendars. A widget has a choice of its own.
+    pub fn all_events(
+        &self,
+        times: (Timestamp, Timestamp),
+        dates: (&str, &str),
+    ) -> Result<Vec<Event>> {
+        self.events_in(times, dates, "true")
+    }
+
+    fn events_in(
         &self,
         (from, to): (Timestamp, Timestamp),
         (from_date, to_date): (&str, &str),
+        shown: &str,
     ) -> Result<Vec<Event>> {
         let connection = self.lock();
         let mut statement = connection.prepare(&format!(
             "SELECT {EVENT_COLUMNS}
              FROM events e JOIN calendars c ON c.id = e.calendar_id
              JOIN accounts a ON a.id = c.account_id
-             WHERE c.visible AND a.calendars_visible AND a.calendar AND e.change IS NOT 'delete'
+             WHERE {shown} AND a.calendar AND e.change IS NOT 'delete'
                AND ((e.starts_at < ?2 AND (e.ends_at > ?1 OR e.starts_at >= ?1))
                  OR (e.start_date < ?4 AND e.end_date >= ?3))
              ORDER BY e.start_date IS NULL, e.start_date, e.starts_at, e.ends_at DESC, e.id"

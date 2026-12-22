@@ -43,6 +43,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0006_own_calendar_colors.sql"),
     include_str!("../../migrations/0007_visible_task_lists.sql"),
     include_str!("../../migrations/0008_contacts.sql"),
+    include_str!("../../migrations/0009_own_list_colors.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.
@@ -82,6 +83,23 @@ impl Database {
         self.connection
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Gives a calendar or a task list a color of its own, or `None` for the original one.
+    fn set_own_color(&self, table: &str, id: i64, color: Option<&str>) -> Result<()> {
+        let is_color = |color: &str| {
+            color.len() == 7
+                && color.starts_with('#')
+                && color[1..].bytes().all(|digit| digit.is_ascii_hexdigit())
+        };
+        if color.is_some_and(|color| !is_color(color)) {
+            return Err(Error::Invalid("this is not a color"));
+        }
+        self.lock().execute(
+            &format!("UPDATE {table} SET own_color = ?2 WHERE id = ?1"),
+            params![id, color],
+        )?;
+        Ok(())
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {

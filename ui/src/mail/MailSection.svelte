@@ -5,6 +5,7 @@
   import { backCloses } from '../lib/layers.svelte'
   import Resizer from '../lib/Resizer.svelte'
   import SearchBar from '../shell/SearchBar.svelte'
+  import SyncButton from '../shell/SyncButton.svelte'
   import { compose, mail, search } from './mail.svelte'
   import MailPanel from './MailPanel.svelte'
   import MessageList from './MessageList.svelte'
@@ -37,6 +38,7 @@
 {#snippet searchBar()}
   <div class="topbar">
     <SearchBar label={t('mail.search')} hint={t('mail.searchHint')} value={mail.query} oninput={search} />
+    <SyncButton />
   </div>
 {/snippet}
 

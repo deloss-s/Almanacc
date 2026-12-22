@@ -24,7 +24,7 @@ import {
 } from "../lib/dates";
 import { textOn } from "../lib/colors";
 import { formats, t } from "../lib/i18n";
-import type { MenuState } from "../lib/Menu.svelte";
+import type { MenuItem } from "../lib/Menu.svelte";
 import { createTask, tasks } from "../tasks/tasks.svelte";
 
 export const weekStart = firstDayOfWeek();
@@ -53,8 +53,6 @@ export const calendar = $state({
   searching: false,
   popover: undefined as Popover | undefined,
   task: undefined as TaskPlace | undefined,
-  /** The menu of the create button. */
-  menu: undefined as MenuState | undefined,
   editing: undefined as api.CalendarEvent | undefined,
 });
 
@@ -316,7 +314,7 @@ export function create(click: MouseEvent) {
     return;
   }
   const box = (click.currentTarget as HTMLElement).getBoundingClientRect();
-  calendar.menu = {
+  app.menu = {
     x: box.left,
     y: box.bottom + 4,
     items: [
@@ -332,6 +330,48 @@ export function create(click: MouseEvent) {
       },
     ],
   };
+}
+
+export function eventMenu(
+  event: api.CalendarEvent,
+  at: { clientX: number; clientY: number },
+): MenuItem[] {
+  const items: MenuItem[] = [
+    {
+      icon: "calendar",
+      label: t("action.open"),
+      run: () => openPopover(event, at),
+    },
+  ];
+  if (canEdit(event))
+    items.push(
+      { icon: "edit", label: t("action.edit"), run: () => edit(event) },
+      {
+        icon: "copy",
+        label: t("action.duplicate"),
+        run: () => edit({ ...event, id: null }),
+      },
+      { icon: "trash", label: t("action.delete"), run: () => remove(event) },
+    );
+  return items;
+}
+
+/** The menu of an empty place. */
+export function placeMenu(time: api.EventTime, day: Date): MenuItem[] {
+  const items: MenuItem[] = [
+    {
+      icon: "calendar",
+      label: t("calendar.new"),
+      run: () => edit(newEvent(time)),
+    },
+  ];
+  if (tasks.lists.length > 0)
+    items.push({
+      icon: "tasks",
+      label: t("tasks.new"),
+      run: () => createTask(toIso(day)),
+    });
+  return items;
 }
 
 /** Opens an event from its button. The keyboard gives no position, so take the button's. */

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/surface" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:importantForAccessibility="no" android:scaleType="fitXY" android:src="@drawable/widget_surface" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:baselineAligned="false"
+        android:orientation="horizontal" android:paddingStart="12dp" android:paddingTop="8dp" android:paddingEnd="8dp" android:paddingBottom="8dp">
+        <LinearLayout android:id="@+id/month" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="16dp" android:layout_weight="1"
+            android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center_vertical">
+            <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:ellipsize="end" android:fontFamily="sans-serif-medium" android:gravity="center_vertical" android:maxLines="1" android:textSize="16sp" />
+            <FrameLayout android:id="@+id/add" android:layout_width="40dp" android:layout_height="40dp" android:contentDescription="@string/widget_new_event">
+                <ImageView android:id="@+id/add_circle" android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center"
+                    android:importantForAccessibility="no" android:src="@drawable/widget_oval" />
+                <ImageView android:id="@+id/add_sign" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center"
+                    android:importantForAccessibility="no" android:src="@drawable/widget_add" />
+            </FrameLayout>
+            </LinearLayout>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+                <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:divider="@null" android:dividerHeight="0dp" android:listSelector="@android:color/transparent" />
+                <LinearLayout android:id="@+id/body" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:orientation="vertical" />
+                <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:gravity="center" android:padding="12dp" android:textSize="13sp" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

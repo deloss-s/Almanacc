@@ -11,6 +11,7 @@
       await api.setDemoMode(enabled)
       await reload()
     })
+  import SyncButton from './SyncButton.svelte'
 </script>
 
 <main class="section">
@@ -20,6 +21,7 @@
     {/if}
     <h1>{t('settings.accounts')}</h1>
     <span class="space"></span>
+    <SyncButton />
     {#if !app.info?.demoMode}
       <button type="button" class="button filled" onclick={() => (app.accountOpen = {})}>
         <Icon name="add" size={20} />{t('account.add')}

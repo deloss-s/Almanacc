@@ -7,6 +7,8 @@ declare global {
   interface Window {
     almanaccBack?: () => boolean;
     almanaccInsets?: (top: number, bottom: number) => boolean;
+    /** Shows what was tapped in a widget. */
+    almanaccOpen?: (target: string) => boolean;
     almanaccPinch?: (factor: number) => void;
     /** Set by the Android app. */
     almanaccTheme?: { setDark(dark: boolean): void };

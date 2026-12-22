@@ -1,5 +1,6 @@
 import * as api from "../lib/api";
 import { attempt, showSnackbar } from "../lib/app.svelte";
+import type { MenuItem } from "../lib/Menu.svelte";
 import { chooseFiles, exportFile, importFiles } from "../lib/files";
 import { t } from "../lib/i18n";
 import { byLetter, matches } from "./people";
@@ -102,6 +103,33 @@ export async function removeContact(contact: api.Contact) {
 }
 
 /** Saves a list, or all contacts of an account, to a file. */
+export function contactMenu(contact: api.Contact): MenuItem[] {
+  const readOnly = contacts.lists.some(
+    (list) => list.readOnly && contact.lists.includes(list.id),
+  );
+  const items: MenuItem[] = [
+    {
+      icon: "people",
+      label: t("action.open"),
+      run: () => (contacts.open = contact.id ?? undefined),
+    },
+  ];
+  if (!readOnly)
+    items.push(
+      {
+        icon: "edit",
+        label: t("action.edit"),
+        run: () => editContact(contact),
+      },
+      {
+        icon: "trash",
+        label: t("action.delete"),
+        run: () => removeContact(contact),
+      },
+    );
+  return items;
+}
+
 export const exportContacts = (
   accountId: number,
   list: api.ContactList | undefined,

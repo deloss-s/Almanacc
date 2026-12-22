@@ -214,6 +214,17 @@ impl Hub {
         self.workers().insert(account.id, Worker { context, tasks });
     }
 
+    /// The data that is in use now.
+    pub fn store(&self) -> Result<&Arc<Store>> {
+        self.profile.active()
+    }
+
+    /// A widget has changed a task.
+    pub fn task_changed(&self) {
+        (self.listener)(Event::TasksChanged);
+        self.push();
+    }
+
     /// Local changes are waiting to be sent.
     pub fn push(&self) {
         for worker in self.workers().values() {
@@ -817,12 +828,16 @@ impl Hub {
             None => None,
         };
         match &change {
-            CollectionChange::Create { name, .. } => {
-                if let Some(provider) = provider {
+            CollectionChange::Create { name, color } => {
+                let id = if let Some(provider) = provider {
                     let created = provider.create_list(name).await?;
-                    database.add_remote_task_list(account_id, &created)?;
+                    database.add_remote_task_list(account_id, &created)?
                 } else {
-                    database.add_task_list(account_id, name)?;
+                    database.add_task_list(account_id, name)?
+                };
+                // No server keeps a color for a list.
+                if color.is_some() {
+                    database.set_task_list_color(id, color.as_deref())?;
                 }
             }
             CollectionChange::Rename { id, name } => {

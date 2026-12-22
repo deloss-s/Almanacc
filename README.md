@@ -111,6 +111,9 @@ shows. **Import contacts** adds the contacts of a `.vcf` file to a list and skip
 already. The app does not show photos, but they stay on the server. Google accepts imported contacts one after
 another, so a thousand take about a quarter of an hour. You can use the app meanwhile.
 - **On a phone:** swipe a message to archive or delete it. You can change both swipes in **Settings**.
+- **Menu of an event, a task or a contact:** click it with the right button or with two fingers, or hold it on a
+  touch screen, to edit or delete it. Events and tasks can also be duplicated. On an empty place of the calendar the menu creates something new.
+- **Refresh:** the button at the top right of every section asks all accounts for news.
 - **Keyboard:** press `?` to see all shortcuts.
 
 Not there yet: creating repeating events, and reminders that ring. Repeating events from Google appear, but a
@@ -309,7 +312,17 @@ Good to know:
 
 > Tested with Radicale 3.9 on the same computer, not with other servers.
 
-## 8. Android background sync
+## 8. Android widgets and background sync
+
+Hold an empty place of the home screen, choose **Widgets** and then **Almanacc**. There are three:
+
+- **Month and schedule:** the days of the month beside the next events. Tap a day to see its events.
+- **Calendar:** a schedule, three days, a week or a month. Before Android 12 only the schedule and the month.
+- **Tasks:** your lists with checkboxes. A completed task stays for ten minutes, so that you can take it back.
+
+Each widget has settings of its own: which calendars and task lists it shows, a light or a black background and the
+first day of the week. They open when you add the widget. Later, hold the widget and tap the pencil; before
+Android 12, add it again. A widget changes when you leave the app, after each background check and at midnight.
 
 Android starts Almanacc about every 15 minutes to check for mail, even when the app is closed. The
 system decides the exact moment and can wait longer to save battery. If you stop the app with
@@ -469,7 +482,7 @@ To build only one of them, add its name: `npm run installers -- windows`, `macos
 | `crates/core` | data model, storage, sync engine, HTML sanitizer |
 | `crates/providers` | mail and calendar providers: IMAP and SMTP, Google, and the demo |
 | `src-tauri` | the Tauri app, its commands and the Android project |
-| `plugins/android` | Kotlin code: background sync |
+| `plugins/android` | Kotlin code: background sync and widgets |
 | `ui` | the Svelte interface |
 | `scripts` | building the installers |
 | `notes` | [architecture](notes/architecture.md), [decisions](notes/decisions.md) and the milestone 0 proofs: [background sync](notes/android-background.md), [hostile mail](notes/html-mail.md) |

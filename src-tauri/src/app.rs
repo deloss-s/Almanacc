@@ -178,6 +178,7 @@ pub fn run() {
             commands::calendars,
             commands::set_calendar_visible,
             commands::set_calendar_color,
+            commands::set_task_list_color,
             commands::set_calendars_visible,
             commands::events,
             commands::save_event,

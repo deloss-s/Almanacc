@@ -1,6 +1,7 @@
 import * as api from "../lib/api";
 import { account, attempt, showSnackbar } from "../lib/app.svelte";
 import { t } from "../lib/i18n";
+import type { MenuItem } from "../lib/Menu.svelte";
 
 export const tasks = $state({
   lists: [] as api.TaskList[],
@@ -33,6 +34,25 @@ export const saveTask = (task: api.Task) =>
 
 export const toggleTask = (task: api.Task) =>
   saveTask({ ...task, completed: !task.completed });
+
+export const taskMenu = (task: api.Task): MenuItem[] => [
+  {
+    icon: task.completed ? "circle" : "done",
+    label: t(task.completed ? "tasks.reopen" : "tasks.complete"),
+    run: () => toggleTask(task),
+  },
+  {
+    icon: "edit",
+    label: t("action.edit"),
+    run: () => (tasks.editing = { ...task }),
+  },
+  {
+    icon: "copy",
+    label: t("action.duplicate"),
+    run: () => (tasks.editing = { ...task, id: null }),
+  },
+  { icon: "trash", label: t("action.delete"), run: () => removeTask(task) },
+];
 
 export function newTask(listId: number, title: string): api.Task {
   return {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CalendarEvent } from '../lib/api'
-  import { app } from '../lib/app.svelte'
+  import { app, openMenu } from '../lib/app.svelte'
   import { sameDay, toIso } from '../lib/dates'
   import { formats, t } from '../lib/i18n'
   import { tasksOn } from '../tasks/tasks.svelte'
@@ -11,6 +11,7 @@
     newEvent,
     openDay,
     openPopover,
+    placeMenu,
     reschedule,
     shiftDays,
   } from './calendar.svelte'
@@ -57,7 +58,7 @@
   }
 
   function begin(pointer: PointerEvent, event: CalendarEvent) {
-    if (pointer.button !== 0 || pointer.pointerType === 'touch' || !canEdit(event)) return
+    if (pointer.button !== 0 || pointer.ctrlKey || pointer.pointerType === 'touch' || !canEdit(event)) return
     const from = cellAt(pointer)
     drag = { event, from, to: from }
   }
@@ -71,13 +72,17 @@
     void reschedule(before, shiftDays(before, to - from))
   }
 
+  const wholeDay = (day: Date) => {
+    const iso = toIso(day)
+    return { kind: 'allDay' as const, startDate: iso, endDate: iso }
+  }
+
   function create(click: MouseEvent, day: Date) {
     if (app.narrow) {
       openDay(day)
       return
     }
-    const iso = toIso(day)
-    const event = newEvent({ kind: 'allDay', startDate: iso, endDate: iso })
+    const event = newEvent(wholeDay(day))
     if (event) openPopover(event, click)
   }
 </script>
@@ -99,6 +104,7 @@
       <div
         class={['cell', { target: drag && drag.from !== drag.to && drag.to === index }]}
         onclick={(click) => create(click, day)}
+        oncontextmenu={(click) => openMenu(click, placeMenu(wholeDay(day), day))}
       >
         <button
           type="button"

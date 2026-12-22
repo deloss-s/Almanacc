@@ -88,13 +88,14 @@ impl Database {
     }
 
     /// Adds a list that was created on the server just now.
-    pub fn add_remote_task_list(&self, account_id: i64, list: &NewTaskList) -> Result<()> {
-        self.lock().execute(
+    pub fn add_remote_task_list(&self, account_id: i64, list: &NewTaskList) -> Result<i64> {
+        Ok(self.lock().query_row(
             "INSERT INTO task_lists (account_id, remote_id, name) VALUES (?1, ?2, ?3)
-             ON CONFLICT (account_id, remote_id) DO UPDATE SET name = excluded.name",
+             ON CONFLICT (account_id, remote_id) DO UPDATE SET name = excluded.name
+             RETURNING id",
             params![account_id, list.remote_id, list.name],
-        )?;
-        Ok(())
+            |row| row.get(0),
+        )?)
     }
 
     pub fn remote_task_lists(&self, account_id: i64) -> Result<Vec<RemoteTaskList>> {

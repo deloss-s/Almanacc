@@ -44,6 +44,9 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
         NativeSync.provideSecrets(SecretStore(activity.applicationContext))
     }
 
+    /** The home screen comes back, perhaps with a widget that shows what was changed here. */
+    override fun onStop() = Widgets.refreshSoon(activity)
+
     @Command
     fun scheduleSync(invoke: Invoke) {
         val args = invoke.parseArgs(ScheduleSyncArgs::class.java)

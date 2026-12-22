@@ -196,6 +196,8 @@ database_commands! {
     task_lists() -> Vec<TaskList> = |db| db.task_lists();
     set_task_list_visible(id: i64, visible: bool) -> () =
         |db, id, visible| db.set_task_list_visible(id, visible);
+    set_task_list_color(id: i64, color: Option<String>) -> () =
+        |db, id, color| db.set_task_list_color(id, color.as_deref());
     tasks() -> Vec<Task> = |db| db.tasks();
     sync_runs(limit: u32) -> Vec<SyncRun> = |db, limit| db.sync_runs(limit);
 }

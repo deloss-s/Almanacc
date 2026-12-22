@@ -59,6 +59,7 @@
     "allow-calendars",
     "allow-set-calendar-visible",
     "allow-set-calendar-color",
+    "allow-set-task-list-color",
     "allow-set-calendars-visible",
     "allow-events",
     "allow-save-event",

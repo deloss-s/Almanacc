@@ -16,13 +16,22 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import { backCloses } from './layers.svelte'
 
   let { menu, onclose }: { menu: MenuState; onclose: () => void } = $props()
+  let layer = $state<HTMLDivElement>()
   let element = $state<HTMLDivElement>()
   let width = $state(0)
   let height = $state(0)
 
+  backCloses(
+    () => true,
+    () => onclose(),
+  )
+
   $effect(() => {
+    // Above everything. A dialog would cut off a menu that is larger than the dialog.
+    layer?.showPopover()
     const before = document.activeElement
     element?.querySelector('button')?.focus()
     return () => {
@@ -47,6 +56,7 @@
 
 <svelte:window onblur={onclose} onresize={onclose} />
 
+<div class="layer" popover="manual" bind:this={layer}>
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
   class="cover"
@@ -81,8 +91,20 @@
     </button>
   {/each}
 </div>
+</div>
 
 <style>
+  .layer {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+
   .cover {
     position: fixed;
     inset: 0;

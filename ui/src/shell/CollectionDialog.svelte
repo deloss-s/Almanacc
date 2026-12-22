@@ -26,14 +26,15 @@
   // svelte-ignore state_referenced_locally
   const { kind, account, of, item } = task
   // svelte-ignore state_referenced_locally
-  const calendar = task.of === 'calendar' ? task.item : undefined
-  const before = calendar?.color ?? account.color
+  const colored = task.of === 'contactList' ? undefined : task.item
+  const before = colored?.color ?? account.color
   let name = $state(item?.name ?? '')
   let color = $state(before)
   let busy = $state(false)
   let problem = $state('')
 
   const title = t(of === 'calendar' && kind === 'edit' ? 'calendar.change' : `${of}.${kind}`)
+  const setColor = of === 'list' ? api.setTaskListColor : api.setCalendarColor
   const change = (wanted: api.CollectionChange) =>
     ({
       calendar: api.changeCalendar,
@@ -72,12 +73,14 @@
   const submit = () =>
     run(async () => {
       if (!item) {
-        await change({ kind: 'create', name, color: of === 'calendar' ? color : null })
+        // A list without a color of its own follows the account.
+        const own = of === 'calendar' || (of === 'list' && color !== before)
+        await change({ kind: 'create', name, color: own ? color : null })
       } else if (kind === 'delete') {
         await change({ kind: 'delete', id: item.id })
       } else {
         if (name.trim() !== item.name) await change({ kind: 'rename', id: item.id, name })
-        if (calendar && color !== before) await api.setCalendarColor(item.id, color)
+        if (colored && color !== before) await setColor(item.id, color)
       }
     })
 </script>
@@ -106,20 +109,20 @@
           bind:value={name}
         />
       </label>
-      {#if of === 'calendar'}
+      {#if of !== 'contactList'}
         <ColorPicker bind:value={color} />
-        {#if calendar}<p class="hint">{t('calendar.colorHint')}</p>{/if}
+        {#if of === 'list' || colored}<p class="hint">{t('calendar.colorHint')}</p>{/if}
       {/if}
     {/if}
     {#if problem}<p class="problem" role="alert">{t('error.title', { reason: problem })}</p>{/if}
     <footer>
-      {#if kind === 'edit' && calendar?.ownColor}
+      {#if kind === 'edit' && colored?.ownColor}
         <button
           type="button"
           class="button text original"
           disabled={busy}
-          onclick={() => run(() => api.setCalendarColor(calendar.id, null))}
-          >{t('calendar.originalColor')}</button
+          onclick={() => run(() => setColor(colored.id, null))}
+          >{t(of === 'list' ? 'list.originalColor' : 'calendar.originalColor')}</button
         >
       {/if}
       <button type="button" class="button text" disabled={busy} onclick={onclose}

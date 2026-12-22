@@ -17,6 +17,8 @@
   import AccountKinds from './shell/AccountKinds.svelte'
   import Accounts from './shell/Accounts.svelte'
   import Mark from './shell/Mark.svelte'
+  import Menu from './lib/Menu.svelte'
+  import { openTarget } from './shell/target'
   import Rail from './shell/Rail.svelte'
   import Settings from './shell/Settings.svelte'
   import Shortcuts from './shell/Shortcuts.svelte'
@@ -39,6 +41,20 @@
     // Only the Android app has this object.
     window.almanaccTheme?.setDark(theme === 'dark')
   })
+
+  // The Android app asks again until the data is there.
+  window.almanaccOpen = (target) => {
+    if (ready) openTarget(target)
+    return app.info !== undefined
+  }
+
+  /** The WebView's own menu has only "Reload", except where there is text to copy or to paste. */
+  function oncontextmenu(event: MouseEvent) {
+    const target = event.target as Element
+    if (target.closest('input, textarea, [contenteditable]')) return
+    if (!window.getSelection()?.isCollapsed) return
+    event.preventDefault()
+  }
 
   let loaded = false
   onMount(() => {
@@ -182,7 +198,7 @@
 </script>
 
 <svelte:window {onkeydown} onfocus={() => catchUp()} ononline={() => catchUp(true)} />
-<svelte:document {onvisibilitychange} />
+<svelte:document {onvisibilitychange} {oncontextmenu} />
 
 {#if app.info && !ready}
   <main class="welcome">
@@ -237,6 +253,9 @@
 {#if app.accountOpen}
   {#key app.accountOpen.account?.id}<AccountEditor {...app.accountOpen} />{/key}
 {/if}
+{#key app.menu}
+  {#if app.menu}<Menu menu={app.menu} onclose={() => (app.menu = undefined)} />{/if}
+{/key}
 <Snackbar />
 
 <style>

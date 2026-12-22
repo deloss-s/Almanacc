@@ -76,9 +76,10 @@ sizes of the system bars come from Android too, because the WebView did not repo
 They are copied into `ui/src/lib/icons.ts` and use the Apache License 2.0. Nothing is loaded from the
 network.
 
-## 13. The app icon is variant 1
+## 13. The app icon is variant 5
 
-The owner chose it. The other variants stay in `src-tauri/icons/variants`.
+The owner wanted it more colorful, in the style of Google, and chose this one. It keeps the shape of variant 1, an
+envelope that is a page of a calendar: a blue flap and three days in green, yellow and red. The other variants stay in `src-tauri/icons/variants`.
 
 ## 14. A message without confirmation is never sent again automatically
 
@@ -285,3 +286,23 @@ whose connection broke is sent again up to three times within a few seconds, unl
 twice. Connections are not kept from one sync to the next, because after a sleep or in another network they are dead
 without notice. The account is shown as offline only when a second sync fails too, with the server and the reason,
 and the pause between attempts grows to one minute at most.
+
+## 51. Widgets are drawn in Kotlin from data of the Rust core
+
+`RemoteViews` cannot show a WebView. Kotlin asks the core for calendars, lists, events and tasks as JSON through JNI,
+in the process of the window or without one. *Rejected:* reading the database from Kotlin. Android has an SQLite of
+its own, older ones do not know `STRICT` tables, and two copies of SQLite in one process break each other's locks.
+
+Each widget keeps its choice of calendars and lists in the preferences of the app. Without a choice it shows what the
+app shows. A completed task goes the same way as one from the app, and a one-time sync sends it after five seconds.
+
+## 52. Menus instead of "Reload"
+
+Events, tasks, contacts and empty places of the calendar have a context menu. Elsewhere the menu of the WebView is off,
+because it had only "Reload", except in text fields, on selected text and in messages. Menus are popovers in the top
+layer: inside a dialog they were cut off at its edge. One refresh button at the top right syncs all accounts.
+
+## 53. A task list can have a color of its own
+
+It stays on this device, like the color of a calendar. No server keeps one for task lists in general. Without a
+choice the list follows its account.
