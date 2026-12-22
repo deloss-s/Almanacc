@@ -1,0 +1,1 @@
+{"main":{"identifier":"main","description":"Everything the UI may call. Plugins and Tauri's own APIs are not exposed.","local":true,"windows":["main"],"permissions":["allow-app-info","allow-set-demo-mode","allow-accounts","allow-messages","allow-search-messages","allow-message-frame","allow-sync-now","allow-sync-runs"]}}

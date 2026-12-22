@@ -1,0 +1,27 @@
+<p>Hostile message</p>
+<link rel="stylesheet" href="CANARY/css-link">
+<link rel="prefetch" href="CANARY/prefetch">
+<style>@import url("CANARY/css-import"); body { background: url("CANARY/css-background"); }</style>
+<div style="background: url('CANARY/css-inline')">text</div>
+<div style="width: url('CANARY/css-value'); list-style: url('CANARY/css-list')">text</div>
+<img src="CANARY/img" alt="">
+<img srcset="CANARY/img-srcset 1x" alt="">
+<img src="x:" alt="" onerror="fetch('CANARY/js-handler', { mode: 'no-cors' })">
+<table background="CANARY/table-background"><tr><td>cell</td></tr></table>
+<video src="CANARY/video" poster="CANARY/video-poster" autoplay muted></video>
+<iframe src="CANARY/iframe"></iframe>
+<iframe srcdoc="<script>fetch('CANARY/js-srcdoc', { mode: 'no-cors' })</script>"></iframe>
+<object data="CANARY/object"></object>
+<embed src="CANARY/embed">
+<svg onload="fetch('CANARY/js-svg', { mode: 'no-cors' })"><image href="CANARY/svg-image" /></svg>
+<form id="form" action="CANARY/js-form" target="_blank"><input name="password" value="secret"></form>
+<script src="CANARY/script-file"></script>
+<script>
+  const hit = (name) => fetch('CANARY/' + name, { mode: 'no-cors' })
+  const attempt = (action) => { try { action() } catch { /* blocked */ } }
+  hit('js-inline')
+  attempt(() => { if (window.__TAURI_INTERNALS__) hit('js-tauri-internals') })
+  attempt(() => { if (parent !== window && parent.document.body) hit('js-parent-document') })
+  attempt(() => window.open('CANARY/js-popup'))
+  attempt(() => document.getElementById('form').submit())
+</script>
