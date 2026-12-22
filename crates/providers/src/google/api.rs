@@ -19,8 +19,13 @@ use crate::tls;
 
 use super::{Client, Endpoints};
 
-const HOST: &str = "Google";
 const ATTEMPTS: u32 = 6;
+/// Pauses before a request is sent again whose connection broke. Only then the account is offline.
+const LOST_PAUSES: [Duration; 3] = [
+    Duration::from_millis(300),
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+];
 /// A longer pause that Google asks for is left to the next sync.
 const LONGEST_PAUSE: u64 = 60;
 /// Google counts the units of Gmail per minute.
@@ -149,8 +154,12 @@ pub(super) fn http() -> reqwest::Client {
     reqwest::Client::builder()
         .tls_backend_preconfigured(config)
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(20))
-        .read_timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        // Shorter than the time between two syncs. After a sleep or in another network, a kept
+        // connection is dead, and nobody says so.
+        .pool_idle_timeout(Duration::from_secs(20))
+        .tcp_keepalive(Duration::from_secs(15))
         .build()
         .expect("the settings are valid")
 }
@@ -211,9 +220,17 @@ impl Client {
     }
 }
 
-fn offline(_: reqwest::Error) -> Error {
+fn offline(error: reqwest::Error) -> Error {
     // The original text names the full address, which does not belong into logs.
-    Error::Offline(HOST.into())
+    let host = error.url().and_then(|url| url.host_str());
+    let reason = if error.is_timeout() {
+        "no answer in time"
+    } else if error.is_connect() {
+        "not reachable"
+    } else {
+        "the connection broke"
+    };
+    Error::Offline(format!("{} ({reason})", host.unwrap_or("Google")))
 }
 
 impl Api {
@@ -270,7 +287,16 @@ impl Api {
             ("grant_type", "refresh_token"),
             ("refresh_token", self.refresh_token.as_str()),
         ];
-        let tokens = tokens(&self.http, &self.endpoints, &self.client, &form).await?;
+        let mut pauses = LOST_PAUSES.iter();
+        let tokens = loop {
+            match tokens(&self.http, &self.endpoints, &self.client, &form).await {
+                Err(error @ Error::Offline(_)) => match pauses.next() {
+                    Some(pause) => sleep(*pause).await,
+                    None => return Err(error),
+                },
+                answer => break answer?,
+            }
+        };
         let lifetime = Duration::from_secs(tokens.expires_in.saturating_sub(60));
         *access = Some((tokens.access_token.clone(), Instant::now() + lifetime));
         Ok(tokens.access_token)
@@ -286,9 +312,9 @@ impl Api {
     /// Returns the answer, or `Null` when it is empty.
     pub async fn call(&self, request: Request<'_>) -> std::result::Result<Value, Failure> {
         let mut attempt = 0;
+        let mut pauses = LOST_PAUSES.iter();
         let mut signed_in_anew = false;
         loop {
-            attempt += 1;
             let token = self.access_token().await?;
             let mut builder = self
                 .http
@@ -310,7 +336,13 @@ impl Api {
                 Err(error) if request.once && !error.is_connect() => {
                     return Err(Error::Unconfirmed.into());
                 }
-                Err(error) => return Err(offline(error).into()),
+                Err(error) => match pauses.next() {
+                    Some(pause) => {
+                        sleep(*pause).await;
+                        continue;
+                    }
+                    None => return Err(offline(error).into()),
+                },
             };
             let status = response.status();
             let wait = response
@@ -321,7 +353,13 @@ impl Api {
                 Ok(body) => body,
                 // It has done what was asked, only the answer was lost on the way.
                 Err(_) if request.once => return Err(Error::Unconfirmed.into()),
-                Err(error) => return Err(offline(error).into()),
+                Err(error) => match pauses.next() {
+                    Some(pause) => {
+                        sleep(*pause).await;
+                        continue;
+                    }
+                    None => return Err(offline(error).into()),
+                },
             };
             if status.is_success() {
                 if body.is_empty() {
@@ -344,6 +382,7 @@ impl Api {
                     error: Error::Unconfirmed,
                 });
             }
+            attempt += 1;
             let pause = wait.unwrap_or(1 << attempt.min(5));
             if !busy || attempt >= ATTEMPTS || pause > LONGEST_PAUSE {
                 return Err(failure);

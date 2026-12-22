@@ -43,6 +43,10 @@ const GOOGLE_CLIENT: &str = "google-client";
 /// Pauses after a failure, in seconds. They grow up to the longest one.
 const FIRST_PAUSE: u64 = 10;
 const LONGEST_PAUSE: u64 = 300;
+/// The same while the server cannot be reached. Asking costs little, and the network can be back at any
+/// moment.
+const FIRST_OFFLINE_PAUSE: u64 = 5;
+const LONGEST_OFFLINE_PAUSE: u64 = 60;
 /// Pause after a refused sign-in. More attempts could lock the account.
 const SIGN_IN_PAUSE: Duration = Duration::from_secs(1800);
 /// Mail that is older than this is not news.
@@ -1233,9 +1237,17 @@ impl Context {
                     }
                 }
                 // The other service goes on.
-                Err(error) if more.is_some() => self.note(Some(error)),
+                Err(error) if more.is_some() => {
+                    // The mail has just arrived, so there is a connection.
+                    if !matches!(error, Error::Offline(_)) {
+                        self.note(Some(error));
+                    }
+                }
                 Err(error) => {
-                    self.note(Some(error));
+                    // A short break is no news: the next attempt is only seconds away.
+                    if failures > 0 || !matches!(error, Error::Offline(_)) {
+                        self.note(Some(error));
+                    }
                     let pause = pause(error, failures);
                     failures += 1;
                     self.sync_wanted.store(true, Ordering::Relaxed);
@@ -1505,7 +1517,7 @@ impl Context {
         let stuck = matches!(error, Some(Error::SignIn(_) | Error::Certificate { .. }));
         self.stuck.store(stuck, Ordering::Relaxed);
         let problem = error.map(|error| match error {
-            Error::Offline(_) => "offline".to_owned(),
+            Error::Offline(server) => format!("offline:{server}"),
             Error::SignIn(reason) => format!("signIn:{reason}"),
             Error::Certificate { host, .. } => format!("certificate:{host}"),
             error => error.to_string(),
@@ -1520,6 +1532,9 @@ impl Context {
 fn pause(error: &Error, failures: u32) -> Duration {
     match error {
         Error::SignIn(_) | Error::Certificate { .. } => SIGN_IN_PAUSE,
+        Error::Offline(_) => Duration::from_secs(
+            (FIRST_OFFLINE_PAUSE << failures.min(10)).min(LONGEST_OFFLINE_PAUSE),
+        ),
         _ => Duration::from_secs((FIRST_PAUSE << failures.min(10)).min(LONGEST_PAUSE)),
     }
 }

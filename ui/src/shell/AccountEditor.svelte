@@ -214,7 +214,12 @@
     <div class="overview">
       {#if current?.problem}
         <p class="problem">
-          <Icon name="warning" size={20} /><span>{problemText(current.problem, kind)}</span>
+          <Icon name="warning" size={20} /><span
+            >{problemText(current.problem, kind)}
+            {#if current.problem.startsWith('offline:')}<small
+                >{t('problem.offlineDetail', { server: current.problem.slice(8) })}</small
+              >{/if}</span
+          >
         </p>
       {/if}
       {#if current}
@@ -547,6 +552,12 @@
     padding: 12px 16px;
     border-radius: 16px;
     background: var(--surface-4);
+  }
+
+  .problem small {
+    display: block;
+    color: var(--text-2);
+    font-size: 12px;
   }
 
   .problem > :global(svg) {

@@ -65,6 +65,8 @@ pub struct State {
     pub revoked: bool,
     /// Carries out the next upload or new task but does not answer.
     pub lose_answer: bool,
+    /// Closes the connection of so many requests without reading them.
+    pub hang_ups: usize,
     challenges: HashMap<String, String>,
     pub requests: Vec<String>,
 }
@@ -796,6 +798,13 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
             break (head, length.unwrap_or(0));
         }
     };
+    {
+        let mut state = state.lock().unwrap();
+        if state.hang_ups > 0 {
+            state.hang_ups -= 1;
+            return;
+        }
+    }
     while data.len() < length {
         let count = stream.read(&mut buffer).await.unwrap_or(0);
         data.extend_from_slice(&buffer[..count]);

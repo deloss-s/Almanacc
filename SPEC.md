@@ -112,7 +112,7 @@ Panel widths and collapsed states persist between launches.
 - **Section panel:** "New event" button, mini month, and calendars grouped by account with checkboxes and colors that the user can change.
 - **Export:** save a calendar as an `.ics` file from the settings of its account.
 - **Managing calendars:** create, rename and delete calendars in the settings of the account.
-- **Views:** Day, Week, Month, Agenda. "Today" button and a current-time line.
+- **Views:** Day, Week, Month, Agenda, and three days on phones. A sideways swipe turns the page. "Today" button and a current-time line.
 - **Editing:** click or drag to create, drag to move, drag edges to resize, quick popover, and a full editor.
 - **Event fields:** title, calendar, start, end, all-day, time zone, repeat, location, description, reminders, guests.
 - **Recurring events:** ask whether an edit or deletion applies to this event, this and following, or all.

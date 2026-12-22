@@ -1095,3 +1095,43 @@ async fn serve() {
     println!("{}", google.base);
     std::future::pending::<()>().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_break_goes_unnoticed_and_a_long_one_is_shown() {
+    let google = Google::start(0).await;
+    let app = App::start(&google).await;
+    let saw_problem = || {
+        let events = app.events.lock().unwrap();
+        events.contains(&Event::AccountsChanged)
+    };
+
+    // Each request has several attempts, so the sync does not fail at all.
+    app.events.lock().unwrap().clear();
+    google.state().hang_ups = 3;
+    google
+        .state()
+        .put_letter(&["INBOX"], &letter(1, "First"), now() - 500);
+    app.sync().await;
+    assert_eq!(google.state().hang_ups, 0);
+    assert_eq!(app.subjects("inbox"), ["First"]);
+    assert_eq!((app.problem(), saw_problem()), (None, false));
+
+    google.state().hang_ups = usize::MAX;
+    app.sync().await;
+    assert_eq!(app.problem(), None);
+    eventually("the account is offline", || {
+        app.problem()
+            .is_some_and(|problem| problem == "offline:127.0.0.1 (the connection broke)")
+    })
+    .await;
+
+    // Nobody has to ask for the next attempt.
+    google.state().hang_ups = 0;
+    google
+        .state()
+        .put_letter(&["INBOX"], &letter(2, "Second"), now() - 400);
+    eventually("the mail arrives", || {
+        app.subjects("inbox") == ["First", "Second"] && app.problem().is_none()
+    })
+    .await;
+}

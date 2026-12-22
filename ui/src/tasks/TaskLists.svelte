@@ -128,6 +128,12 @@
     gap: 14px;
   }
 
+  /* A list on its own stands in the middle. */
+  .cards:has(> article:only-child) {
+    grid-template-columns: minmax(0, 720px);
+    justify-content: center;
+  }
+
   article {
     min-width: 0;
     padding: 6px;

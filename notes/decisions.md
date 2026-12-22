@@ -277,3 +277,11 @@ and the grid of the calendar follow Google Calendar on the web.
 
 On an open foldable phone the search field stands only above the list, and the buttons for replies are in the toolbar,
 so the message has the full height. A button hides everything else, and Back brings it back.
+
+## 50. A lost connection is repeated before it is shown
+
+One lost request to Google used to say "No connection" until the next sync, up to five minutes later. Now a request
+whose connection broke is sent again up to three times within a few seconds, unless a repetition could do something
+twice. Connections are not kept from one sync to the next, because after a sleep or in another network they are dead
+without notice. The account is shown as offline only when a second sync fails too, with the server and the reason,
+and the pause between attempts grows to one minute at most.

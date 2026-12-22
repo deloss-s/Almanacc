@@ -11,6 +11,7 @@
   import Agenda from './Agenda.svelte'
   import {
     calendar,
+    calendarView,
     create,
     goToday,
     move,
@@ -22,15 +23,17 @@
   import EventEditor from './EventEditor.svelte'
   import EventPopover from './EventPopover.svelte'
   import MonthGrid from './MonthGrid.svelte'
+  import { swipe } from './swipe'
   import TaskPopover from './TaskPopover.svelte'
   import TimeGrid from './TimeGrid.svelte'
 
   const hasTasks = $derived(sections().tasks)
   const days = $derived(visibleDays())
-  const view = $derived(calendar.query.trim() ? 'agenda' : app.prefs.calendarView)
+  const view = $derived(calendar.query.trim() ? 'agenda' : calendarView())
   const views: { id: CalendarView; label: MessageKey }[] = $derived([
     { id: 'day', label: 'calendar.day' },
-    { id: 'week', label: app.narrow ? 'calendar.threeDays' : 'calendar.week' },
+    ...(app.narrow ? [{ id: 'threeDays', label: 'calendar.threeDays' } as const] : []),
+    { id: 'week', label: 'calendar.week' },
     { id: 'month', label: 'calendar.month' },
     { id: 'agenda', label: 'calendar.agenda' },
   ])
@@ -59,7 +62,7 @@
 </script>
 
 {#snippet viewList()}
-  <select class="pill" aria-label={t('calendar.view')} bind:value={app.prefs.calendarView}>
+  <select class="pill" aria-label={t('calendar.view')} bind:value={calendarView, (view) => (app.prefs.calendarView = view)}>
     {#each views as item (item.id)}<option value={item.id}>{t(item.label)}</option>{/each}
   </select>
 {/snippet}
@@ -125,7 +128,7 @@
           {@render viewList()}
         </header>
       {/if}
-      <div class="view">
+      <div class="view" {@attach swipe((direction) => calendar.query.trim() || move(direction))}>
         {#if view === 'month'}
           <MonthGrid {days} />
         {:else if view === 'agenda'}
@@ -245,6 +248,8 @@
   .view {
     flex: 1;
     min-height: 0;
+    /* Sideways is for turning pages, see swipe.ts. */
+    touch-action: pan-y;
   }
 
   @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {

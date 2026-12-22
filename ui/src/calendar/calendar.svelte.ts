@@ -60,17 +60,22 @@ export const calendar = $state({
 
 setInterval(() => (calendar.now = new Date()), 30_000);
 
-/** A phone shows three days instead of a week. */
+/** Three days are for phones. An unfolded phone has room for the week. */
+export const calendarView = (): CalendarView =>
+  app.prefs.calendarView === "threeDays" && !app.narrow
+    ? "week"
+    : app.prefs.calendarView;
+
 export function visibleDays(): Date[] {
   if (calendar.query.trim())
     return days(addDays(startOfDay(calendar.now), -365), 730);
-  switch (app.prefs.calendarView) {
+  switch (calendarView()) {
     case "day":
       return [calendar.date];
     case "week":
-      return app.narrow
-        ? days(calendar.date, 3)
-        : days(startOfWeek(calendar.date, weekStart), 7);
+      return days(startOfWeek(calendar.date, weekStart), 7);
+    case "threeDays":
+      return days(calendar.date, 3);
     case "month":
       return monthDays(calendar.date, weekStart);
     case "agenda":
@@ -106,8 +111,8 @@ export async function refreshCalendar() {
 }
 
 export function move(direction: 1 | -1) {
-  const { calendarView: view } = app.prefs;
-  const steps = { day: 1, week: app.narrow ? 3 : 7, agenda: AGENDA_DAYS };
+  const view = calendarView();
+  const steps = { day: 1, threeDays: 3, week: 7, agenda: AGENDA_DAYS };
   calendar.date =
     view === "month"
       ? addMonths(calendar.date, direction)
