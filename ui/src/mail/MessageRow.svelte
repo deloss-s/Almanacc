@@ -5,8 +5,9 @@
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { formatDate, formats, t } from '../lib/i18n'
-  import { runSwipe, SWIPES, threadActions } from './actions'
+  import { swipeAction, threadActions, type Swipe } from './actions'
   import { key, mail, open, toggleStar } from './mail.svelte'
+  import { sideways } from './swipe'
 
   interface Props {
     thread: Conversation
@@ -33,51 +34,66 @@
       : [...mail.checked, key(thread)]
   }
 
-  /** Distance that a swipe must travel before it acts. */
-  const SWIPE = 90
+  /** Where the finger has moved the message to. */
   let offset = $state(0)
-  let start: { x: number; y: number } | undefined
-  let direction: 'horizontal' | 'vertical' | undefined
-  const swipe = $derived(offset > 0 ? app.prefs.swipeRight : app.prefs.swipeLeft)
+  let ready = $state(false)
+  let moving = $state(false)
+  let left = $state(false)
+  let row = $state<HTMLElement>()
+  /** What the swipe does. It stays until the message is back in its place. */
+  let action = $state<Swipe>()
 
-  function ontouchstart(event: TouchEvent) {
-    const touch = event.touches[0]
-    if (!hasDrawer() || outgoing || !touch || event.touches.length > 1) return
-    start = { x: touch.clientX, y: touch.clientY }
-    direction = undefined
-  }
+  const swipeOf = (x: number) =>
+    swipeAction(x > 0 ? app.prefs.swipeRight : app.prefs.swipeLeft, thread)
 
-  function ontouchmove(event: TouchEvent) {
-    const touch = event.touches[0]
-    if (!start || !touch) return
-    const x = touch.clientX - start.x
-    const y = touch.clientY - start.y
-    if (!direction && Math.hypot(x, y) > 10) {
-      direction = Math.abs(x) > Math.abs(y) * 1.5 ? 'horizontal' : 'vertical'
+  const swipe = sideways({
+    enabled: () => hasDrawer() && !outgoing && mail.checked.length === 0,
+    allowed: (x) => swipeOf(x) !== undefined,
+    move(x, isReady) {
+      moving = true
+      action = swipeOf(x)
+      left = x < 0
+      if (isReady && !ready) navigator.vibrate?.(12)
+      ready = isReady
+      offset = x
+    },
+    end: (acts) => void finish(acts),
+  })
+
+  const rest = (time: number) => new Promise((done) => setTimeout(done, time))
+
+  async function finish(acts: boolean) {
+    moving = false
+    const { run, leaves } = action ?? {}
+    if (acts && run && row) {
+      ready = true
+      if (leaves) {
+        offset = Math.sign(offset) * innerWidth
+        await rest(180)
+      }
+      await run(row.getBoundingClientRect())
     }
-    if (direction === 'horizontal') offset = x
-  }
-
-  function ontouchend() {
-    if (Math.abs(offset) > SWIPE && swipe !== 'none') runSwipe(swipe, thread)
-    start = undefined
     offset = 0
+    await rest(200)
+    if (!moving) {
+      action = undefined
+      ready = false
+    }
   }
 </script>
 
 <div
-  class={['row', app.prefs.density, { unread: thread.unread, checked, moving: offset !== 0 }]}
+  class={['row', app.prefs.density, { unread: thread.unread, checked, moving }]}
   role="group"
   aria-label={thread.subject}
   {oncontextmenu}
-  {ontouchstart}
-  {ontouchmove}
-  {ontouchend}
-  ontouchcancel={ontouchend}
+  {@attach swipe}
+  bind:this={row}
 >
-  {#if offset !== 0 && swipe !== 'none'}
-    <div class={['swipe', { left: offset < 0, ready: Math.abs(offset) > SWIPE }]}>
-      <Icon name={SWIPES[swipe].icon} />
+  {#if action}
+    <div class={['swipe', action.id, { left, ready }]}>
+      <Icon name={action.icon} />
+      <span>{action.label}</span>
     </div>
   {/if}
   <div
@@ -140,6 +156,9 @@
     position: relative;
     height: 100%;
     padding: 1px 8px;
+    overflow: hidden;
+    /* Sideways is for swipe.ts, so the browser moves only up and down. */
+    touch-action: pan-y;
   }
 
   .card {
@@ -326,18 +345,34 @@
     inset: 1px 8px;
     display: flex;
     align-items: center;
+    gap: 12px;
     padding: 0 24px;
     border-radius: 16px;
     background: var(--surface-4);
     color: var(--text-2);
+    font-weight: 500;
+    transition: background-color 0.12s;
+  }
+
+  .swipe :global(svg) {
+    transition: transform 0.12s var(--ease);
+  }
+
+  .swipe.ready :global(svg) {
+    transform: scale(1.2);
   }
 
   .swipe.left {
-    justify-content: flex-end;
+    flex-direction: row-reverse;
   }
 
   .swipe.ready {
     background: var(--primary);
     color: var(--on-primary);
+  }
+
+  .swipe.ready:is(.trash, .spam) {
+    background: var(--danger);
+    color: var(--surface-1);
   }
 </style>

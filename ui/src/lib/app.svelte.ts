@@ -10,7 +10,8 @@ import type { MenuItem, MenuState } from "./Menu.svelte";
 
 export type Section = "mail" | "calendar" | "contacts" | "tasks" | "accounts";
 export type CalendarView = "day" | "threeDays" | "week" | "month" | "agenda";
-export type SwipeAction = "archive" | "trash" | "read" | "star" | "none";
+export type SwipeAction =
+  "archive" | "trash" | "read" | "star" | "spam" | "move" | "none";
 
 const defaults = {
   theme: "system" as "system" | "light" | "dark",

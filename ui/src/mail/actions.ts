@@ -1,5 +1,5 @@
 import type { Conversation } from "../lib/api";
-import type { SwipeAction } from "../lib/app.svelte";
+import { app, type SwipeAction } from "../lib/app.svelte";
 import type { IconName } from "../lib/icons";
 import type { MenuItem } from "../lib/Menu.svelte";
 import { t, type MessageKey } from "../lib/i18n";
@@ -107,11 +107,42 @@ export const SWIPES: Record<
   trash: { icon: "trash", label: "action.trash" },
   read: { icon: "markRead", label: "keys.unread" },
   star: { icon: "star", label: "action.star" },
+  spam: { icon: "spam", label: "action.spam" },
+  move: { icon: "move", label: "action.moveToFolder" },
   none: { icon: "close", label: "swipe.none" },
 };
 
-export function runSwipe(action: SwipeAction, thread: Conversation) {
-  void threadActions([thread])
-    .find((item) => item.id === action)
-    ?.run();
+export interface Swipe {
+  id: SwipeAction;
+  icon: IconName;
+  label: string;
+  /** The message goes to another place. */
+  leaves: boolean;
+  /** Gets the message on the screen, for a menu. */
+  run: (row: DOMRect) => unknown;
+}
+
+/** What a swipe does with this thread, if it can be done here. */
+export function swipeAction(
+  id: SwipeAction,
+  thread: Conversation,
+): Swipe | undefined {
+  if (id === "move") {
+    return {
+      id,
+      icon: "move",
+      label: t("action.moveToFolder"),
+      leaves: false,
+      run: (row) =>
+        (app.menu = {
+          x: row.left + row.width / 3,
+          y: row.bottom,
+          items: moveTargets([thread]),
+        }),
+    };
+  }
+  const item = threadActions([thread]).find((each) => each.id === id);
+  if (!item?.icon) return undefined;
+  const leaves = ["archive", "trash", "spam"].includes(id);
+  return { id, icon: item.icon, label: item.label, leaves, run: item.run };
 }
