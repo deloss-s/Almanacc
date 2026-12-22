@@ -320,8 +320,8 @@ Hold an empty place of the home screen, choose **Widgets** and then **Almanacc**
 - **Calendar:** a schedule, three days, a week or a month. Before Android 12 only the schedule and the month.
 - **Tasks:** your lists with checkboxes. A completed task stays for ten minutes, so that you can take it back.
 
-Each widget has settings of its own: which calendars and task lists it shows, a light or a black background and the
-first day of the week. They open when you add the widget. Later, hold the widget and tap the pencil; before
+Each widget has settings of its own: which calendars and task lists it shows, a light or a black background, the
+first day of the week and, from Android 12, the scale from 80 to 180 %. They open when you add the widget. Later, hold the widget and tap the pencil; before
 Android 12, add it again. A widget changes when you leave the app, after each background check and at midnight.
 
 Android starts Almanacc about every 15 minutes to check for mail, even when the app is closed. The
