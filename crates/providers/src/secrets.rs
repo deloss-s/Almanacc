@@ -68,7 +68,7 @@ impl Secrets for SystemSecrets {
     }
 }
 
-/// For systems without a supported storage. Nothing is ever kept.
+/// For Linux, which is only used to test the app. Nothing is ever kept.
 pub struct NoSecrets;
 
 impl Secrets for NoSecrets {

@@ -40,7 +40,8 @@ windows() {
 macos() {
   local out=target/release/bundle/dmg
   rm -f "$out"/*.dmg
-  npx tauri build --bundles dmg --ci </dev/null
+  # With CI set, nothing asks the Finder to arrange the icons. It can keep the build waiting forever.
+  CI=true npx tauri build --bundles dmg --ci </dev/null
   cp "$out"/*.dmg "$work/Almanacc.dmg"
   mv "$work/Almanacc.dmg" installers/Almanacc-macOS.dmg
 }

@@ -15,6 +15,8 @@ use tokio::{
     time::{Instant, sleep, sleep_until},
 };
 
+use crate::tls;
+
 use super::{Client, Endpoints};
 
 const HOST: &str = "Google";
@@ -143,11 +145,9 @@ impl<'a> Request<'a> {
 }
 
 pub(super) fn http() -> reqwest::Client {
-    // Fails only if it was done before.
-    let _ = rustls::crypto::CryptoProvider::install_default(
-        rustls::crypto::aws_lc_rs::default_provider(),
-    );
+    let (config, _) = tls::client_config(None).expect("the settings are valid");
     reqwest::Client::builder()
+        .tls_backend_preconfigured(config)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(20))
         .read_timeout(Duration::from_secs(60))

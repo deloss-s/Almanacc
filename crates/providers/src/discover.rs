@@ -151,11 +151,9 @@ async fn from_records(domain: &str) -> (Option<Server>, Option<Server>) {
 }
 
 async fn from_file(domain: &str, address: &str, user: &str) -> Option<MailSettings> {
-    // Fails only if it was done before.
-    let _ = rustls::crypto::CryptoProvider::install_default(
-        rustls::crypto::aws_lc_rs::default_provider(),
-    );
+    let (config, _) = tls::client_config(None).ok()?;
     let client = reqwest::Client::builder()
+        .tls_backend_preconfigured(config)
         .https_only(true)
         .timeout(STEP)
         .build()

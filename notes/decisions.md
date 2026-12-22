@@ -107,10 +107,12 @@ Dovecot must not run as root there. *That job has never run yet.*
 Calendar appears when an account uses it. Tasks appear when an account has them. A Google account
 that was added before the app knew tasks shows how to allow them.
 
-## 19. Android has no real accounts before its secure storage
+## 19. Android keeps passwords with a key of the Android Keystore
 
-Passwords may only be in the Android Keystore, which arrives with milestone 6. Until then Android offers the
-demo only.
+`SecretStore.kt` encrypts them with AES-256-GCM and saves the result in the private storage of the app. The key
+never leaves the Keystore and works while the phone is locked, because the background check needs it. Rust calls
+the class directly, since that check has no window and so no Tauri plugin. *Rejected:* `EncryptedSharedPreferences`,
+which Google no longer develops.
 
 ## 20. All transactions take the write lock at the start
 
@@ -228,3 +230,14 @@ The file has passwords and Google sign-ins, so there is no export without a pass
 PBKDF2-SHA256 with 600,000 rounds, the encryption is AES-256-GCM. Both are in the crypto library that TLS already
 uses. An import never changes an account that is there, because the file may be older. *Rejected:* a plain file, a
 file without passwords, and sharing the data folder.
+
+## 42. Android signs in to Google with the desktop client
+
+The browser returns to a port of the device, as on a computer, and the app answers while it is in the background.
+So one client file serves all devices, and a sign-in moves between them with the settings. The specification planned
+a client of the type Android, for which Google allows no such return. *Not tested with the real Google.*
+
+## 43. Only one hub works at a time on Android
+
+The background check runs in the process of the window. If the window has started its accounts, the check only wakes
+them up. If the check came first, the window waits for it. Two at a time could send a message twice.

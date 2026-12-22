@@ -97,7 +97,7 @@ fn secrets(_name: &str) -> Arc<dyn Secrets> {
     #[cfg(desktop)]
     return Arc::new(almanacc_providers::secrets::SystemSecrets::new(_name));
     #[cfg(mobile)]
-    return Arc::new(almanacc_providers::secrets::NoSecrets);
+    return Arc::new(crate::android::KeystoreSecrets);
 }
 
 fn on_mail_event(app: &AppHandle, event: Event) {
@@ -245,6 +245,8 @@ pub fn run() {
             window.build()?;
             // Reading passwords can wait for the user, so the window must not wait for it.
             tauri::async_runtime::spawn(async move {
+                #[cfg(target_os = "android")]
+                let _turn = crate::android::take_over(&hub).await;
                 if let Err(error) = hub.restart() {
                     eprintln!("accounts could not be started: {error}");
                 }
