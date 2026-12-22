@@ -23,6 +23,11 @@ the system browser or mail app, and only if they start with `http:`, `https:` or
   the app. The control run below confirms it (`js-tauri-internals`). **The frame must never get
   `allow-scripts`.**
 
+## Misleading links
+
+If the text of a link shows another domain than its address, the message shows a warning with the
+real domain in front of the link.
+
 ## The test
 
 `cargo run -p almanacc --features mail-probe` loads hostile documents (`src-tauri/src/probe.html` and two
@@ -62,7 +67,4 @@ adb logcat -s RustStdoutStderr | grep PROBE
 - Old Android WebViews without `DOCUMENT_START_SCRIPT` were not tested. There, Tauri rewrites HTML pages
   and changes their policy so that its own scripts are allowed. The sandbox should still stop them.
   Check this in milestone 6, or require a newer WebView.
-- The warning for links whose text shows a different domain is planned for milestone 2. Until then the
-  real address appears at the bottom of the message when a link is pointed at or focused.
-- Messages are always shown on white, so that dark mode cannot make them unreadable. Milestone 1 or 2
-  decides whether to darken simple messages.
+- Messages are always shown on white, so that dark mode cannot make them unreadable.

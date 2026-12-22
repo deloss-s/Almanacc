@@ -1,9 +1,12 @@
 //! Native side of `NativeSync.kt`. WorkManager calls it, with or without a running UI.
 
-use std::{path::Path, sync::atomic::Ordering};
+use std::{
+    path::Path,
+    sync::{Arc, atomic::Ordering},
+};
 
 use almanacc_core::{Error, model::SyncTrigger};
-use almanacc_providers::profile::Profile;
+use almanacc_providers::{hub::Hub, profile::Profile, secrets::NoSecrets};
 use jni::{
     EnvUnowned,
     errors::ThrowRuntimeExAndDefault,
@@ -35,9 +38,10 @@ pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_r
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        let profile = Profile::open(Path::new(&directory))?;
+        let profile = Arc::new(Profile::open(Path::new(&directory))?);
+        let hub = Hub::new(profile, Arc::new(NoSecrets), Arc::new(|_| {}));
         let ui_started = UI_STARTED.load(Ordering::Relaxed);
-        Ok(runtime.block_on(profile.sync(SyncTrigger::Background, ui_started))?)
+        Ok(runtime.block_on(hub.sync_once(SyncTrigger::Background, ui_started))?)
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

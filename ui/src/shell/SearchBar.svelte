@@ -4,8 +4,15 @@
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
 
-  let { label, value, oninput }: { label: string; value: string; oninput: (text: string) => void } =
-    $props()
+  interface Props {
+    label: string
+    /** What can be typed besides words. */
+    hint?: string
+    value: string
+    oninput: (text: string) => void
+  }
+
+  let { label, hint, value, oninput }: Props = $props()
 
   function togglePanel() {
     if (app.narrow) app.drawerOpen = true
@@ -21,6 +28,7 @@
     type="text"
     enterkeyhint="search"
     placeholder={label}
+    title={hint}
     aria-label={label}
     {value}
     oninput={(event) => oninput(event.currentTarget.value)}

@@ -16,11 +16,20 @@ mail-probe = []
 [dependencies]
 almanacc-core.workspace = true
 almanacc-providers.workspace = true
+chrono.workspace = true
+percent-encoding = "2"
+serde_json = "1"
 serde.workspace = true
 tauri = { version = "2.13", features = [] }
 tauri-plugin-almanacc-android = { path = "../plugins/android" }
 tauri-plugin-opener = "2.7"
 tokio.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"

@@ -345,6 +345,12 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the account_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-account-settings",
+          "markdownDescription": "Enables the account_settings command without any pre-configured scope."
+        },
+        {
           "description": "Enables the accounts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-accounts",
@@ -357,10 +363,28 @@
           "markdownDescription": "Enables the app_info command without any pre-configured scope."
         },
         {
+          "description": "Enables the app_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-app-settings",
+          "markdownDescription": "Enables the app_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the attach_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-attach-file",
+          "markdownDescription": "Enables the attach_file command without any pre-configured scope."
+        },
+        {
           "description": "Enables the calendars command without any pre-configured scope.",
           "type": "string",
           "const": "allow-calendars",
           "markdownDescription": "Enables the calendars command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cancel_send command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-send",
+          "markdownDescription": "Enables the cancel_send command without any pre-configured scope."
         },
         {
           "description": "Enables the change_threads command without any pre-configured scope.",
@@ -399,6 +423,12 @@
           "markdownDescription": "Enables the delete_task command without any pre-configured scope."
         },
         {
+          "description": "Enables the discover_mail command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-discover-mail",
+          "markdownDescription": "Enables the discover_mail command without any pre-configured scope."
+        },
+        {
           "description": "Enables the draft command without any pre-configured scope.",
           "type": "string",
           "const": "allow-draft",
@@ -411,10 +441,28 @@
           "markdownDescription": "Enables the events command without any pre-configured scope."
         },
         {
+          "description": "Enables the fetch_message command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-fetch-message",
+          "markdownDescription": "Enables the fetch_message command without any pre-configured scope."
+        },
+        {
           "description": "Enables the folders command without any pre-configured scope.",
           "type": "string",
           "const": "allow-folders",
           "markdownDescription": "Enables the folders command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the launch_at_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-launch-at-login",
+          "markdownDescription": "Enables the launch_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the load_older command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-load-older",
+          "markdownDescription": "Enables the load_older command without any pre-configured scope."
         },
         {
           "description": "Enables the message_frame command without any pre-configured scope.",
@@ -423,10 +471,40 @@
           "markdownDescription": "Enables the message_frame command without any pre-configured scope."
         },
         {
+          "description": "Enables the notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-notices",
+          "markdownDescription": "Enables the notices command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_attachment command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-attachment",
+          "markdownDescription": "Enables the open_attachment command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-account",
+          "markdownDescription": "Enables the remove_account command without any pre-configured scope."
+        },
+        {
           "description": "Enables the restore_messages command without any pre-configured scope.",
           "type": "string",
           "const": "allow-restore-messages",
           "markdownDescription": "Enables the restore_messages command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-account",
+          "markdownDescription": "Enables the save_account command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the save_attachment command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-attachment",
+          "markdownDescription": "Enables the save_attachment command without any pre-configured scope."
         },
         {
           "description": "Enables the save_draft command without any pre-configured scope.",
@@ -453,10 +531,22 @@
           "markdownDescription": "Enables the search_messages command without any pre-configured scope."
         },
         {
+          "description": "Enables the search_servers command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-search-servers",
+          "markdownDescription": "Enables the search_servers command without any pre-configured scope."
+        },
+        {
           "description": "Enables the send_draft command without any pre-configured scope.",
           "type": "string",
           "const": "allow-send-draft",
           "markdownDescription": "Enables the send_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_app_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-app-settings",
+          "markdownDescription": "Enables the set_app_settings command without any pre-configured scope."
         },
         {
           "description": "Enables the set_calendar_visible command without any pre-configured scope.",
@@ -469,6 +559,12 @@
           "type": "string",
           "const": "allow-set-demo-mode",
           "markdownDescription": "Enables the set_demo_mode command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_launch_at_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-launch-at-login",
+          "markdownDescription": "Enables the set_launch_at_login command without any pre-configured scope."
         },
         {
           "description": "Enables the set_ui_state command without any pre-configured scope.",
@@ -507,6 +603,12 @@
           "markdownDescription": "Enables the thread command without any pre-configured scope."
         },
         {
+          "description": "Enables the trust_images command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-trust-images",
+          "markdownDescription": "Enables the trust_images command without any pre-configured scope."
+        },
+        {
           "description": "Enables the ui_state command without any pre-configured scope.",
           "type": "string",
           "const": "allow-ui-state",
@@ -517,6 +619,18 @@
           "type": "string",
           "const": "allow-unread-counts",
           "markdownDescription": "Enables the unread_counts command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the watch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-watch",
+          "markdownDescription": "Enables the watch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the account_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-account-settings",
+          "markdownDescription": "Denies the account_settings command without any pre-configured scope."
         },
         {
           "description": "Denies the accounts command without any pre-configured scope.",
@@ -531,10 +645,28 @@
           "markdownDescription": "Denies the app_info command without any pre-configured scope."
         },
         {
+          "description": "Denies the app_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-app-settings",
+          "markdownDescription": "Denies the app_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the attach_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-attach-file",
+          "markdownDescription": "Denies the attach_file command without any pre-configured scope."
+        },
+        {
           "description": "Denies the calendars command without any pre-configured scope.",
           "type": "string",
           "const": "deny-calendars",
           "markdownDescription": "Denies the calendars command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_send command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-send",
+          "markdownDescription": "Denies the cancel_send command without any pre-configured scope."
         },
         {
           "description": "Denies the change_threads command without any pre-configured scope.",
@@ -573,6 +705,12 @@
           "markdownDescription": "Denies the delete_task command without any pre-configured scope."
         },
         {
+          "description": "Denies the discover_mail command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-discover-mail",
+          "markdownDescription": "Denies the discover_mail command without any pre-configured scope."
+        },
+        {
           "description": "Denies the draft command without any pre-configured scope.",
           "type": "string",
           "const": "deny-draft",
@@ -585,10 +723,28 @@
           "markdownDescription": "Denies the events command without any pre-configured scope."
         },
         {
+          "description": "Denies the fetch_message command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-fetch-message",
+          "markdownDescription": "Denies the fetch_message command without any pre-configured scope."
+        },
+        {
           "description": "Denies the folders command without any pre-configured scope.",
           "type": "string",
           "const": "deny-folders",
           "markdownDescription": "Denies the folders command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the launch_at_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-launch-at-login",
+          "markdownDescription": "Denies the launch_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the load_older command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-load-older",
+          "markdownDescription": "Denies the load_older command without any pre-configured scope."
         },
         {
           "description": "Denies the message_frame command without any pre-configured scope.",
@@ -597,10 +753,40 @@
           "markdownDescription": "Denies the message_frame command without any pre-configured scope."
         },
         {
+          "description": "Denies the notices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-notices",
+          "markdownDescription": "Denies the notices command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_attachment command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-attachment",
+          "markdownDescription": "Denies the open_attachment command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-account",
+          "markdownDescription": "Denies the remove_account command without any pre-configured scope."
+        },
+        {
           "description": "Denies the restore_messages command without any pre-configured scope.",
           "type": "string",
           "const": "deny-restore-messages",
           "markdownDescription": "Denies the restore_messages command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_account command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-account",
+          "markdownDescription": "Denies the save_account command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the save_attachment command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-attachment",
+          "markdownDescription": "Denies the save_attachment command without any pre-configured scope."
         },
         {
           "description": "Denies the save_draft command without any pre-configured scope.",
@@ -627,10 +813,22 @@
           "markdownDescription": "Denies the search_messages command without any pre-configured scope."
         },
         {
+          "description": "Denies the search_servers command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-search-servers",
+          "markdownDescription": "Denies the search_servers command without any pre-configured scope."
+        },
+        {
           "description": "Denies the send_draft command without any pre-configured scope.",
           "type": "string",
           "const": "deny-send-draft",
           "markdownDescription": "Denies the send_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_app_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-app-settings",
+          "markdownDescription": "Denies the set_app_settings command without any pre-configured scope."
         },
         {
           "description": "Denies the set_calendar_visible command without any pre-configured scope.",
@@ -643,6 +841,12 @@
           "type": "string",
           "const": "deny-set-demo-mode",
           "markdownDescription": "Denies the set_demo_mode command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_launch_at_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-launch-at-login",
+          "markdownDescription": "Denies the set_launch_at_login command without any pre-configured scope."
         },
         {
           "description": "Denies the set_ui_state command without any pre-configured scope.",
@@ -681,6 +885,12 @@
           "markdownDescription": "Denies the thread command without any pre-configured scope."
         },
         {
+          "description": "Denies the trust_images command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-trust-images",
+          "markdownDescription": "Denies the trust_images command without any pre-configured scope."
+        },
+        {
           "description": "Denies the ui_state command without any pre-configured scope.",
           "type": "string",
           "const": "deny-ui-state",
@@ -691,6 +901,12 @@
           "type": "string",
           "const": "deny-unread-counts",
           "markdownDescription": "Denies the unread_counts command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the watch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-watch",
+          "markdownDescription": "Denies the watch command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

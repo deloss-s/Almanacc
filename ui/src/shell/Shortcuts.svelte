@@ -41,6 +41,15 @@
       ],
     },
   ]
+
+  // Real accounts have only mail so far.
+  const shown = $derived(
+    app.info?.demoMode
+      ? groups
+      : groups
+          .filter((group) => group.title !== 'section.calendar')
+          .map(({ title, keys }) => ({ title, keys: keys.filter(([key]) => key !== '2') })),
+  )
 </script>
 
 <Dialog label={t('keys.title')} width={760} onclose={() => (app.shortcutsOpen = false)}>
@@ -53,7 +62,7 @@
     />
   </header>
   <div class="groups">
-    {#each groups as group (group.title)}
+    {#each shown as group (group.title)}
       <section>
         <h3>{t(group.title)}</h3>
         <dl>

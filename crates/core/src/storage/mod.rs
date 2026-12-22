@@ -2,7 +2,13 @@
 
 mod calendar;
 mod mail;
+mod outbox;
+mod query;
+mod remote;
 mod tasks;
+
+pub use outbox::{Operation, OperationKind};
+pub use remote::{KnownMessage, RemoteFolder};
 
 use std::{
     path::Path,
@@ -10,17 +16,18 @@ use std::{
     time::Duration,
 };
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use crate::{
     Error, Result,
-    model::{Account, SyncRun, SyncTrigger, Timestamp},
+    model::{Account, MailSettings, Notice, SyncRun, SyncTrigger, Timestamp},
 };
 
 /// Applied in order. Never edit a released migration: add a new one.
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_initial.sql"),
     include_str!("../../migrations/0002_shell.sql"),
+    include_str!("../../migrations/0003_real_mail.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.
@@ -46,6 +53,9 @@ impl Database {
 
     fn prepare(mut connection: Connection) -> Result<Self> {
         connection.pragma_update(None, "foreign_keys", true)?;
+        // A transaction that starts with a read cannot wait for another writer later. It would fail
+        // at once, whatever the timeout.
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
         migrate(&mut connection, MIGRATIONS)?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -100,8 +110,9 @@ impl Database {
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
         let connection = self.lock();
-        let mut statement = connection
-            .prepare("SELECT id, kind, name, address, color FROM accounts ORDER BY id")?;
+        let mut statement = connection.prepare(
+            "SELECT id, kind, name, address, color, notify, problem FROM accounts ORDER BY id",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok(Account {
                 id: row.get(0)?,
@@ -109,6 +120,77 @@ impl Database {
                 name: row.get(2)?,
                 address: row.get(3)?,
                 color: row.get(4)?,
+                notify: row.get(5)?,
+                problem: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn mail_settings(&self, account_id: i64) -> Result<MailSettings> {
+        let json: String = self
+            .lock()
+            .query_row(
+                "SELECT settings FROM accounts WHERE id = ?1",
+                [account_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        Ok(serde_json::from_str(&json).unwrap_or_default())
+    }
+
+    pub fn set_mail_settings(&self, account_id: i64, settings: &MailSettings) -> Result<()> {
+        let json = serde_json::to_string(settings).expect("settings are plain values");
+        self.lock().execute(
+            "UPDATE accounts SET settings = ?2 WHERE id = ?1",
+            params![account_id, json],
+        )?;
+        Ok(())
+    }
+
+    /// Changes what the user can choose for an account.
+    pub fn update_account(&self, id: i64, name: &str, color: &str, notify: bool) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET name = ?2, color = ?3, notify = ?4 WHERE id = ?1",
+            params![id, name, color, notify],
+        )?;
+        Ok(())
+    }
+
+    /// Returns whether anything changed.
+    pub fn set_account_problem(&self, id: i64, problem: Option<&str>) -> Result<bool> {
+        Ok(self.lock().execute(
+            "UPDATE accounts SET problem = ?2 WHERE id = ?1 AND problem IS NOT ?2",
+            params![id, problem],
+        )? > 0)
+    }
+
+    /// Deletes an account with everything that belongs to it.
+    pub fn remove_account(&self, id: i64) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn add_notice(&self, account_id: i64, text: &str) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO notices (account_id, text) VALUES (?1, ?2)",
+            params![account_id, text],
+        )?;
+        Ok(())
+    }
+
+    /// Returns the waiting notices and forgets them.
+    pub fn take_notices(&self) -> Result<Vec<Notice>> {
+        let connection = self.lock();
+        let mut statement =
+            connection.prepare("DELETE FROM notices RETURNING id, account_id, text")?;
+        let rows = statement.query_map([], |row| {
+            Ok(Notice {
+                id: row.get(0)?,
+                account_id: row.get(1)?,
+                text: row.get(2)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -177,8 +259,7 @@ impl Database {
 fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<()> {
     let supported = migrations.len() as i64;
     // Taking the write lock first keeps two processes from applying the same migration.
-    let transaction =
-        connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let transaction = connection.transaction()?;
     let found: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if found > supported {
         return Err(Error::SchemaTooNew { found, supported });

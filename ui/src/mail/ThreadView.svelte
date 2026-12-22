@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { account, app, attempt } from '../lib/app.svelte'
+  import { account, app, attempt, showSnackbar } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -8,6 +8,7 @@
   import Menu, { type MenuState } from '../lib/Menu.svelte'
   import { moveTargets, threadActions } from './actions'
   import { answer, fullDate, mail } from './mail.svelte'
+  import { answerTo } from './people'
 
   let { thread }: { thread: api.Conversation } = $props()
 
@@ -35,9 +36,39 @@
   })
 
   const opened = $derived(mail.message)
+  // A refresh makes new objects. Only another message may load the frame again.
+  const openedId = $derived(opened?.id)
   const frame = $derived(
-    opened ? api.messageFrame(opened.id, imagesFor === opened.id) : undefined,
+    openedId === undefined ? undefined : api.messageFrame(openedId, imagesFor === openedId),
   )
+  const files = $derived(
+    (opened?.attachments ?? [])
+      .map((file, index) => ({ file, index }))
+      // Images inside the text are shown there.
+      .filter(({ file }) => !file.content_id),
+  )
+  /** Attachments that are being downloaded. */
+  let busy = $state<string[]>([])
+
+  async function withFile(message: api.Message, index: number, action: () => Promise<unknown>) {
+    const id = `${message.id}/${index}`
+    if (busy.includes(id)) return
+    busy.push(id)
+    await attempt(action)
+    busy = busy.filter((item) => item !== id)
+  }
+
+  const save = (message: api.Message, index: number) =>
+    withFile(message, index, async () => {
+      const path = await api.saveAttachment(message.id, index)
+      showSnackbar({ text: t('message.saved', { path }) })
+    })
+
+  const alwaysShow = (message: api.Message) =>
+    attempt(async () => {
+      await api.trustImages(message.senderAddress)
+      imagesFor = message.id
+    })
 </script>
 
 <article class="surface">
@@ -82,6 +113,7 @@
             </span>
             <span class="second">
               {isOpen ? t('mail.to', { name: message.recipients }) : message.snippet}
+              {#if isOpen && message.cc}· {t('message.cc', { name: message.cc })}{/if}
             </span>
           </span>
           <time title={fullDate(message)}>
@@ -100,6 +132,9 @@
                     class="button text"
                     onclick={() => (imagesFor = message.id)}>{t('message.showImages')}</button
                   >
+                  <button type="button" class="button text" onclick={() => alwaysShow(message)}
+                    >{t('message.alwaysShow')}</button
+                  >
                 </p>
               {/if}
               <!-- No scripts, forms or same-origin access. See notes/html-mail.md. -->
@@ -113,13 +148,26 @@
           {:catch reason}
             <p class="notice" role="alert">{t('error.title', { reason: String(reason) })}</p>
           {/await}
-          {#if message.attachments.length > 0}
+          {#if files.length > 0}
             <ul class="attachments" aria-label={t('mail.attachments')}>
-              {#each message.attachments as file, index (index)}
-                <li>
-                  <Icon name="attach" size={18} />
-                  <span>{file.name}</span>
-                  <small>{formatSize(file.size)}</small>
+              {#each files as { file, index } (index)}
+                <li class={{ busy: busy.includes(`${message.id}/${index}`) }}>
+                  <button
+                    type="button"
+                    class="file"
+                    title={t('message.open', { name: file.name })}
+                    onclick={() =>
+                      withFile(message, index, () => api.openAttachment(message.id, index))}
+                  >
+                    <Icon name="attach" size={18} />
+                    <span>{file.name}</span>
+                    <small>{formatSize(file.size)}</small>
+                  </button>
+                  <IconButton
+                    icon="download"
+                    label={t('message.save', { name: file.name })}
+                    onclick={() => save(message, index)}
+                  />
                 </li>
               {/each}
             </ul>
@@ -133,7 +181,7 @@
       <button type="button" class="button tonal" onclick={() => answer(opened, 'reply')}>
         <Icon name="reply" size={20} />{t('action.reply')}
       </button>
-      {#if opened.recipients.includes(',')}
+      {#if answerTo(opened, 'replyAll', account(opened.accountId)?.address ?? '').cc}
         <button type="button" class="button tonal" onclick={() => answer(opened, 'replyAll')}>
           <Icon name="replyAll" size={20} />{t('action.replyAll')}
         </button>
@@ -292,12 +340,22 @@
   .attachments li {
     display: flex;
     align-items: center;
-    gap: 8px;
     max-width: 100%;
-    height: 40px;
-    padding: 0 16px 0 12px;
     border-radius: 12px;
     background: var(--surface-3);
+  }
+
+  .attachments .busy {
+    opacity: 0.5;
+  }
+
+  .file {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 40px;
+    padding-left: 12px;
   }
 
   .attachments span {

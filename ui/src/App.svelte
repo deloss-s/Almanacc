@@ -3,12 +3,14 @@
   import CalendarSection from './calendar/CalendarSection.svelte'
   import { calendar, edit, goToday, move, newEvent } from './calendar/calendar.svelte'
   import * as api from './lib/api'
-  import { app, attempt, loadApp, openSection, reload, type CalendarView } from './lib/app.svelte'
+  import { app, attempt, loadApp, onHubEvent, openSection, reload, type CalendarView } from './lib/app.svelte'
   import { t } from './lib/i18n'
   import { threadActions } from './mail/actions'
   import Composer from './mail/Composer.svelte'
-  import { answerOpen, compose, key, mail, open, refresh, step, targets, type ReplyKind } from './mail/mail.svelte'
+  import { answerOpen, compose, key, mail, open, refresh, step, targets } from './mail/mail.svelte'
+  import type { ReplyKind } from './mail/people'
   import MailSection from './mail/MailSection.svelte'
+  import AccountEditor from './shell/AccountEditor.svelte'
   import Mark from './shell/Mark.svelte'
   import Rail from './shell/Rail.svelte'
   import Settings from './shell/Settings.svelte'
@@ -20,9 +22,12 @@
   import TasksPanel from './tasks/TasksPanel.svelte'
 
   /** The tasks have a screen of their own only on a phone. */
-  const section = $derived(
-    app.prefs.section === 'tasks' && !app.narrow ? 'calendar' : app.prefs.section,
-  )
+  const section = $derived.by(() => {
+    // Real accounts have only mail so far.
+    if (!app.info?.demoMode) return 'mail'
+    return app.prefs.section === 'tasks' && !app.narrow ? 'calendar' : app.prefs.section
+  })
+  const ready = $derived(app.info && (app.info.demoMode || app.accounts.length > 0))
   const theme = $derived(
     app.prefs.theme === 'system' ? (app.systemDark ? 'dark' : 'light') : app.prefs.theme,
   )
@@ -34,7 +39,13 @@
   })
 
   let loaded = false
-  onMount(() => void attempt(loadApp).then((done) => (loaded = done)))
+  onMount(() => {
+    void attempt(async () => {
+      await api.watch(onHubEvent)
+      await loadApp()
+      loaded = true
+    })
+  })
 
   $effect(() => {
     const state = JSON.stringify(app.prefs)
@@ -46,10 +57,10 @@
   // Mail and tasks also show outside their own screens: in the rail and in the calendar.
   $effect(() => {
     void app.revision
-    if (!app.info?.demoMode) return
+    if (!ready) return
     untrack(() => {
-      void attempt(refresh)
-      void attempt(refreshTasks)
+      void attempt(() => refresh())
+      if (app.info?.demoMode) void attempt(refreshTasks)
     })
   })
 
@@ -61,7 +72,7 @@
 
   const act = (id: string) => () => {
     const threads = targets()
-    if (threads.length > 0 && (mail.mailbox !== 'drafts' || mail.query))
+    if (threads.length > 0 && (!['drafts', 'outbox'].includes(mail.mailbox) || mail.query))
       void threadActions(threads)
         .find((item) => item.id === id)
         ?.run()
@@ -79,7 +90,7 @@
 
   const anywhere: Record<string, () => unknown> = {
     '1': () => openSection('mail'),
-    '2': () => openSection('calendar'),
+    '2': () => app.info?.demoMode && openSection('calendar'),
     '/': () => document.querySelector<HTMLInputElement>('[data-search]')?.focus(),
     '[': () => (app.prefs.panelOpen = !app.prefs.panelOpen),
     ',': () => (app.settingsOpen = true),
@@ -115,7 +126,7 @@
 
   function onkeydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
-    if (event.metaKey || event.ctrlKey || event.altKey || !app.info?.demoMode) return
+    if (event.metaKey || event.ctrlKey || event.altKey || !ready) return
     if (target.closest('input, textarea, select, [contenteditable], [role=separator], dialog')) return
     const action =
       anywhere[event.key] ?? (section === 'mail' ? inMail : inCalendar)[event.key]
@@ -126,20 +137,39 @@
 
   // Background sync may have added mail while the app was hidden.
   function onvisibilitychange() {
-    if (!document.hidden) app.revision += 1
+    if (document.hidden) return
+    app.revision += 1
+    catchUp()
+  }
+
+  let lastCatchUp = 0
+  /** Syncs when the user comes back or the network does, but not on every glance. */
+  function catchUp(evenIfRecent = false) {
+    if (!ready || app.info?.demoMode) return
+    if (!evenIfRecent && Date.now() - lastCatchUp < 30_000) return
+    lastCatchUp = Date.now()
+    void api.syncNow(false)
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onfocus={() => catchUp()} ononline={() => catchUp(true)} />
 <svelte:document {onvisibilitychange} />
 
-{#if app.info && !app.info.demoMode}
+{#if app.info && !ready}
   <main class="welcome">
     <Mark size={88} />
     <h1>Almana<b>cc</b></h1>
     <h2>{t('welcome.title')}</h2>
-    <p>{t('welcome.text')}</p>
-    <button type="button" class="button filled" onclick={startDemo}>{t('welcome.demo')}</button>
+    {#if app.info.accountsSupported}
+      <p>{t('welcome.text')}</p>
+      <button type="button" class="button filled" onclick={() => (app.accountOpen = 'new')}>
+        {t('account.add')}
+      </button>
+      <button type="button" class="button text" onclick={startDemo}>{t('welcome.demo')}</button>
+    {:else}
+      <p>{t('welcome.unsupported')}</p>
+      <button type="button" class="button filled" onclick={startDemo}>{t('welcome.demo')}</button>
+    {/if}
   </main>
 {:else if app.info}
   <div class="app">
@@ -159,6 +189,9 @@
   {#if tasks.editing}<TaskEditor task={tasks.editing} />{/if}
   {#if app.settingsOpen}<Settings />{/if}
   {#if app.shortcutsOpen}<Shortcuts />{/if}
+{/if}
+{#if app.accountOpen}
+  <AccountEditor account={app.accountOpen === 'new' ? undefined : app.accountOpen} />
 {/if}
 <Snackbar />
 
@@ -221,6 +254,10 @@
 
   .welcome h2 {
     font-size: 18px;
+  }
+
+  .welcome .text {
+    margin-top: 8px;
   }
 
   .welcome p {

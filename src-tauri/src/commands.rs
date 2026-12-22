@@ -1,0 +1,360 @@
+//! Everything the UI can call.
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+
+use almanacc_core::{
+    APP_NAME, Error,
+    files::Files,
+    model::{
+        Account, Attachment, Calendar, Contact, Conversation, Draft, Event, Folder, MailChange,
+        MailSettings, Message, MessageState, Notice, SyncRun, Task, TaskList, ThreadRef,
+        UnreadCount,
+    },
+    outbox,
+    sanitize::{RemoteImages, sanitize},
+    storage::Database,
+    sync::now,
+};
+use almanacc_providers::{
+    discover,
+    hub::{AccountInput, Event as HubEvent, Hub},
+    profile::{AppSettings, Profile},
+};
+use percent_encoding::percent_decode_str;
+use serde::{Serialize, Serializer};
+use tauri::{
+    AppHandle, State,
+    ipc::{Channel, InvokeBody, Request},
+};
+
+use crate::{app::MAIL_SCHEME, attachments, mail_frame};
+
+pub type ProfileState<'a> = State<'a, Arc<Profile>>;
+pub type HubState<'a> = State<'a, Arc<Hub>>;
+type CommandResult<T> = Result<T, CommandError>;
+
+/// Where the UI listens for changes. It is replaced when the page loads again.
+#[derive(Default)]
+pub struct Watcher(Mutex<Option<Channel<HubEvent>>>);
+
+impl Watcher {
+    pub fn tell(&self, event: HubEvent) {
+        if let Ok(channel) = self.0.lock()
+            && let Some(channel) = channel.as_ref()
+        {
+            // Fails only while the page is gone.
+            let _ = channel.send(event);
+        }
+    }
+}
+
+pub struct CommandError(Error);
+
+impl<T: Into<Error>> From<T> for CommandError {
+    fn from(error: T) -> Self {
+        Self(error.into())
+    }
+}
+
+impl Serialize for CommandError {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    name: &'static str,
+    version: &'static str,
+    demo_mode: bool,
+    /// Whether this device can keep passwords of accounts.
+    accounts_supported: bool,
+    /// Whether the app has a menu bar or tray icon and can start at login.
+    desktop: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageFrame {
+    url: String,
+    sandbox: &'static str,
+    blocked_images: usize,
+}
+
+/// What came of an attempt to add or change an account.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase", tag = "status")]
+pub enum AccountResult {
+    Saved {
+        id: i64,
+    },
+    /// The user can decide to trust this one certificate.
+    Certificate {
+        host: String,
+        fingerprint: String,
+    },
+    SignIn {
+        reason: String,
+    },
+    Failed {
+        reason: String,
+    },
+}
+
+#[tauri::command(async)]
+pub fn app_info(profile: ProfileState<'_>, hub: HubState<'_>) -> CommandResult<AppInfo> {
+    Ok(AppInfo {
+        name: APP_NAME,
+        version: env!("CARGO_PKG_VERSION"),
+        demo_mode: profile.demo_mode()?,
+        accounts_supported: hub.accounts_supported(),
+        desktop: cfg!(desktop),
+    })
+}
+
+#[tauri::command]
+pub async fn set_demo_mode(
+    profile: ProfileState<'_>,
+    hub: HubState<'_>,
+    enabled: bool,
+) -> CommandResult<()> {
+    profile.set_demo_mode(enabled)?;
+    Ok(hub.restart()?)
+}
+
+#[tauri::command(async)]
+pub fn watch(watcher: State<'_, Watcher>, channel: Channel<HubEvent>) {
+    if let Ok(mut current) = watcher.0.lock() {
+        *current = Some(channel);
+    }
+}
+
+/// Defines commands that pass their arguments to a method of the active database.
+macro_rules! database_commands {
+    ($($name:ident($($argument:ident: $kind:ty),*) -> $output:ty = $call:expr;)*) => {
+        $(#[tauri::command(async)]
+        pub fn $name(profile: ProfileState<'_>, $($argument: $kind),*) -> CommandResult<$output> {
+            let call: fn(&Database, $($kind),*) -> almanacc_core::Result<$output> = $call;
+            Ok(call(&profile.active()?.database, $($argument),*)?)
+        })*
+    };
+}
+
+/// The same for commands that leave something in the outbox.
+macro_rules! mail_commands {
+    ($($name:ident($($argument:ident: $kind:ty),*) -> $output:ty = $call:expr;)*) => {
+        $(#[tauri::command(async)]
+        pub fn $name(
+            profile: ProfileState<'_>, hub: HubState<'_>, $($argument: $kind),*
+        ) -> CommandResult<$output> {
+            let call: fn(&Database, $($kind),*) -> almanacc_core::Result<$output> = $call;
+            let output = call(&profile.active()?.database, $($argument),*)?;
+            hub.push();
+            Ok(output)
+        })*
+    };
+}
+
+database_commands! {
+    accounts() -> Vec<Account> = |db| db.accounts();
+    account_settings(id: i64) -> MailSettings = |db, id| db.mail_settings(id);
+    folders() -> Vec<Folder> = |db| db.folders();
+    unread_counts() -> Vec<UnreadCount> = |db| db.unread_counts();
+    conversations(mailbox: String, account_id: Option<i64>, limit: u32, offset: u32)
+        -> Vec<Conversation> = |db, mailbox, account, limit, offset| {
+            db.conversations(&mailbox, account, limit, offset)
+        };
+    search_messages(query: String, limit: u32) -> Vec<Conversation> =
+        |db, query, limit| db.search(&query, limit);
+    thread(thread: ThreadRef, mailbox: String) -> Vec<Message> =
+        |db, thread, mailbox| db.thread(&thread, &mailbox);
+    draft(id: i64) -> Draft = |db, id| db.draft(id);
+    contacts(text: String, limit: u32) -> Vec<Contact> = |db, text, limit| db.contacts(&text, limit);
+    notices() -> Vec<Notice> = |db| db.take_notices();
+    trust_images(address: String) -> () = |db, address| db.trust_images_from(&address);
+    calendars() -> Vec<Calendar> = |db| db.calendars();
+    set_calendar_visible(id: i64, visible: bool) -> () =
+        |db, id, visible| db.set_calendar_visible(id, visible);
+    events(from: i64, to: i64, from_date: String, to_date: String) -> Vec<Event> =
+        |db, from, to, from_date, to_date| db.events((from, to), (&from_date, &to_date));
+    save_event(event: Event) -> i64 = |db, event| db.save_event(&event);
+    delete_event(id: i64) -> () = |db, id| db.delete_event(id);
+    task_lists() -> Vec<TaskList> = |db| db.task_lists();
+    tasks() -> Vec<Task> = |db| db.tasks();
+    save_task(task: Task) -> i64 = |db, task| db.save_task(&task);
+    delete_task(id: i64) -> () = |db, id| db.delete_task(id);
+    sync_runs(limit: u32) -> Vec<SyncRun> = |db, limit| db.sync_runs(limit);
+}
+
+mail_commands! {
+    change_threads(threads: Vec<ThreadRef>, mailbox: String, change: MailChange)
+        -> Vec<MessageState> = |db, threads, mailbox, change| {
+            db.change_threads(&threads, &mailbox, &change)
+        };
+    restore_messages(states: Vec<MessageState>) -> () = |db, states| db.restore_messages(&states);
+    save_draft(draft: Draft) -> i64 = |db, draft| db.save_draft(&draft, now());
+    delete_draft(id: i64) -> () = |db, id| db.delete_draft(id, now());
+    send_draft(id: i64, delay: u32) -> () = |db, id, delay| {
+        let address = db.message(id)?.sender_address;
+        let message_id = outbox::new_message_id(&address);
+        db.queue_draft(id, &message_id, now(), now() + i64::from(delay))
+    };
+    cancel_send(id: i64) -> bool = |db, id| db.cancel_send(id, now());
+}
+
+#[tauri::command(async)]
+pub fn ui_state(profile: ProfileState<'_>) -> CommandResult<Option<String>> {
+    Ok(profile.ui_state()?)
+}
+
+#[tauri::command(async)]
+pub fn set_ui_state(profile: ProfileState<'_>, state: &str) -> CommandResult<()> {
+    Ok(profile.set_ui_state(state)?)
+}
+
+#[tauri::command(async)]
+pub fn app_settings(profile: ProfileState<'_>) -> CommandResult<AppSettings> {
+    Ok(profile.app_settings()?)
+}
+
+#[tauri::command(async)]
+pub fn set_app_settings(profile: ProfileState<'_>, settings: AppSettings) -> CommandResult<()> {
+    Ok(profile.set_app_settings(&settings)?)
+}
+
+/// Suggests servers for an address.
+#[tauri::command]
+pub async fn discover_mail(kind: String, address: String) -> MailSettings {
+    if kind == "icloud" {
+        return MailSettings {
+            login: address,
+            ..discover::icloud()
+        };
+    }
+    discover::discover(&address).await
+}
+
+#[tauri::command]
+pub async fn save_account(
+    hub: HubState<'_>,
+    account: AccountInput,
+) -> CommandResult<AccountResult> {
+    Ok(match hub.save_account(account).await {
+        Ok(id) => AccountResult::Saved { id },
+        Err(Error::Certificate { host, fingerprint }) => {
+            AccountResult::Certificate { host, fingerprint }
+        }
+        Err(Error::SignIn(reason)) => AccountResult::SignIn { reason },
+        Err(error) => AccountResult::Failed {
+            reason: error.to_string(),
+        },
+    })
+}
+
+#[tauri::command(async)]
+pub fn remove_account(hub: HubState<'_>, id: i64) -> CommandResult<()> {
+    Ok(hub.remove_account(id)?)
+}
+
+/// `by_user` is false when the window only came back to the front.
+#[tauri::command]
+pub async fn sync_now(hub: HubState<'_>, by_user: bool) -> CommandResult<()> {
+    hub.sync_now(by_user).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn load_older(
+    hub: HubState<'_>,
+    mailbox: String,
+    account_id: Option<i64>,
+) -> CommandResult<usize> {
+    Ok(hub.load_older(account_id, &mailbox).await?)
+}
+
+#[tauri::command]
+pub async fn search_servers(hub: HubState<'_>, query: String) -> CommandResult<usize> {
+    Ok(hub.search(&query).await?)
+}
+
+#[tauri::command(async)]
+pub fn message_frame(
+    profile: ProfileState<'_>,
+    id: i64,
+    show_images: bool,
+) -> CommandResult<MessageFrame> {
+    let database = &profile.active()?.database;
+    let show_images = show_images || database.images_trusted(id)?;
+    let images = if show_images {
+        RemoteImages::Allow
+    } else {
+        RemoteImages::Block
+    };
+    let blocked_images = sanitize(&database.message_body(id)?, images, None).blocked_images;
+    let query = if show_images { "?images" } else { "" };
+    let url = format!("{}/{id}{query}", mail_frame::origin(MAIL_SCHEME));
+    Ok(MessageFrame {
+        url,
+        sandbox: mail_frame::SANDBOX,
+        blocked_images,
+    })
+}
+
+/// Keeps a file for a draft. The body is the content, the header `name` its encoded name.
+#[tauri::command(async)]
+pub fn attach_file(profile: ProfileState<'_>, request: Request<'_>) -> CommandResult<Attachment> {
+    let content = match request.body() {
+        InvokeBody::Raw(content) => content.clone(),
+        // Android has no other way to pass bytes.
+        InvokeBody::Json(json) => serde_json::from_value(json.clone())
+            .map_err(|_| Error::Invalid("the file has no content"))?,
+    };
+    let name = request
+        .headers()
+        .get("name")
+        .and_then(|name| name.to_str().ok())
+        .unwrap_or("attachment");
+    let files: &Files = &profile.active()?.files;
+    Ok(Attachment {
+        name: percent_decode_str(name).decode_utf8_lossy().into_owned(),
+        size: content.len() as u64,
+        file: Some(files.add_draft_file(&almanacc_core::random_id(), &content)?),
+        ..Attachment::default()
+    })
+}
+
+/// Downloads a message, so that its attachments can be sent from another account.
+#[tauri::command]
+pub async fn fetch_message(hub: HubState<'_>, id: i64) -> CommandResult<()> {
+    hub.raw(id).await?;
+    Ok(())
+}
+
+/// Saves an attachment to the downloads and returns its path.
+#[tauri::command]
+pub async fn save_attachment(
+    app: AppHandle,
+    hub: HubState<'_>,
+    message: i64,
+    index: usize,
+) -> CommandResult<PathBuf> {
+    let file = hub.attachment(message, index).await?;
+    Ok(attachments::save(&app, &file)?)
+}
+
+/// Opens an attachment with the system's app for it, or shows it in its folder when opening it
+/// could run something.
+#[tauri::command]
+pub async fn open_attachment(
+    app: AppHandle,
+    hub: HubState<'_>,
+    message: i64,
+    index: usize,
+) -> CommandResult<()> {
+    let file = hub.attachment(message, index).await?;
+    Ok(attachments::open(&app, &file)?)
+}

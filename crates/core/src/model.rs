@@ -10,6 +10,44 @@ pub struct Account {
     pub name: String,
     pub address: String,
     pub color: String,
+    /// Show notifications for new mail.
+    pub notify: bool,
+    /// Why the account does not sync now.
+    pub problem: Option<String>,
+}
+
+/// How to protect a connection to a mail server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Security {
+    /// Encrypted from the first byte.
+    #[default]
+    Tls,
+    /// Starts in the clear and must switch to encryption before the sign-in.
+    StartTls,
+    /// Not encrypted. The user has to confirm it.
+    None,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Server {
+    pub host: String,
+    pub port: u16,
+    pub security: Security,
+    /// SHA-256 of the one certificate that the user trusts although no authority vouches for it.
+    pub certificate: Option<String>,
+}
+
+/// Everything needed to reach a mail account, except the password.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MailSettings {
+    pub login: String,
+    pub incoming: Server,
+    pub outgoing: Server,
+    /// How far back the first sync goes.
+    pub days: u32,
 }
 
 pub mod mailbox {
@@ -19,16 +57,34 @@ pub mod mailbox {
     pub const ARCHIVE: &str = "archive";
     pub const SPAM: &str = "spam";
     pub const TRASH: &str = "trash";
+    /// Messages on their way to the server. It exists only on this device.
+    pub const OUTBOX: &str = "outbox";
     /// Not a place: every starred message outside spam and trash.
     pub const STARRED: &str = "starred";
     /// Prefix of the account's own folders.
     pub const FOLDER: &str = "folder:";
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Attachment {
     pub name: String,
     pub size: u64,
+    /// Name of the local copy, for files that the user attached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// The message that has the content, for forwarded files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<AttachmentSource>,
+    /// Set for images that the text of the message shows, see `cid:` addresses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentSource {
+    pub message: i64,
+    pub index: usize,
 }
 
 /// A message as a provider delivers it.
@@ -36,11 +92,17 @@ pub struct Attachment {
 pub struct NewMessage {
     /// Identifier that is stable within the account. Syncing the same id again updates the row.
     pub remote_id: String,
+    /// Empty when the provider has no threads. Then `message_id` and `references` decide.
     pub thread_id: String,
+    pub message_id: String,
+    pub references: Vec<String>,
     pub mailbox: String,
     pub sender_name: String,
     pub sender_address: String,
     pub recipients: String,
+    pub cc: String,
+    pub bcc: String,
+    pub reply_to: String,
     pub subject: String,
     pub snippet: String,
     pub body_html: String,
@@ -56,10 +118,14 @@ pub struct NewMessage {
 pub struct Message {
     pub id: i64,
     pub account_id: i64,
+    pub thread_id: String,
     pub mailbox: String,
     pub sender_name: String,
     pub sender_address: String,
     pub recipients: String,
+    pub cc: String,
+    /// Where the sender wants answers, if not at the own address.
+    pub reply_to: String,
     pub subject: String,
     pub snippet: String,
     pub received_at: Timestamp,
@@ -242,4 +308,13 @@ pub struct SyncRun {
     pub finished_at: Option<Timestamp>,
     pub new_messages: i64,
     pub error: Option<String>,
+}
+
+/// A message to tell the user, which stays until the UI has shown it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notice {
+    pub id: i64,
+    pub account_id: i64,
+    pub text: String,
 }

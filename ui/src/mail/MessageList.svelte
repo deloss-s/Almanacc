@@ -41,7 +41,8 @@
   const visible = $derived(rows.slice(first, last))
 
   $effect(() => {
-    if (last >= rows.length - 20 && rows.length > 0) untrack(() => void attempt(loadMore))
+    void [mail.complete, mail.exhausted]
+    if (!mail.loading && last >= rows.length - 20) untrack(() => void attempt(loadMore))
   })
 
   // Another mailbox starts at the top.
@@ -68,7 +69,7 @@
 
   function openMenu(event: MouseEvent, thread: api.Conversation) {
     event.preventDefault()
-    if (mail.mailbox === 'drafts' && !mail.query) return
+    if (local) return
     const id = key(thread)
     if (app.narrow) {
       // A long press starts the selection.
@@ -83,6 +84,8 @@
     menu = { x: event.clientX, y: event.clientY, items: moveTargets(checked) }
   }
 
+  /** Drafts and waiting messages can only be opened. */
+  const local = $derived(['drafts', 'outbox'].includes(mail.mailbox) && !mail.query)
   const checked = $derived(mail.list.filter((item) => mail.checked.includes(key(item))))
 
   let syncing = $state(false)
@@ -93,9 +96,11 @@
     if (syncing) return
     syncing = true
     await attempt(async () => {
-      const count = await api.syncNow()
+      await api.syncNow(true)
       await refresh()
-      showSnackbar({ text: t('mail.synced', { count }) }, 3)
+      app.accounts = await api.accounts()
+      if (app.accounts.every((account) => !account.problem))
+        showSnackbar({ text: t('mail.updated') }, 3)
     })
     syncing = false
   }
@@ -119,7 +124,7 @@
       <IconButton icon="close" label={t('action.clear')} onclick={() => (mail.checked = [])} />
       <strong>{checked.length}</strong>
       <span class="space"></span>
-      {#if mail.mailbox !== 'drafts' || mail.query}
+      {#if !local}
         {#each threadActions(checked).filter((item) => item.id !== 'spam') as item (item.id)}
           <IconButton icon={item.icon} label={item.label} onclick={item.run} />
         {/each}
@@ -128,11 +133,16 @@
     {:else}
       <h1>{mail.query ? t('mail.results') : placeName(mail.mailbox)}</h1>
       <span class="space"></span>
-      <span class={{ spinning: syncing }}>
+      <span class={{ spinning: syncing || app.syncing }}>
         <IconButton icon="sync" label={t('mail.sync')} onclick={sync} />
       </span>
     {/if}
   </header>
+  {#if mail.serverSearch}
+    <p class="status" role="status">
+      {t(mail.serverSearch === 'running' ? 'mail.searching' : 'mail.searchFailed')}
+    </p>
+  {/if}
   {#if pull > 0}
     <div class="pull" style:height={`${pull}px`} style:opacity={pull / PULL}>
       <Icon name="sync" />
@@ -226,6 +236,12 @@
     color: var(--text-2);
     font-weight: 600;
     font-size: 12px;
+  }
+
+  .status {
+    padding: 0 24px 8px;
+    color: var(--text-2);
+    font-size: 13px;
   }
 
   .pull {

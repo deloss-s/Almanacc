@@ -8,17 +8,29 @@
 
   const items: { id: Section; label: string; icon: IconName; active: IconName }[] = $derived([
     { id: 'mail', label: t('section.mail'), icon: 'mail', active: 'mailFill' },
-    { id: 'calendar', label: t('section.calendar'), icon: 'calendar', active: 'calendarFill' },
-    ...(app.narrow
+    // Real accounts have only mail so far.
+    ...(app.info?.demoMode
+      ? [
+          {
+            id: 'calendar',
+            label: t('section.calendar'),
+            icon: 'calendar',
+            active: 'calendarFill',
+          } as const,
+        ]
+      : []),
+    ...(app.narrow && app.info?.demoMode
       ? [{ id: 'tasks', label: t('section.tasks'), icon: 'tasks', active: 'tasksFill' } as const]
       : []),
   ])
-  const current = $derived(
-    !app.narrow && app.prefs.section === 'tasks' ? 'calendar' : app.prefs.section,
-  )
+  const current = $derived.by(() => {
+    if (!app.info?.demoMode) return 'mail'
+    return !app.narrow && app.prefs.section === 'tasks' ? 'calendar' : app.prefs.section
+  })
 </script>
 
 <!-- A rail on a computer, the bottom bar on a phone. -->
+{#if !app.narrow || items.length > 1}
 <nav aria-label={t('section.all')}>
   {#if !app.narrow}<span class="mark"><Mark size={36} /></span>{/if}
   {#each items as item (item.id)}
@@ -43,6 +55,7 @@
     </button>
   {/if}
 </nav>
+{/if}
 
 <style>
   nav {

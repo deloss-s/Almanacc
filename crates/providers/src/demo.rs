@@ -3,7 +3,7 @@
 use almanacc_core::{
     Error, Result,
     model::{Attachment, Event, EventTime, NewMessage, Task, mailbox},
-    provider::{MailCapabilities, MailChanges, MailProvider},
+    provider::{MailCapabilities, MailProvider, Synced},
     storage::Database,
     sync,
 };
@@ -13,7 +13,7 @@ use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
 pub const KIND: &str = "demo";
 
 /// Increase after changing the generated data. Existing demo data is then created again.
-const DATA_VERSION: &str = "3";
+const DATA_VERSION: &str = "4";
 const VERSION_KEY: &str = "demo_data_version";
 
 const HOUR: i64 = 3600;
@@ -188,6 +188,12 @@ You should see only plain text and one link.</p>
 <p><a href="https://phish.invalid/login">https://bank.example</a></p>
 <p><a href="javascript:alert(1)">Script link</a></p>"#;
 
+struct Page {
+    messages: Vec<NewMessage>,
+    /// Where the next page starts.
+    cursor: String,
+}
+
 pub struct DemoMail {
     address: String,
 }
@@ -199,7 +205,7 @@ impl DemoMail {
         }
     }
 
-    fn history(&self) -> MailChanges {
+    fn history(&self) -> Page {
         let now = sync::now();
         // Accounts are shifted against each other, so that the unified inbox mixes them.
         let shift = self.address.len() as i64 * 700;
@@ -212,7 +218,7 @@ impl DemoMail {
         if self.address == ACCOUNTS[0].address {
             messages.push(self.hostile(now - HOUR));
         }
-        MailChanges {
+        Page {
             messages,
             cursor: THREADS.to_string(),
         }
@@ -256,9 +262,11 @@ impl DemoMail {
                 .map(|(name, size)| Attachment {
                     name: name.into(),
                     size,
+                    ..Attachment::default()
                 })
                 .into_iter()
                 .collect(),
+            ..NewMessage::default()
         }
     }
 
@@ -328,17 +336,28 @@ impl MailProvider for DemoMail {
         MailCapabilities::default()
     }
 
-    /// The first call returns a history. Every later call returns one new message.
-    async fn changes(&self, cursor: Option<&str>) -> Result<MailChanges> {
-        let Some(cursor) = cursor else {
-            return Ok(self.history());
-        };
+    fn is_local(&self) -> bool {
+        true
+    }
+
+    /// Brings one new message.
+    async fn sync(
+        &self,
+        database: &Database,
+        account_id: i64,
+        _progress: &(dyn Fn() + Sync),
+    ) -> Result<Synced> {
+        let cursor = database.mail_cursor(account_id)?.unwrap_or_default();
         let number: u64 = cursor
             .parse()
             .map_err(|_| Error::Provider("invalid demo cursor".into()))?;
-        Ok(MailChanges {
-            messages: vec![self.message(number, sync::now())],
-            cursor: (number + 1).to_string(),
+        let message = self.message(number, sync::now());
+        let next = (number + 1).to_string();
+        let added = database.apply_mail_changes(account_id, &[message], &next)?;
+        Ok(Synced {
+            new: database.newest_message(account_id)?.into_iter().collect(),
+            added: added as usize,
+            changed: true,
         })
     }
 }
@@ -541,8 +560,6 @@ fn add_work_plans(database: &Database, account: i64, today: NaiveDate) -> Result
 
 #[cfg(test)]
 mod tests {
-    use almanacc_core::model::SyncTrigger;
-
     use super::*;
 
     const DAY: i64 = 24 * HOUR;
@@ -568,10 +585,10 @@ mod tests {
                 "{place}"
             );
         }
-        let added = crate::sync_all(&database, SyncTrigger::App, true)
-            .await
-            .unwrap();
-        assert_eq!(added, ACCOUNTS.len() as i64);
+        let account = &database.accounts().unwrap()[0];
+        let provider = DemoMail::new(&account.address);
+        let synced = provider.sync(&database, account.id, &|| {}).await.unwrap();
+        assert_eq!((synced.added, synced.new.len()), (1, 1));
     }
 
     #[test]

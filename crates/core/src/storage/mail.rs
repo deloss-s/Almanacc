@@ -1,23 +1,34 @@
-use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Type};
 
-use super::Database;
+use super::{
+    Database,
+    outbox::{self, OperationKind},
+    query::{self, Search},
+};
 use crate::{
     Error, Result,
     model::{
-        Attachment, Contact, Conversation, Draft, Folder, MailChange, Message, MessageState,
-        NewMessage, ThreadRef, Timestamp, UnreadCount, mailbox,
+        Attachment, AttachmentSource, Contact, Conversation, Draft, Folder, MailChange, Message,
+        MessageState, NewMessage, ThreadRef, Timestamp, UnreadCount, mailbox,
     },
     sanitize::{RemoteImages, plain_text, sanitize},
 };
 
+/// How much text of a message the search can find.
+const SEARCHABLE_CHARACTERS: usize = 100_000;
+const KEPT_REFERENCES: usize = 30;
+
 const MESSAGE_COLUMNS: &str = "id, account_id, mailbox, sender_name, sender_address, recipients, \
-                               subject, snippet, received_at, unread, starred, attachments";
+                               cc, subject, snippet, received_at, unread, starred, attachments, thread_id, \
+                               reply_to";
 
 /// Columns of a `Conversation`. The aggregates describe the whole thread, without deleted mail.
 const CONVERSATION: &str = "
     SELECT m.account_id, m.thread_id, m.id, m.sender_name, m.sender_address, m.recipients,
            m.subject, m.snippet, m.received_at,
-           count(t.id), max(t.unread), max(t.starred), max(t.attachments <> '[]')
+           count(t.id), max(t.unread), max(t.starred), 
+           -- Images inside the text do not count.
+           max(EXISTS (SELECT 1 FROM json_each(t.attachments) WHERE value ->> 'content_id' IS NULL))
     FROM messages m
     JOIN messages t ON t.account_id = m.account_id AND t.thread_id = m.thread_id
      AND (t.id = m.id OR t.mailbox NOT IN ('spam', 'trash', 'drafts'))";
@@ -56,45 +67,11 @@ impl Database {
         {
             let mut exists = transaction
                 .prepare("SELECT 1 FROM messages WHERE account_id = ?1 AND remote_id = ?2")?;
-            let mut upsert = transaction.prepare(
-                "INSERT INTO messages (account_id, remote_id, thread_id, mailbox, sender_name,
-                                       sender_address, recipients, subject, snippet, body_html,
-                                       received_at, unread, starred, attachments)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                 ON CONFLICT (account_id, remote_id) DO UPDATE SET
-                     thread_id = excluded.thread_id,
-                     mailbox = excluded.mailbox,
-                     sender_name = excluded.sender_name,
-                     sender_address = excluded.sender_address,
-                     recipients = excluded.recipients,
-                     subject = excluded.subject,
-                     snippet = excluded.snippet,
-                     body_html = excluded.body_html,
-                     received_at = excluded.received_at,
-                     unread = excluded.unread,
-                     starred = excluded.starred,
-                     attachments = excluded.attachments",
-            )?;
             for message in messages {
                 if !exists.exists(params![account_id, message.remote_id])? {
                     added += 1;
                 }
-                upsert.execute(params![
-                    account_id,
-                    message.remote_id,
-                    message.thread_id,
-                    message.mailbox,
-                    message.sender_name,
-                    message.sender_address,
-                    message.recipients,
-                    message.subject,
-                    message.snippet,
-                    message.body_html,
-                    message.received_at,
-                    message.unread,
-                    message.starred,
-                    to_json(&message.attachments),
-                ])?;
+                insert_message(&transaction, account_id, message)?;
             }
             let updated = transaction.execute(
                 "UPDATE accounts SET mail_cursor = ?2 WHERE id = ?1",
@@ -133,7 +110,7 @@ impl Database {
         let connection = self.lock();
         let mut statement = connection.prepare(
             "SELECT account_id, mailbox, count(DISTINCT thread_id) FROM messages
-             WHERE unread GROUP BY account_id, mailbox",
+             WHERE unread OR mailbox = 'outbox' GROUP BY account_id, mailbox",
         )?;
         let rows = statement.query_map([], |row| {
             Ok(UnreadCount {
@@ -169,23 +146,25 @@ impl Database {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Finds threads with a message that contains every word of `query`; the last word may be
-    /// incomplete. Spam and trash are left out.
-    pub fn search(&self, query: &str, limit: u32) -> Result<Vec<Conversation>> {
-        let Some(expression) = fts_expression(query) else {
+    /// Finds threads with a message that fits the query. See `query.rs` for the operators.
+    pub fn search(&self, text: &str, limit: u32) -> Result<Vec<Conversation>> {
+        let Some(Search { conditions, values }) = query::search(text) else {
             return Ok(Vec::new());
         };
         let connection = self.lock();
         let mut statement = connection.prepare(&format!(
-            "WITH found AS (
-                 SELECT max(x.id) AS id FROM messages_fts f JOIN messages x ON x.id = f.rowid
-                 WHERE messages_fts MATCH ?1 AND x.mailbox NOT IN ('spam', 'trash')
-                 GROUP BY x.account_id, x.thread_id)
+            "WITH matching AS (
+                 SELECT x.id, x.account_id, x.thread_id,
+                        row_number() OVER (PARTITION BY x.account_id, x.thread_id
+                                           ORDER BY x.received_at DESC, x.id DESC) AS position
+                 FROM messages x WHERE {}),
+             found AS (SELECT id FROM matching WHERE position = 1)
              {CONVERSATION}
              WHERE m.id IN (SELECT id FROM found)
-             GROUP BY m.id ORDER BY m.received_at DESC, m.id DESC LIMIT ?2"
+             GROUP BY m.id ORDER BY m.received_at DESC, m.id DESC LIMIT {limit}",
+            conditions.join(" AND ")
         ))?;
-        let rows = statement.query_map(params![expression, limit], conversation)?;
+        let rows = statement.query_map(params_from_iter(values), conversation)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -204,6 +183,14 @@ impl Database {
             message,
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn newest_message(&self, account_id: i64) -> Result<Option<i64>> {
+        Ok(self.lock().query_row(
+            "SELECT max(id) FROM messages WHERE account_id = ?1",
+            [account_id],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn message(&self, id: i64) -> Result<Message> {
@@ -272,8 +259,10 @@ impl Database {
                         Some(false) => new.starred = false,
                         _ => {}
                     }
-                    if new != old {
+                    // Mail on its way out stays as it is until it has left.
+                    if new != old && old.mailbox != mailbox::OUTBOX {
                         write_state(&transaction, &new)?;
+                        outbox::add_changes(&transaction, thread.account_id, &old, &new)?;
                         before.push(old);
                     }
                 }
@@ -288,7 +277,17 @@ impl Database {
         let mut connection = self.lock();
         let transaction = connection.transaction()?;
         for state in states {
+            let Ok(current) = find_message(&transaction, state.id) else {
+                continue;
+            };
             write_state(&transaction, state)?;
+            let old = MessageState {
+                id: current.id,
+                mailbox: current.mailbox,
+                unread: current.unread,
+                starred: current.starred,
+            };
+            outbox::add_changes(&transaction, current.account_id, &old, state)?;
         }
         transaction.commit()?;
         Ok(())
@@ -296,7 +295,8 @@ impl Database {
 
     /// Creates or updates a draft and returns its id.
     pub fn save_draft(&self, draft: &Draft, now: Timestamp) -> Result<i64> {
-        let connection = self.lock();
+        let mut guard = self.lock();
+        let connection = guard.transaction()?;
         let (sender_name, sender_address): (String, String) = connection
             .query_row(
                 "SELECT name, address FROM accounts WHERE id = ?1",
@@ -306,7 +306,22 @@ impl Database {
             .optional()?
             .ok_or(Error::NotFound)?;
         let id = match draft.id {
-            Some(id) => id,
+            Some(id) => {
+                let account: Option<i64> = connection
+                    .query_row(
+                        "SELECT account_id FROM messages WHERE id = ?1 AND mailbox = 'drafts'",
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                // The other account must not keep a copy.
+                if account.is_some_and(|account| account != draft.account_id) {
+                    outbox::add_deletion(&connection, id, now)?;
+                    connection.execute("DELETE FROM outbox WHERE message = ?1", [id])?;
+                    outbox::forget_place(&connection, id)?;
+                }
+                id
+            }
             None => {
                 connection.execute(
                     "INSERT INTO messages (account_id, remote_id, thread_id, mailbox, sender_name,
@@ -323,9 +338,10 @@ impl Database {
             "UPDATE messages SET account_id = ?2, sender_name = ?3, sender_address = ?4,
                     recipients = ?5, cc = ?6, bcc = ?7, subject = ?8, snippet = ?9,
                     body_html = ?10, attachments = ?11, quoted_id = ?12, received_at = ?13,
+                    body_text = ?14,
                     thread_id = coalesce(
                         (SELECT q.thread_id FROM messages q
-                         WHERE q.id = ?12 AND q.account_id = ?2), remote_id)
+                         WHERE q.id = ?12 AND q.account_id = ?2), nullif(thread_id, ''), remote_id)
              WHERE id = ?1 AND mailbox = 'drafts'",
             params![
                 id,
@@ -341,13 +357,22 @@ impl Database {
                 to_json(&draft.attachments),
                 draft.quoted_id,
                 now,
+                plain_text(&draft.html, SEARCHABLE_CHARACTERS),
             ],
         )?;
         if updated == 0 {
-            Err(Error::NotFound)
-        } else {
-            Ok(id)
+            return Err(Error::NotFound);
         }
+        outbox::add(
+            &connection,
+            draft.account_id,
+            id,
+            OperationKind::Draft,
+            now,
+            now + outbox::DRAFT_DELAY,
+        )?;
+        connection.commit()?;
+        Ok(id)
     }
 
     /// Returns a draft for editing, with safe HTML.
@@ -360,6 +385,15 @@ impl Database {
                 [id],
                 |row| {
                     let html: String = row.get(6)?;
+                    let mut attachments = attachments(row, 7)?;
+                    for (index, attachment) in attachments.iter_mut().enumerate() {
+                        // The editor cannot show such images in the text, so they become files.
+                        attachment.content_id = None;
+                        // The draft comes from the server, which has the content.
+                        if attachment.file.is_none() && attachment.source.is_none() {
+                            attachment.source = Some(AttachmentSource { message: id, index });
+                        }
+                    }
                     Ok(Draft {
                         id: row.get(0)?,
                         account_id: row.get(1)?,
@@ -367,8 +401,8 @@ impl Database {
                         cc: row.get(3)?,
                         bcc: row.get(4)?,
                         subject: row.get(5)?,
-                        html: sanitize(&html, RemoteImages::Block).html,
-                        attachments: attachments(row, 7)?,
+                        html: sanitize(&html, RemoteImages::Block, None).html,
+                        attachments,
                         quoted_id: row.get(8)?,
                     })
                 },
@@ -377,46 +411,93 @@ impl Database {
             .ok_or(Error::NotFound)
     }
 
-    pub fn delete_draft(&self, id: i64) -> Result<()> {
-        self.lock().execute(
+    pub fn delete_draft(&self, id: i64, now: Timestamp) -> Result<()> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        outbox::add_deletion(&transaction, id, now)?;
+        transaction.execute(
             "DELETE FROM messages WHERE id = ?1 AND mailbox = 'drafts'",
             [id],
         )?;
+        transaction.commit()?;
         Ok(())
     }
 
-    /// Turns a draft into a sent message, with the quoted message below the text. This only
-    /// changes local data: a provider delivers the mail.
-    pub fn mark_draft_sent(&self, id: i64, now: Timestamp) -> Result<()> {
-        let connection = self.lock();
-        let draft = find_message(&connection, id)?;
+    /// Puts a draft into the outbox, from which it leaves at `send_at`. `message_id` must be new
+    /// and is kept through all attempts.
+    pub fn queue_draft(
+        &self,
+        id: i64,
+        message_id: &str,
+        now: Timestamp,
+        send_at: Timestamp,
+    ) -> Result<()> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        let draft = find_message(&transaction, id)?;
         if draft.mailbox != mailbox::DRAFTS {
             return Err(Error::NotFound);
         }
-        if draft.recipients.trim().is_empty() {
+        let bcc: String =
+            transaction.query_row("SELECT bcc FROM messages WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })?;
+        if [&draft.recipients, &draft.cc, &bcc]
+            .iter()
+            .all(|list| list.trim().is_empty())
+        {
             return Err(Error::Invalid("add at least one recipient"));
         }
-        let quote: Option<(String, String)> = connection
+        // The copy among the drafts of the server is no longer needed.
+        outbox::add_deletion(&transaction, id, now)?;
+        transaction.execute("DELETE FROM outbox WHERE message = ?1", [id])?;
+        outbox::forget_place(&transaction, id)?;
+        transaction.execute(
+            "UPDATE messages SET mailbox = 'outbox', message_id = ?2, received_at = ?3
+             WHERE id = ?1",
+            params![id, message_id, now],
+        )?;
+        add_quoted_images(&transaction, &draft)?;
+        let quoted: Option<String> = transaction
             .query_row(
-                "SELECT q.sender_name, q.body_html FROM messages d
-                 JOIN messages q ON q.id = d.quoted_id WHERE d.id = ?1",
+                "SELECT q.message_id FROM messages d JOIN messages q ON q.id = d.quoted_id
+                 WHERE d.id = ?1 AND q.account_id = d.account_id AND q.message_id <> ''",
                 [id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .optional()?;
-        let quote = quote.map_or(String::new(), |(name, body)| {
-            format!(
-                "<p>{}:</p><blockquote>{}</blockquote>",
-                ammonia::clean_text(&name),
-                sanitize(&body, RemoteImages::Block).html
-            )
-        });
-        connection.execute(
-            "UPDATE messages SET mailbox = 'sent', received_at = ?2, body_html = body_html || ?3
-             WHERE id = ?1",
-            params![id, now, quote],
+        let account = draft.account_id;
+        join_thread(
+            &transaction,
+            account,
+            id,
+            message_id,
+            &Vec::from_iter(quoted),
         )?;
+        outbox::add(&transaction, account, id, OperationKind::Send, now, send_at)?;
+        transaction.commit()?;
         Ok(())
+    }
+
+    /// Takes a message back to the drafts. Returns false when it is too late.
+    pub fn cancel_send(&self, id: i64, now: Timestamp) -> Result<bool> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        let removed = transaction.execute(
+            "DELETE FROM outbox WHERE message = ?1 AND kind = 'send' AND NOT taken AND NOT uncertain",
+            [id],
+        )?;
+        if removed == 0 {
+            return Ok(false);
+        }
+        outbox::return_to_drafts(&transaction, id, now)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// The text of an outgoing message together with the message that it answers.
+    pub fn outgoing_html(&self, id: i64) -> Result<String> {
+        outgoing_html(&self.lock(), id)
     }
 
     /// People from past mail whose name or address contains `text`, most frequent first.
@@ -424,7 +505,7 @@ impl Database {
         let connection = self.lock();
         let mut statement = connection.prepare(
             "SELECT max(sender_name), sender_address FROM messages
-             WHERE mailbox NOT IN ('spam', 'trash', 'sent', 'drafts')
+             WHERE mailbox NOT IN ('spam', 'trash', 'sent', 'drafts', 'outbox')
                AND (instr(lower(sender_name), lower(?1)) OR instr(lower(sender_address), lower(?1)))
              GROUP BY lower(sender_address) ORDER BY count(*) DESC LIMIT ?2",
         )?;
@@ -438,7 +519,62 @@ impl Database {
     }
 }
 
-fn find_message(connection: &Connection, id: i64) -> Result<Message> {
+/// The quoted message keeps its images only if they travel along.
+fn add_quoted_images(connection: &Connection, draft: &Message) -> Result<()> {
+    let quoted: Option<(i64, Vec<Attachment>)> = connection
+        .query_row(
+            "SELECT q.id, q.attachments FROM messages d JOIN messages q ON q.id = d.quoted_id
+             WHERE d.id = ?1",
+            [draft.id],
+            |row| Ok((row.get(0)?, attachments(row, 1)?)),
+        )
+        .optional()?;
+    let Some((message, images)) = quoted else {
+        return Ok(());
+    };
+    let mut all = draft.attachments.clone();
+    for (index, mut image) in images.into_iter().enumerate() {
+        let is_new = |id: &String| {
+            all.iter()
+                .all(|other| other.content_id.as_ref() != Some(id))
+        };
+        if image.content_id.as_ref().is_some_and(is_new) {
+            image.source = Some(AttachmentSource { message, index });
+            all.push(image);
+        }
+    }
+    connection.execute(
+        "UPDATE messages SET attachments = ?2 WHERE id = ?1",
+        params![draft.id, to_json(&all)],
+    )?;
+    Ok(())
+}
+
+pub(super) fn outgoing_html(connection: &Connection, id: i64) -> Result<String> {
+    let (html, name, quoted): (String, Option<String>, Option<String>) = connection
+        .query_row(
+            "SELECT d.body_html, q.sender_name, q.body_html FROM messages d
+             LEFT JOIN messages q ON q.id = d.quoted_id
+              -- The text of a sent message has the quote already.
+              AND d.mailbox IN ('drafts', 'outbox')
+             WHERE d.id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .ok_or(Error::NotFound)?;
+    let quote = quoted.map_or(String::new(), |body| {
+        format!(
+            "<p>{}:</p><blockquote>{}</blockquote>",
+            ammonia::clean_text(&name.unwrap_or_default()),
+            // The recipient gets the message as it was, with its images.
+            sanitize(&body, RemoteImages::Allow, Some("cid:")).html
+        )
+    });
+    Ok(html + &quote)
+}
+
+pub(super) fn find_message(connection: &Connection, id: i64) -> Result<Message> {
     connection
         .query_row(
             &format!("SELECT {MESSAGE_COLUMNS} FROM messages WHERE id = ?1"),
@@ -449,18 +585,21 @@ fn find_message(connection: &Connection, id: i64) -> Result<Message> {
         .ok_or(Error::NotFound)
 }
 
-fn write_state(connection: &Connection, state: &MessageState) -> rusqlite::Result<usize> {
+pub(super) fn write_state(
+    connection: &Connection,
+    state: &MessageState,
+) -> rusqlite::Result<usize> {
     connection.execute(
         "UPDATE messages SET mailbox = ?2, unread = ?3, starred = ?4 WHERE id = ?1",
         params![state.id, state.mailbox, state.unread, state.starred],
     )
 }
 
-fn to_json(attachments: &[Attachment]) -> String {
+pub(super) fn to_json(attachments: &[Attachment]) -> String {
     serde_json::to_string(attachments).expect("attachments have only strings and numbers")
 }
 
-fn attachments(row: &Row<'_>, column: usize) -> rusqlite::Result<Vec<Attachment>> {
+pub(super) fn attachments(row: &Row<'_>, column: usize) -> rusqlite::Result<Vec<Attachment>> {
     let json: String = row.get(column)?;
     serde_json::from_str(&json).map_err(|error| {
         rusqlite::Error::FromSqlConversionFailure(column, Type::Text, error.into())
@@ -475,12 +614,15 @@ fn message(row: &Row<'_>) -> rusqlite::Result<Message> {
         sender_name: row.get(3)?,
         sender_address: row.get(4)?,
         recipients: row.get(5)?,
-        subject: row.get(6)?,
-        snippet: row.get(7)?,
-        received_at: row.get(8)?,
-        unread: row.get(9)?,
-        starred: row.get(10)?,
-        attachments: attachments(row, 11)?,
+        cc: row.get(6)?,
+        subject: row.get(7)?,
+        snippet: row.get(8)?,
+        received_at: row.get(9)?,
+        unread: row.get(10)?,
+        starred: row.get(11)?,
+        attachments: attachments(row, 12)?,
+        thread_id: row.get(13)?,
+        reply_to: row.get(14)?,
     })
 }
 
@@ -502,13 +644,111 @@ fn conversation(row: &Row<'_>) -> rusqlite::Result<Conversation> {
     })
 }
 
-/// Quotes every word, so that user input is never read as FTS5 syntax.
-fn fts_expression(query: &str) -> Option<String> {
-    let words: Vec<String> = query
-        .split_whitespace()
-        .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
-        .collect();
-    (!words.is_empty()).then(|| format!("{}*", words.join(" ")))
+/// Inserts a message, or updates the one with the same remote id. Returns the row id.
+pub(super) fn insert_message(
+    connection: &Connection,
+    account_id: i64,
+    message: &NewMessage,
+) -> Result<i64> {
+    let id = connection.query_row(
+        "INSERT INTO messages (account_id, remote_id, thread_id, mailbox, sender_name,
+                               sender_address, recipients, cc, subject, snippet, body_html,
+                               body_text, message_id, received_at, unread, starred, attachments, bcc,
+                               reply_to)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18,
+                 ?19)
+         ON CONFLICT (account_id, remote_id) DO UPDATE SET
+             mailbox = excluded.mailbox,
+             sender_name = excluded.sender_name,
+             sender_address = excluded.sender_address,
+             recipients = excluded.recipients,
+             cc = excluded.cc,
+             subject = excluded.subject,
+             snippet = excluded.snippet,
+             body_html = excluded.body_html,
+             body_text = excluded.body_text,
+             message_id = excluded.message_id,
+             received_at = excluded.received_at,
+             unread = excluded.unread,
+             starred = excluded.starred,
+             attachments = excluded.attachments,
+             bcc = excluded.bcc,
+             reply_to = excluded.reply_to
+         RETURNING id",
+        params![
+            account_id,
+            message.remote_id,
+            message.thread_id,
+            message.mailbox,
+            message.sender_name,
+            message.sender_address,
+            message.recipients,
+            message.cc,
+            message.subject,
+            message.snippet,
+            message.body_html,
+            plain_text(&message.body_html, SEARCHABLE_CHARACTERS),
+            message.message_id,
+            message.received_at,
+            message.unread,
+            message.starred,
+            to_json(&message.attachments),
+            message.bcc,
+            message.reply_to,
+        ],
+        |row| row.get(0),
+    )?;
+    if message.thread_id.is_empty() {
+        join_thread(
+            connection,
+            account_id,
+            id,
+            &message.message_id,
+            &message.references,
+        )?;
+    }
+    Ok(id)
+}
+
+/// Puts a message into the thread of the messages that it mentions or that mention it.
+pub(super) fn join_thread(
+    connection: &Connection,
+    account_id: i64,
+    id: i64,
+    message_id: &str,
+    references: &[String],
+) -> Result<()> {
+    let own = Some(message_id).filter(|own| !own.is_empty());
+    // The newest references are last. A few of them connect a thread as well as all.
+    let recent = references.iter().rev().take(KEPT_REFERENCES);
+    let mut insert =
+        connection.prepare_cached("INSERT OR IGNORE INTO message_refs VALUES (?1, ?2, ?3)")?;
+    for reference in own.into_iter().chain(recent.map(String::as_str)) {
+        insert.execute(params![id, account_id, reference])?;
+    }
+    let threads: Vec<String> = connection
+        .prepare_cached(
+            "SELECT m.thread_id FROM message_refs mine
+             JOIN message_refs other
+               ON other.account_id = mine.account_id AND other.reference = mine.reference
+             JOIN messages m ON m.id = other.message
+             WHERE mine.message = ?1 AND m.thread_id <> ''
+             GROUP BY m.thread_id ORDER BY min(m.id)",
+        )?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let thread = threads.first().cloned().unwrap_or_else(|| format!("t{id}"));
+    connection.execute(
+        "UPDATE messages SET thread_id = ?2 WHERE id = ?1",
+        params![id, thread],
+    )?;
+    for other in threads.iter().skip(1) {
+        connection.execute(
+            "UPDATE messages SET thread_id = ?3 WHERE account_id = ?1 AND thread_id = ?2",
+            params![account_id, other, thread],
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -690,7 +930,7 @@ mod tests {
         };
         let id = database.save_draft(&draft, 5).unwrap();
         assert!(matches!(
-            database.mark_draft_sent(id, 6),
+            database.queue_draft(id, "a@b", 6, 6),
             Err(Error::Invalid(_))
         ));
         assert_eq!(
@@ -705,7 +945,9 @@ mod tests {
         draft.id = Some(id);
         draft.to = "zoe@example.com".into();
         assert_eq!(database.save_draft(&draft, 6).unwrap(), id);
-        database.mark_draft_sent(id, 7).unwrap();
+        database.queue_draft(id, "a@b", 7, 7).unwrap();
+        let operation = database.take_operation(account, 7).unwrap().unwrap();
+        database.mark_delivered(account, &operation, 7).unwrap();
         assert!(database.draft(id).is_err());
         let messages = database.thread(&thread(account, "t"), "inbox").unwrap();
         assert_eq!(messages.len(), 2);
@@ -714,7 +956,7 @@ mod tests {
         assert!(body.contains("<blockquote><p>Hello</p>") && !body.contains("onerror"));
         // A sent message is no longer a draft, so it can be neither edited nor sent again.
         assert!(database.save_draft(&draft, 8).is_err());
-        assert!(database.mark_draft_sent(id, 8).is_err());
+        assert!(database.queue_draft(id, "a@b", 8, 8).is_err());
     }
 
     #[test]

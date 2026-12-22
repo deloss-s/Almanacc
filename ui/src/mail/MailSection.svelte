@@ -27,7 +27,7 @@
 <main class="section">
   {#if !(app.narrow && reading)}
     <div class="topbar">
-      <SearchBar label={t('mail.search')} value={mail.query} oninput={search} />
+      <SearchBar label={t('mail.search')} hint={t('mail.searchHint')} value={mail.query} oninput={search} />
     </div>
   {/if}
   <div class="content">

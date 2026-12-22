@@ -15,7 +15,7 @@
 
   let { thread, oncontextmenu }: Props = $props()
 
-  const outgoing = $derived(['sent', 'drafts'].includes(mail.mailbox) && !mail.query)
+  const outgoing = $derived(['sent', 'drafts', 'outbox'].includes(mail.mailbox) && !mail.query)
   const name = $derived(
     outgoing
       ? t('mail.to', { name: thread.recipients || '…' })
