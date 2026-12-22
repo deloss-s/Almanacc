@@ -22,6 +22,8 @@ fn main() {
         "search_servers",
         "change_folder",
         "change_calendar",
+        "export_calendar",
+        "set_task_list_visible",
         "change_task_list",
         "thread",
         "change_threads",

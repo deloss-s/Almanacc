@@ -198,6 +198,9 @@ pub trait CalendarProvider: Send + Sync {
 
     async fn delete_calendar(&self, remote_id: &str) -> Result<()>;
 
+    /// The whole calendar as an iCalendar file, with repeating events as such.
+    async fn export_calendar(&self, remote_id: &str, name: &str) -> Result<String>;
+
     /// How often to look for changes that the server does not announce.
     fn poll_interval(&self) -> Duration;
 }

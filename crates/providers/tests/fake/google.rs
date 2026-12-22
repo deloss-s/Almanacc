@@ -362,7 +362,15 @@ impl State {
         };
         let calendar = (*calendar).to_owned();
         if let ("GET", []) = (request.method.as_str(), rest) {
-            assert_eq!(request.query["singleEvents"], "true");
+            if request.query["singleEvents"] == "false" {
+                let items = self.events.iter().filter(|((of, _), (_, item))| {
+                    *of == calendar
+                        && (item["status"] != "cancelled"
+                            || item["recurringEventId"] != Value::Null)
+                });
+                let items: Vec<_> = items.map(|(_, (_, item))| item.clone()).collect();
+                return (200, json!({ "items": items }));
+            }
             let from: u64 = match request.query.get("syncToken") {
                 Some(token) => token.parse().unwrap(),
                 None => 0,

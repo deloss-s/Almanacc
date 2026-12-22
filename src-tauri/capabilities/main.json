@@ -27,6 +27,8 @@
     "allow-search-servers",
     "allow-change-folder",
     "allow-change-calendar",
+    "allow-export-calendar",
+    "allow-set-task-list-visible",
     "allow-change-task-list",
     "allow-thread",
     "allow-change-threads",

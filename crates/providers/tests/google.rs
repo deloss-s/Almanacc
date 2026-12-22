@@ -498,6 +498,10 @@ async fn events_go_both_ways() {
     assert_eq!(names, [("Mia", false), ("Work", false), ("Holidays", true)]);
     assert_eq!(app.titles(), ["Free day", "Lunch"]);
 
+    let file = app.hub.export_calendar(app.calendar("Mia").id).await;
+    let file = String::from_utf8(file.unwrap().content).unwrap();
+    assert!(file.contains("SUMMARY:Lunch") && file.contains("mailto:zoe@example.com"));
+
     // A new event, an edited one, and one that moves to another calendar.
     let new = app.save(&appointment(app.calendar("Mia").id, "Dentist"));
     let mut event = app.all_events().remove(1);

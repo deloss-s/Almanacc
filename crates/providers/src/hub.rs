@@ -10,11 +10,12 @@ use std::{
 };
 
 use almanacc_core::{
-    Error, Result, calendar, mime,
+    Error, Result, calendar,
+    mime::{self, File},
     model::{Account, AttachmentSource, CollectionChange, FolderChange, MailSettings, SyncTrigger},
     outbox,
     provider::{CalendarProvider, MailProvider, More, Services, TaskProvider},
-    query,
+    query, random_id,
     storage::{Operation, OperationKind},
     sync::now,
     tasks,
@@ -27,7 +28,8 @@ use tokio::{
 };
 
 use crate::{
-    caldav, demo,
+    caldav::{self, export},
+    demo,
     google::{self, Endpoints, gmail::Gmail},
     imap,
     profile::{Profile, Store},
@@ -580,7 +582,39 @@ impl Hub {
         Ok(())
     }
 
-    /// The same for a task list.
+    /// A whole calendar as a file. The server is asked, because this device has only a part of it,
+    /// and that without the rules of repeating events.
+    pub async fn export_calendar(&self, id: i64) -> Result<File> {
+        let store = self.profile.active()?;
+        let database = &store.database;
+        let calendars = database.calendars()?;
+        let calendar = calendars.iter().find(|calendar| calendar.id == id);
+        let calendar = calendar.ok_or(Error::NotFound)?;
+        let (account_id, remote_id) = database.calendar_place(id)?;
+        let content = match (self.connected(account_id)?, remote_id) {
+            (Some((context, services)), Some(remote_id)) => {
+                let provider = services.calendar.as_ref().ok_or(NOT_CONNECTED)?;
+                // Changes that still wait belong into the file, too.
+                context.round_of_calendar(&**provider, false).await?;
+                provider.export_calendar(&remote_id, &calendar.name).await?
+            }
+            _ => {
+                let events = database.events_of(id)?;
+                let parts = events
+                    .iter()
+                    .map(|event| export::component(&random_id(), event))
+                    .collect::<Result<Vec<_>>>()?;
+                export::file(&calendar.name, parts)
+            }
+        };
+        Ok(File {
+            name: format!("{}.ics", calendar.name),
+            kind: "text/calendar".into(),
+            content: content.into_bytes(),
+        })
+    }
+
+    /// Creates, renames or deletes a task list, like a calendar.
     pub async fn change_task_list(&self, account_id: i64, change: CollectionChange) -> Result<()> {
         let change = change.checked()?;
         let store = self.profile.active()?;

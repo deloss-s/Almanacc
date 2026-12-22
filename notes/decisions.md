@@ -185,3 +185,13 @@ following" or "all" comes later. A single date cannot move to another calendar.
 
 Radicale sends none, and the calendar account has no mail address to send them from. The editor says so as soon as
 guests are entered.
+
+## 34. An export comes from the server
+
+The device has only one year back and two ahead, with every date of a series on its own. A file made of that would
+be incomplete. *Rejected:* exporting the local copy, although it would work without a connection.
+
+## 35. A hidden task list is hidden everywhere
+
+`task_lists.visible` applies to the calendar and to the tasks panel, so that one checkbox means one thing. The switch
+of an account still concerns only the calendar.

@@ -120,6 +120,11 @@ impl Component {
         });
     }
 
+    /// Adds a finished line such as `RRULE:FREQ=DAILY`.
+    pub fn add_line(&mut self, line: &str) {
+        self.lines.push(line.replace(['\r', '\n'], ""));
+    }
+
     pub fn add(&mut self, name: &str, params: &str, value: &str) {
         self.lines.push(format!("{name}{params}:{value}"));
     }

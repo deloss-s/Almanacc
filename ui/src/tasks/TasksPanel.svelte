@@ -7,6 +7,7 @@
   import { t } from '../lib/i18n'
   import Menu, { type MenuState } from '../lib/Menu.svelte'
   import CollectionDialog, { type CollectionTask } from '../shell/CollectionDialog.svelte'
+  import { listMenu } from './menu'
   import TaskRow from './TaskRow.svelte'
   import { newTask, saveTask, tasks } from './tasks.svelte'
 
@@ -23,18 +24,14 @@
 
   function openMenu(event: MouseEvent, account: Account, item: TaskList) {
     event.preventDefault()
-    const open = (kind: CollectionTask['kind']) => () =>
-      (task = { kind, account, of: 'list', item: kind === 'create' ? undefined : item })
     menu = {
       x: event.clientX,
       y: event.clientY,
-      items: [
-        { icon: 'edit', label: t('list.edit'), run: open('edit') },
-        { icon: 'add', label: t('list.create'), run: open('create') },
-        { icon: 'trash', label: t('list.delete'), run: open('delete') },
-      ],
+      items: listMenu(account, item, (chosen) => (task = chosen)),
     }
   }
+
+  const allHidden = $derived(tasks.lists.length > 0 && !tasks.lists.some((list) => list.visible))
 </script>
 
 <section class="surface" aria-label={t('section.tasks')}>
@@ -52,9 +49,10 @@
     {/if}
   </header>
   <div class="lists">
+    {#if allHidden}<p>{t('tasks.allHidden')}</p>{/if}
     {#each app.accounts as account (account.id)}
       {const lists = $derived(tasks.lists.filter((list) => list.accountId === account.id))}
-      {#each lists as list (list.id)}
+      {#each lists.filter((list) => list.visible) as list (list.id)}
         {const items = $derived(tasks.items.filter((task) => task.listId === list.id))}
         {const done = $derived(items.filter((task) => task.completed))}
         <h2 class="panel-title" oncontextmenu={(event) => openMenu(event, account, list)}>

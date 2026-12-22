@@ -282,5 +282,8 @@
   "collection.name": "Name, in {account}",
   "collection.deleteAll": "“{name}” will be deleted on the server with everything in it: events and tasks.",
   "account.url": "Server address",
-  "calendar.noInvitations": "This server sends no invitations. Tell the guests yourself."
+  "calendar.noInvitations": "This server sends no invitations. Tell the guests yourself.",
+  "calendar.export": "Export calendar",
+  "calendar.exporting": "Exporting “{name}”…",
+  "tasks.allHidden": "All lists are hidden. Tick them in the side panel of the calendar."
 }

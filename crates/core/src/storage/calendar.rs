@@ -134,6 +134,18 @@ impl Database {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Everything in a calendar that is on this device, also if the calendar is hidden.
+    pub fn events_of(&self, calendar_id: i64) -> Result<Vec<Event>> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(&format!(
+            "SELECT {EVENT_COLUMNS} FROM events e
+             WHERE e.calendar_id = ?1 AND e.change IS NOT 'delete'
+             ORDER BY coalesce(e.start_date, date(e.starts_at, 'unixepoch')), e.id"
+        ))?;
+        let rows = statement.query_map([calendar_id], event)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Creates or updates an event for the user and returns its id. An event that was deleted
     /// meanwhile is created again.
     pub fn save_event(&self, event: &Event, now: Timestamp) -> Result<i64> {

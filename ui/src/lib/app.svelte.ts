@@ -167,7 +167,9 @@ export function problemText(problem: string, kind: string): string {
 }
 
 export const mailAccounts = () => accountsWith(app.accounts, "mail");
-export const calendarAccounts = () => accountsWith(app.accounts, "calendar");
+/** The accounts with something for the calendar, be it only tasks. */
+export const calendarAccounts = () =>
+  app.accounts.filter((item) => item.calendar === true || item.tasks === true);
 
 export const sections = () => sectionsFor(app.accounts);
 

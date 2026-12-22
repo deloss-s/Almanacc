@@ -110,6 +110,7 @@ Panel widths and collapsed states persist between launches.
 ### 4.4 Calendar
 
 - **Section panel:** "New event" button, mini month, and calendars grouped by account with checkboxes and colors that the user can change.
+- **Export:** save a calendar as an `.ics` file from its context menu.
 - **Managing calendars:** create, rename and delete calendars of an account from the context menu.
 - **Views:** Day, Week, Month, Agenda. "Today" button and a current-time line.
 - **Editing:** click or drag to create, drag to move, drag edges to resize, quick popover, and a full editor.
@@ -121,7 +122,7 @@ Panel widths and collapsed states persist between launches.
 ### 4.5 Tasks panel
 
 - Lists from every account that supports tasks, grouped by account. For CalDAV, each collection that supports `VTODO` is a list.
-- Create, rename and delete lists.
+- Create, rename and delete lists. Hide lists with checkboxes below the calendars of the account.
 - Add, edit, complete, reopen, delete, reorder where supported. Completed tasks are collapsed.
 - Fields: title, notes, due date, priority and subtasks where supported.
 - Hide fields that the provider does not support. For example, the Google Tasks API returns a due date without a time.

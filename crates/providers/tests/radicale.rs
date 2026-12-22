@@ -299,6 +299,24 @@ async fn events_go_both_ways_without_losses() {
     app.sync().await;
     assert_eq!(app.events().len(), 5);
 
+    // The file has the series as such, and nothing is lost.
+    let file = app
+        .hub
+        .export_calendar(app.event("Lunch").calendar_id)
+        .await
+        .unwrap();
+    assert!(file.name.ends_with(".ics"));
+    let file = String::from_utf8(file.content).unwrap();
+    for (line, count) in [
+        ("BEGIN:VCALENDAR", 1),
+        ("BEGIN:VEVENT", 2),
+        ("RRULE:FREQ=DAILY;COUNT=4", 1),
+        ("X-MINE:yes", 1),
+        ("BEGIN:VTIMEZONE", 1),
+    ] {
+        assert_eq!(file.matches(line).count(), count, "{line}\n{file}");
+    }
+
     // Only what was changed is different on the server.
     let mut event = app.event("Lunch");
     event.title = "Late lunch".into();

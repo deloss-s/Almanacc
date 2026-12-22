@@ -54,7 +54,7 @@ impl Database {
     pub fn task_lists(&self) -> Result<Vec<TaskList>> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT id, account_id, name FROM task_lists
+            "SELECT id, account_id, name, visible FROM task_lists
              WHERE account_id IN (SELECT id FROM accounts WHERE tasks)
              ORDER BY account_id, id",
         )?;
@@ -63,18 +63,27 @@ impl Database {
                 id: row.get(0)?,
                 account_id: row.get(1)?,
                 name: row.get(2)?,
+                visible: row.get(3)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// All tasks: open ones by due date, then those without a date.
+    pub fn set_task_list_visible(&self, id: i64, visible: bool) -> Result<()> {
+        self.lock().execute(
+            "UPDATE task_lists SET visible = ?2 WHERE id = ?1",
+            params![id, visible],
+        )?;
+        Ok(())
+    }
+
+    /// All tasks of visible lists: open ones by due date, then those without a date.
     pub fn tasks(&self) -> Result<Vec<Task>> {
         let connection = self.lock();
         let mut statement = connection.prepare(&format!(
             "SELECT {TASK_COLUMNS} FROM tasks t JOIN task_lists l ON l.id = t.list_id
              JOIN accounts a ON a.id = l.account_id
-             WHERE a.tasks AND t.change IS NOT 'delete'
+             WHERE a.tasks AND l.visible AND t.change IS NOT 'delete'
              ORDER BY t.list_id, t.completed, t.due_date IS NULL, t.due_date, t.id"
         ))?;
         let rows = statement.query_map([], task)?;
@@ -231,5 +240,31 @@ mod tests {
         assert_eq!(titles(), ["Later", "Someday", "Soon"]);
         database.delete_task(soon.id.unwrap(), 0).unwrap();
         assert_eq!(titles().len(), 2);
+    }
+
+    #[test]
+    fn a_hidden_list_keeps_its_tasks() {
+        let database = Database::open_in_memory().unwrap();
+        let account = database
+            .ensure_account("demo", "Me", "me@example.com", "#000000")
+            .unwrap();
+        database
+            .set_services(account, None, None, Some(true))
+            .unwrap();
+        let list_id = database.add_task_list(account, "Home").unwrap();
+        let task = Task {
+            id: None,
+            list_id,
+            title: "Milk".into(),
+            notes: String::new(),
+            due_date: None,
+            completed: false,
+        };
+        database.save_task(&task, 0).unwrap();
+        for visible in [false, true] {
+            database.set_task_list_visible(list_id, visible).unwrap();
+            assert_eq!(database.task_lists().unwrap()[0].visible, visible);
+            assert_eq!(database.tasks().unwrap().len(), usize::from(visible));
+        }
     }
 }
