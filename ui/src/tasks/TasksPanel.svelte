@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Account, TaskList } from '../lib/api'
   import { lacks } from '../lib/accounts'
-  import { accountTitle, app } from '../lib/app.svelte'
+  import { accountTitle, app, tasksApart } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
@@ -36,11 +36,11 @@
 
 <section class="surface" aria-label={t('section.tasks')}>
   <header>
-    {#if app.narrow}
+    {#if tasksApart()}
       <IconButton icon="menu" label={t('panel.toggle')} onclick={() => (app.drawerOpen = true)} />
     {/if}
     <h1>{t('section.tasks')}</h1>
-    {#if !app.narrow}
+    {#if !tasksApart()}
       <IconButton
         icon="close"
         label={t('tasks.hide')}
@@ -204,7 +204,7 @@
     cursor: pointer;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     input {
       height: 48px;
       font-size: 16px;

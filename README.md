@@ -360,6 +360,7 @@ delete the app and the folder above. On Android, uninstalling is enough.
 | "The certificate of the server is not trusted" | See [Your own certificate](#6-self-hosted-mail). If you did not change the certificate, find out why it changed before you trust it. |
 | macOS asks for access to the keychain after an update | The app is not signed by a registered developer, so every new build looks like another app. Allow it, or remove the account and add it again. |
 | "The message may or may not have arrived" | The connection broke before the server confirmed it, and the message is not in Sent. The app never repeats it by itself and puts it back in Drafts. Ask the recipient, or send it again. |
+| Android says "No connection" for a server at home | Android 17 lets apps use your own network only with your permission. Allow **Nearby devices** in the Android settings under **Apps → Almanacc → Permissions**. Outside your home you also need your VPN. |
 | New demo mail does not appear on Android | Open the app once after installing it. Android starts background checks only after that. |
 
 ## 11. Development

@@ -127,7 +127,7 @@
     text-align: start;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .title {
       height: 48px;
     }

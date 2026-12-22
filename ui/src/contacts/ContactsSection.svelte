@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { account, app } from '../lib/app.svelte'
+  import { account, app, listWidth } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
@@ -46,7 +46,7 @@
     <section
       class={['surface people', { hidden: reading }]}
       aria-label={t('section.contacts')}
-      style:width={app.medium ? '100%' : `${app.prefs.listWidth}px`}
+      style:width={listWidth()}
     >
       {#each groups as group (group.letter)}
         <h2>{group.letter}</h2>
@@ -191,7 +191,7 @@
     font-size: 13px;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .people {
       /* Room for the button above the last row. */
       padding-bottom: 88px;

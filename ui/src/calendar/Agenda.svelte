@@ -130,7 +130,7 @@
     padding: 4px;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .agenda {
       padding: 0 12px 88px;
     }

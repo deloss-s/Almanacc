@@ -233,7 +233,8 @@
   .app {
     display: flex;
     height: 100%;
-    padding: 0 10px 10px 0;
+    /* Android reports the bars of the system. On a computer both are 0. */
+    padding: var(--inset-top) 10px max(10px, var(--inset-bottom)) 0;
   }
 
   .app :global(> .section) {
@@ -305,7 +306,7 @@
     color: var(--text-2);
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .app {
       flex-direction: column-reverse;
       padding: 0;

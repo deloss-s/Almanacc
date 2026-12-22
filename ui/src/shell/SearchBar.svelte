@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../lib/app.svelte'
+  import { app, hasDrawer } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
@@ -15,7 +15,7 @@
   let { label, hint, value, oninput }: Props = $props()
 
   function togglePanel() {
-    if (app.narrow) app.drawerOpen = true
+    if (hasDrawer()) app.drawerOpen = true
     else app.prefs.panelOpen = !app.prefs.panelOpen
   }
 </script>

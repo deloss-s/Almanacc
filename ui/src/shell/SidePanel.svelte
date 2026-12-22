@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { app, openSection } from '../lib/app.svelte'
+  import { app, openSection, hasDrawer } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
@@ -10,19 +10,21 @@
   let { label, children }: { label: string; children: Snippet } = $props()
 
   backCloses(
-    () => app.drawerOpen,
+    () => hasDrawer() && app.drawerOpen,
     () => (app.drawerOpen = false),
   )
 </script>
 
-<!-- The section panel: beside the content on a computer, a drawer on a phone. -->
-{#if app.narrow}
+<!-- The section panel: beside the content on a computer, a drawer on a phone or tablet. -->
+{#if hasDrawer()}
   {#if app.drawerOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="scrim" onclick={() => (app.drawerOpen = false)}></div>
     <aside class="drawer" aria-label={label}>
       <div class="brand"><Wordmark /></div>
       <div class="scroll">{@render children()}</div>
+      <!-- On a wider screen the rail has these. -->
+      {#if app.narrow}
       <button type="button" class="nav-item" onclick={() => openSection('accounts')}>
         <Icon name="people" size={20} />
         <span class="label">{t('settings.accounts')}</span>
@@ -38,6 +40,7 @@
         <Icon name="settings" size={20} />
         <span class="label">{t('settings.title')}</span>
       </button>
+      {/if}
     </aside>
   {/if}
 {:else if app.prefs.panelOpen}

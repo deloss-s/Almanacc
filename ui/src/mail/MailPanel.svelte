@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Account } from '../lib/api'
-  import { app, mailAccounts } from '../lib/app.svelte'
+  import { app, mailAccounts, hasDrawer } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import type { IconName } from '../lib/icons'
   import { t } from '../lib/i18n'
@@ -52,7 +52,7 @@
 {/snippet}
 
 <SidePanel label={t('mail.places')}>
-  {#if !app.narrow}
+  {#if !hasDrawer()}
     <button type="button" class="new-button" onclick={compose}>
       <Icon name="edit" />
       {t('mail.compose')}
@@ -90,7 +90,7 @@
     font-size: 12px;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     nav {
       margin-top: 0;
     }

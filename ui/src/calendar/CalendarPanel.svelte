@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { app, attempt, accountTitle, calendarAccounts, reload, showSnackbar } from '../lib/app.svelte'
+  import { app, attempt, accountTitle, calendarAccounts, reload, showSnackbar, hasDrawer } from '../lib/app.svelte'
   import { chooseFiles, importFiles } from '../lib/files'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -100,7 +100,7 @@
 {/snippet}
 
 <SidePanel label={t('calendar.calendars')}>
-  {#if !app.narrow}
+  {#if !hasDrawer()}
     <button type="button" class="new-button" onclick={() => edit(newEvent())}>
       <Icon name="add" />
       {t('calendar.new')}

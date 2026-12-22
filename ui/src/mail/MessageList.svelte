@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import * as api from '../lib/api'
-  import { account, accountTitle, app, attempt, showSnackbar, mailAccounts } from '../lib/app.svelte'
+  import { account, accountTitle, app, attempt, showSnackbar, mailAccounts, hasDrawer } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -71,7 +71,7 @@
     event.preventDefault()
     if (local) return
     const id = key(thread)
-    if (app.narrow) {
+    if (hasDrawer()) {
       // A long press starts the selection.
       if (!mail.checked.includes(id)) mail.checked = [...mail.checked, id]
       return
@@ -116,7 +116,7 @@
 
   function ontouchmove(event: TouchEvent) {
     const y = event.touches[0]?.clientY ?? 0
-    if (scrollTop > 0 || !app.narrow) pullStart = undefined
+    if (scrollTop > 0 || !hasDrawer()) pullStart = undefined
     else pull = Math.max(0, Math.min(PULL * 1.4, (y - (pullStart ??= y)) / 2))
   }
 
@@ -287,7 +287,7 @@
     }
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .rows {
       padding-bottom: 88px;
     }

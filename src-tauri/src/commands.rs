@@ -21,6 +21,7 @@ use almanacc_core::{
 use almanacc_providers::{
     discover,
     hub::{AccountInput, Event as HubEvent, Hub, WantedServices},
+    local,
     profile::{AppSettings, Profile},
 };
 use percent_encoding::percent_decode_str;
@@ -29,6 +30,7 @@ use tauri::{
     AppHandle, State,
     ipc::{Channel, InvokeBody, Request},
 };
+use tauri_plugin_almanacc_android::allow_local_network;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{app::MAIL_SCHEME, attachments, mail_frame};
@@ -253,11 +255,25 @@ pub fn export_settings(
 
 #[tauri::command]
 pub async fn import_settings(
+    app: AppHandle,
     hub: HubState<'_>,
     file: String,
     password: String,
 ) -> CommandResult<Imported> {
-    Ok(hub.import_settings(&file, &password)?)
+    let imported = hub.import_settings(&file, &password)?;
+    open_local_network(&app, &hub).await?;
+    Ok(imported)
+}
+
+/// Asks for access to the user's own network if an account needs it, and starts again with it.
+pub async fn open_local_network(app: &AppHandle, hub: &Hub) -> almanacc_core::Result<()> {
+    if cfg!(target_os = "android") && hub.has_local_server().await? {
+        let answer = allow_local_network(app).await;
+        if answer.asked && answer.allowed {
+            hub.restart()?;
+        }
+    }
+    Ok(())
 }
 
 /// Suggests servers for an address.
@@ -275,8 +291,18 @@ pub async fn discover_mail(kind: String, address: String) -> MailSettings {
 #[tauri::command]
 pub async fn save_account(
     hub: HubState<'_>,
+    app: AppHandle,
     account: AccountInput,
 ) -> CommandResult<AccountResult> {
+    if local::has_local_server(&account.settings).await && !allow_local_network(&app).await.allowed
+    {
+        return Ok(AccountResult::Failed {
+            reason:
+                "this server is in your own network, and Android does not let Almanacc use it. \
+                     Allow “Nearby devices” in the Android settings of the app"
+                    .into(),
+        });
+    }
     Ok(match hub.save_account(account).await {
         Ok(id) => AccountResult::Saved { id },
         Err(Error::Certificate { host, fingerprint }) => {

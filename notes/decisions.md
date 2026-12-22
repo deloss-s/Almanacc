@@ -241,3 +241,17 @@ a client of the type Android, for which Google allows no such return. *Not teste
 
 The background check runs in the process of the window. If the window has started its accounts, the check only wakes
 them up. If the check came first, the window waits for it. Two at a time could send a message twice.
+
+## 44. The app asks for the local network only when a server is there
+
+Android 17 blocks connections to private addresses for apps that target it, and they only time out. The app looks up
+the servers of an account and asks for `ACCESS_LOCAL_NETWORK` when one has a private address: before it saves an
+account, after an import, and at the start. *Rejected:* asking everybody, and an older target version, which only
+delays the question. Tested on Android 16 with `RESTRICT_LOCAL_NETWORK` and its older permission, not on Android 17.
+
+## 45. An open foldable phone has a layout of its own
+
+The Galaxy Z Fold 8 has about 520 × 820 CSS pixels closed and 1020 × 770 open. Closed it gets the phone layout. With
+a touch screen wider than 600 pixels the rail stays, the side panel is a drawer, and from 840 pixels on the list and
+the message are side by side. Upright, the tasks have a screen of their own. Opening the phone changes the density
+too, so `MainActivity` handles that itself. Otherwise Android would start the window again and lose a draft.

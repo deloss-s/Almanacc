@@ -6,6 +6,7 @@ pub mod discover;
 pub mod google;
 pub mod hub;
 pub mod imap;
+pub mod local;
 pub mod profile;
 pub mod secrets;
 mod smtp;

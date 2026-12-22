@@ -454,7 +454,7 @@
     background: inherit;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .head {
       grid-template-columns: 52px repeat(var(--days), minmax(0, 1fr));
       padding-right: 4px;

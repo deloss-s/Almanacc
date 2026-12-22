@@ -38,10 +38,19 @@ interface Snackbar {
   action?: { label: string; run: () => unknown };
 }
 
-/** Below this width the app uses the phone layout. */
-const narrow = window.matchMedia("(max-width: 720px)");
-/** Below this width the list and the message do not fit side by side. */
-const medium = window.matchMedia("(max-width: 1080px)");
+/** The phone layout. A foldable phone that is open is wider. The styles use the same condition. */
+const narrow = window.matchMedia(
+  "(max-width: 600px), (max-width: 720px) and (pointer: fine)",
+);
+/**
+ * The list and the message do not fit side by side. With fingers the side panel is a drawer, so
+ * they fit earlier.
+ */
+const medium = window.matchMedia(
+  "(max-width: 840px), (max-width: 1080px) and (pointer: fine)",
+);
+/** Fingers instead of a mouse, on a screen that is not huge. */
+const touch = window.matchMedia("(pointer: coarse) and (max-width: 1280px)");
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
 
 export const app = $state({
@@ -50,6 +59,7 @@ export const app = $state({
   prefs: structuredClone(defaults),
   narrow: narrow.matches,
   medium: medium.matches,
+  touch: touch.matches,
   systemDark: dark.matches,
   drawerOpen: false,
   settingsOpen: false,
@@ -67,7 +77,18 @@ export const app = $state({
 
 narrow.addEventListener("change", (event) => (app.narrow = event.matches));
 medium.addEventListener("change", (event) => (app.medium = event.matches));
+touch.addEventListener("change", (event) => (app.touch = event.matches));
 dark.addEventListener("change", (event) => (app.systemDark = event.matches));
+
+/** The side panel opens over the content instead of beside it. */
+export const hasDrawer = () => app.narrow || app.touch;
+/** The tasks have a screen of their own instead of a place beside the calendar. */
+export const tasksApart = () => app.narrow || (app.touch && app.medium);
+/** The width of a list beside what is open. It leaves room on a foldable phone. */
+export const listWidth = () =>
+  app.medium
+    ? "100%"
+    : `min(${app.prefs.listWidth}px, ${app.touch ? 42 : 100}%)`;
 
 let hideTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -187,7 +208,7 @@ export function currentSection(): Section {
   if (section === "accounts") return section;
   // The tasks have a screen of their own only on a phone.
   if (section === "tasks" && available.tasks)
-    return app.narrow ? section : "calendar";
+    return tasksApart() ? section : "calendar";
   if (section !== "tasks" && available[section]) return section;
   if (available.mail) return "mail";
   if (available.calendar) return "calendar";

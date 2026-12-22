@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app } from '../lib/app.svelte'
+  import { app, listWidth } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
@@ -34,7 +34,7 @@
     <!-- The list stays in the page while a message covers it, so that its position is kept. -->
     <div
       class={['list', { hidden: reading }]}
-      style:width={app.medium ? '100%' : `${app.prefs.listWidth}px`}
+      style:width={listWidth()}
     >
       <MessageList />
     </div>
