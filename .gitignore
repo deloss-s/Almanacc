@@ -1,0 +1,24 @@
+# Secrets: never commit
+client_secret*.json
+.env*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+keystore.properties
+key.properties
+
+# Build output
+/target/
+node_modules/
+dist/
+*.apk
+*.aab
+
+# Local data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.DS_Store

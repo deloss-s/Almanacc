@@ -1,0 +1,33 @@
+[package]
+name = "almanacc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "almanacc_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Replaces the app with the hostile mail test. See docs/html-mail.md.
+mail-probe = []
+
+[dependencies]
+almanacc-core.workspace = true
+almanacc-providers.workspace = true
+serde.workspace = true
+tauri = { version = "2.13", features = [] }
+tauri-plugin-almanacc-android = { path = "../plugins/android" }
+tauri-plugin-opener = "2.7"
+tokio.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+thiserror.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[lints]
+workspace = true

@@ -1,0 +1,64 @@
+# Format, lint and test on every push. Installers are built by hand on a Mac: see
+# "Development" in README.md.
+name: check
+
+on:
+  push:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: docker
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+    steps:
+      # Clone from our own Forgejo instead of actions/checkout, which the runner
+      # would download from data.forgejo.org.
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: No secrets in the repository
+        run: |
+          if git ls-files | grep -E '(^|/)(client_secret.*\.json|\.env|keystore\.properties|key\.properties)$|\.(jks|keystore|p12|pfx)$'; then
+            echo "A secret file is committed" && exit 1
+          fi
+
+      - name: Install tools
+        run: |
+          set -eu
+          apt-get update -q
+          apt-get install -qy build-essential libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev
+          npx --yes n 24
+          curl -fsS https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install packages
+        run: npm ci
+
+      # The Tauri crate embeds the built UI, so this runs before the Rust steps.
+      - name: Check the UI
+        run: |
+          npm run check
+          npm run lint
+          npm test
+          npm run build
+
+      - name: Check the Rust code
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo clippy -p almanacc --features mail-probe --locked -- -D warnings
+
+      - name: Test the Rust code
+        run: cargo test --workspace --locked
