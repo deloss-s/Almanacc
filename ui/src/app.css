@@ -254,6 +254,38 @@ textarea,
   transform: translateY(-0.5px) rotate(45deg);
 }
 
+[role="switch"] {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  margin: 0;
+  border: 2px solid var(--outline);
+  border-radius: 14px;
+  appearance: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+[role="switch"]::after {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: 16px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform 0.15s var(--ease);
+}
+
+[role="switch"]:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+[role="switch"]:checked::after {
+  background: var(--on-primary);
+  transform: translateX(20px);
+}
+
 .panel-title {
   display: flex;
   align-items: center;
@@ -296,6 +328,10 @@ textarea,
   background: transparent;
   color: var(--text);
   font-size: 14px;
+}
+
+.field > :disabled {
+  opacity: 0.6;
 }
 
 .field > textarea {

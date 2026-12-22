@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte'
   import * as api from '../lib/api'
-  import { app, attempt } from '../lib/app.svelte'
+  import { app, attempt, showSnackbar } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import type { IconName } from '../lib/icons'
@@ -9,6 +9,7 @@
   import { backCloses } from '../lib/layers.svelte'
   import AddressField from './AddressField.svelte'
   import { discard, mail, persist, refresh, send } from './mail.svelte'
+  import { addressOf, people } from './people'
 
   let { draft }: { draft: api.Draft } = $props()
 
@@ -20,6 +21,8 @@
   let form = $state<HTMLFormElement>()
   let files = $state<HTMLInputElement>()
   let saved = content()
+  /** Files that are being copied into the app. */
+  let adding = $state(0)
 
   const quote = $derived(
     showQuote && draft.quotedId !== null ? api.messageFrame(draft.quotedId, false) : undefined,
@@ -78,8 +81,49 @@
     () => void close(),
   )
 
-  function attach(list: FileList | undefined | null) {
-    for (const file of list ?? []) draft.attachments.push({ name: file.name, size: file.size })
+  /** Larger images are attached, because the text is saved after every pause in typing. */
+  const INLINE_IMAGE = 3_000_000
+
+  async function attach(list: FileList | undefined | null) {
+    const target = draft
+    // The list is emptied as soon as the event is over.
+    const files = [...(list ?? [])]
+    adding += files.length
+    for (const file of files) {
+      await attempt(async () => {
+        const content = new Uint8Array(await file.arrayBuffer())
+        target.attachments.push(await api.attachFile(file.name, content))
+      })
+      adding -= 1
+    }
+  }
+
+  function paste(event: ClipboardEvent) {
+    const files = event.clipboardData?.files
+    if (!files?.length) return
+    event.preventDefault()
+    const image = files[0]
+    const isInline = /^image\/(png|jpeg|gif|webp)$/.test(image?.type ?? '')
+    if (files.length > 1 || !image || !isInline || image.size > INLINE_IMAGE) {
+      void attach(files)
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      editor?.focus()
+      document.execCommand('insertImage', false, String(reader.result))
+    }
+    reader.readAsDataURL(image)
+  }
+
+  /** Another account cannot download the files that a forwarded message has. */
+  async function fetchSources() {
+    if (app.info?.demoMode) return
+    const messages = draft.attachments.flatMap((file) =>
+      file.source && !file.file ? [file.source.message] : [],
+    )
+    if (draft.quotedId !== null) messages.push(draft.quotedId)
+    for (const id of new Set(messages)) await attempt(() => api.fetchMessage(id))
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -89,8 +133,11 @@
   }
 
   async function submit() {
-    if (draft.to.trim()) await send(draft)
-    else form?.querySelector('input')?.focus()
+    const list = [draft.to, draft.cc, draft.bcc].flatMap(people)
+    const wrong = list.find((person) => !/^[^\s@]+@[^\s@]+$/.test(addressOf(person)))
+    if (wrong) showSnackbar({ text: t('composer.noAddress', { text: wrong }) })
+    else if (list.length === 0) form?.querySelector('input')?.focus()
+    else if (adding === 0) await send(draft)
   }
 </script>
 
@@ -112,7 +159,7 @@
   ondrop={(event) => {
     event.preventDefault()
     dragging = false
-    attach(event.dataTransfer?.files)
+    void attach(event.dataTransfer?.files)
   }}
 >
   <header>
@@ -123,7 +170,7 @@
   <div class="fields">
     <label class="line">
       <span>{t('composer.from')}</span>
-      <select bind:value={draft.accountId}>
+      <select bind:value={draft.accountId} onchange={fetchSources}>
         {#each app.accounts as account (account.id)}
           <option value={account.id}>{account.name} · {account.address}</option>
         {/each}
@@ -156,11 +203,7 @@
       aria-multiline="true"
       aria-label={t('message.body')}
       oninput={(event) => (draft.html = event.currentTarget.innerHTML)}
-      onpaste={(event) => {
-        if (!event.clipboardData?.files.length) return
-        event.preventDefault()
-        attach(event.clipboardData.files)
-      }}
+      onpaste={paste}
     ></div>
     {#if draft.quotedId !== null}
       <button
@@ -201,8 +244,8 @@
     </ul>
   {/if}
   <footer>
-    <button type="submit" class="button filled"><Icon name="send" size={18} />{t('composer.send')}</button>
-    <span class="space"></span>
+    <button type="submit" class="button filled" disabled={adding > 0}><Icon name="send" size={18} />{t('composer.send')}</button>
+    <span class="space adding" role="status">{adding > 0 ? t('composer.attaching') : ''}</span>
     {#each tools as tool (tool.command)}
       <!-- Keep the selection in the text while a tool is pressed. -->
       <span role="presentation" onpointerdown={(event) => event.preventDefault()}>
@@ -223,7 +266,7 @@
       multiple
       hidden
       onchange={(event) => {
-        attach(event.currentTarget.files)
+        void attach(event.currentTarget.files)
         event.currentTarget.value = ''
       }}
     />
@@ -315,6 +358,10 @@
     overflow-wrap: anywhere;
   }
 
+  .editor :global(img) {
+    max-width: 100%;
+  }
+
   .editor :global(ul) {
     padding-left: 24px;
     list-style: disc;
@@ -371,6 +418,11 @@
     display: flex;
     align-items: center;
     padding: 10px 16px 18px 20px;
+  }
+
+  .adding {
+    padding-left: 12px;
+    color: var(--text-2);
   }
 
   .space {

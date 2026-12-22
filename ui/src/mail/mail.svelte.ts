@@ -3,11 +3,13 @@ import { account, app, attempt, showSnackbar } from "../lib/app.svelte";
 import { formats, t, type MessageKey } from "../lib/i18n";
 import { fromSeconds } from "../lib/dates";
 import type { IconName } from "../lib/icons";
+import { answerTo, type ReplyKind } from "./people";
 
 export const PLACES: { id: string; icon: IconName; label: MessageKey }[] = [
   { id: "inbox", icon: "inbox", label: "mail.inbox" },
   { id: "starred", icon: "starOutline", label: "mail.starred" },
   { id: "drafts", icon: "draft", label: "mail.drafts" },
+  { id: "outbox", icon: "outbox", label: "mail.outbox" },
   { id: "sent", icon: "send", label: "mail.sent" },
   { id: "archive", icon: "archive", label: "mail.archive" },
   { id: "spam", icon: "spam", label: "mail.spam" },
@@ -27,6 +29,10 @@ export const mail = $state({
   query: "",
   list: [] as api.Conversation[],
   complete: false,
+  /** The servers have no older mail for this list, or they cannot be asked now. */
+  exhausted: false,
+  /** What the servers do for a search. */
+  serverSearch: undefined as "running" | "failed" | undefined,
   loading: true,
   checked: [] as string[],
   open: undefined as api.Conversation | undefined,
@@ -55,11 +61,11 @@ export const unread = (mailbox: string, accountId: number | null = null) =>
 
 let request = 0;
 
-/** Loads the list again, as many rows as it had before. */
-export async function refresh() {
+/** Loads the list again, with as many rows as it had before and some more. */
+export async function refresh(more = 0) {
   const current = ++request;
   const query = mail.query.trim();
-  const limit = Math.max(PAGE, mail.list.length);
+  const limit = Math.max(PAGE, mail.list.length + more);
   const [list, counts, folders] = await Promise.all([
     query
       ? api.searchMessages(query, PAGE * 5)
@@ -79,7 +85,11 @@ export async function refresh() {
 }
 
 export async function loadMore() {
-  if (mail.complete || mail.loading) return;
+  if (mail.loading) return;
+  if (mail.complete) {
+    await loadOlder();
+    return;
+  }
   mail.loading = true;
   const current = request;
   const more = await api.conversations(
@@ -95,6 +105,26 @@ export async function loadMore() {
   mail.complete = more.length < PAGE;
 }
 
+/** Asks the servers for older mail when all local mail is in the list. */
+async function loadOlder() {
+  if (mail.exhausted || mail.query.trim()) return;
+  mail.loading = true;
+  const { mailbox, accountId } = mail;
+  const isSame = () =>
+    mail.mailbox === mailbox && mail.accountId === accountId && !mail.query;
+  try {
+    const count = await api.loadOlder(mailbox, accountId);
+    if (!isSame()) return;
+    if (count > 0) await refresh(PAGE);
+    else mail.exhausted = true;
+  } catch {
+    // The account itself shows what is wrong with its server.
+    if (isSame()) mail.exhausted = true;
+  } finally {
+    if (isSame()) mail.loading = false;
+  }
+}
+
 export function show(mailbox: string, accountId: number | null = null) {
   Object.assign(mail, {
     mailbox,
@@ -104,16 +134,42 @@ export function show(mailbox: string, accountId: number | null = null) {
     checked: [],
     open: undefined,
     loading: true,
+    exhausted: false,
+    serverSearch: undefined,
   });
   app.drawerOpen = false;
-  void attempt(refresh);
+  void attempt(() => refresh());
 }
 
 export function search(query: string) {
   mail.query = query;
   mail.open = undefined;
   mail.checked = [];
-  void attempt(refresh);
+  mail.exhausted = false;
+  void attempt(() => refresh());
+  clearTimeout(searchTimer);
+  mail.serverSearch = undefined;
+  if (query.trim().length < 2) return;
+  searchTimer = setTimeout(() => void searchServers(query), 600);
+}
+
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Adds results from the servers to the local ones. */
+async function searchServers(query: string) {
+  mail.serverSearch = "running";
+  let failed = false;
+  let found: number;
+  try {
+    found = await api.searchServers(query);
+  } catch {
+    failed = true;
+    // Other accounts may have found something.
+    found = 1;
+  }
+  if (mail.query !== query) return;
+  mail.serverSearch = failed ? "failed" : undefined;
+  if (found > 0) await attempt(() => refresh());
 }
 
 /** Search finds mail everywhere, so its rows are treated like those of the whole account. */
@@ -131,6 +187,10 @@ export async function open(thread: api.Conversation | undefined) {
     await attempt(
       async () => (mail.composer = await api.draft(thread.messageId)),
     );
+    return;
+  }
+  if (thread && mail.mailbox === "outbox" && !mail.query.trim()) {
+    await takeBack(thread.messageId);
     return;
   }
   // An answer must never go to a message of the thread that was open before.
@@ -243,36 +303,28 @@ export function compose() {
   };
 }
 
-export type ReplyKind = "reply" | "replyAll" | "forward";
-
 /** Answers a message from the account that received it. */
 export function answer(message: api.Message, kind: ReplyKind) {
-  const own = account(message.accountId)?.address;
-  const isOwn = message.senderAddress === own;
-  const others = message.recipients.split(",").map((item) => item.trim());
+  const own = account(message.accountId)?.address ?? "";
   const prefix = kind === "forward" ? "Fwd: " : "Re: ";
   const subject = message.subject.replace(/^((re|fwd?):\s*)+/i, "");
   mail.composer = {
     id: null,
     accountId: message.accountId,
-    to:
-      kind === "forward"
-        ? ""
-        : isOwn
-          ? message.recipients
-          : message.senderAddress,
-    cc:
-      kind === "replyAll" && !isOwn
-        ? others
-            .filter(
-              (item) => item && item !== own && item !== message.senderAddress,
-            )
-            .join(", ")
-        : "",
+    ...answerTo(message, kind, own),
     bcc: "",
     subject: prefix + subject,
     html: signature(message.accountId),
-    attachments: kind === "forward" ? [...message.attachments] : [],
+    attachments:
+      kind === "forward"
+        ? message.attachments
+            .map((file, index) => ({
+              ...file,
+              source: file.source ?? { message: message.id, index },
+            }))
+            // Images inside the text come with the quoted message.
+            .filter((file) => !file.content_id)
+        : [],
     quotedId: message.id,
   };
 }
@@ -318,32 +370,30 @@ export async function send(draft: api.Draft) {
   if (!(await persist(draft)) || draft.id === null) return;
   const { id } = draft;
   mail.composer = undefined;
-  await attempt(refresh);
   const seconds = app.prefs.undoSendSeconds;
-  // Until the timer ends the message is an ordinary draft, so closing the app loses nothing.
-  const timer = setTimeout(
-    () =>
-      attempt(async () => {
-        await api.sendDraft(id);
-        app.revision += 1;
-        showSnackbar({ text: t("composer.sent") });
-      }),
-    seconds * 1000,
-  );
+  // The core sends it after the delay, even when this window is closed or the app restarts.
+  if (!(await attempt(() => api.sendDraft(id, seconds)))) return;
+  await attempt(() => refresh());
   if (seconds === 0) return;
   showSnackbar(
     {
       text: t("composer.sending"),
       action: {
         label: t("action.undo"),
-        run: () => {
-          clearTimeout(timer);
-          return attempt(async () => (mail.composer = await api.draft(id)));
-        },
+        run: () => takeBack(id),
       },
     },
     seconds,
   );
+}
+
+/** Opens a message from the outbox for editing, unless it is on its way already. */
+async function takeBack(id: number) {
+  await attempt(async () => {
+    if (await api.cancelSend(id)) mail.composer = await api.draft(id);
+    else showSnackbar({ text: t("composer.tooLate") });
+    await refresh();
+  });
 }
 
 export const fullDate = (message: api.Message) =>

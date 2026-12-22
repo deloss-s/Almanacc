@@ -43,6 +43,9 @@ export const app = $state({
   systemDark: dark.matches,
   drawerOpen: false,
   settingsOpen: false,
+  /** The account to change, or "new". */
+  accountOpen: undefined as api.Account | "new" | undefined,
+  syncing: false,
   shortcutsOpen: false,
   snackbar: undefined as Snackbar | undefined,
   /** Changes whenever local data may have changed outside the current screen. */
@@ -64,6 +67,13 @@ export function showSnackbar(snackbar: Snackbar, seconds = 6) {
 export function hideSnackbar() {
   clearTimeout(hideTimer);
   app.snackbar = undefined;
+}
+
+/** Runs the button of the snackbar. Hiding the snackbar first would lose its action. */
+export function runSnackbarAction() {
+  const action = app.snackbar?.action;
+  hideSnackbar();
+  action?.run();
 }
 
 /** Runs an action and tells the user when it fails. */
@@ -97,6 +107,50 @@ export async function reload() {
   app.info = info;
   app.accounts = accounts;
   app.revision += 1;
+}
+
+let changeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Shows what the core did by itself. */
+export function onHubEvent(event: api.HubEvent) {
+  switch (event.kind) {
+    case "mailChanged":
+      // A first sync reports many changes one after another.
+      changeTimer ??= setTimeout(() => {
+        changeTimer = undefined;
+        app.revision += 1;
+      }, 300);
+      break;
+    case "accountsChanged":
+      void attempt(async () => (app.accounts = await api.accounts()));
+      break;
+    case "notices":
+      void attempt(async () => {
+        const notices = await api.notices();
+        if (notices.length > 0)
+          showSnackbar(
+            {
+              text: notices.map((notice) => notice.text).join("\n"),
+              action: { label: t("action.close"), run: () => undefined },
+            },
+            60,
+          );
+      });
+      break;
+    case "syncing":
+      app.syncing = event.active;
+      break;
+    case "newMail":
+      break;
+  }
+}
+
+/** Says in the user's words why an account does not sync. */
+export function problemText(problem: string): string {
+  if (problem === "offline") return t("problem.offline");
+  if (problem.startsWith("signIn:")) return t("problem.signIn");
+  if (problem.startsWith("certificate:")) return t("problem.certificate");
+  return t("problem.other", { reason: problem });
 }
 
 export const account = (id: number) =>

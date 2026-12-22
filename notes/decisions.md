@@ -76,7 +76,49 @@ sizes of the system bars come from Android too, because the WebView did not repo
 They are copied into `ui/src/lib/icons.ts` and use the Apache License 2.0. Nothing is loaded from the
 network.
 
-## Open: app icon
+## 13. The app icon is variant 1
 
-Three variants and a one-colour version are in `src-tauri/icons/variants`. The interface uses variant 1
-for now, and the installed app keeps a placeholder until the owner chooses.
+The owner chose it. The other variants stay in `src-tauri/icons/variants`.
+
+## 14. A message without confirmation is never sent again automatically
+
+If the connection breaks after the message was handed over, nobody can tell whether it left. The app
+looks in the Sent folder. If the message is not there, it returns to Drafts with a notice, and the user
+decides. A second copy would be worse than a question.
+
+## 15. Server discovery asks only the user's own domain
+
+The app reads SRV records and the autoconfig file of the mail domain. *Rejected:* the central database of
+Mozilla, because it would tell a third party which mail domain the user has.
+
+## 16. CONDSTORE without QRESYNC
+
+Deleted messages are found by comparing the UIDs of a folder. That works on every server and is cheap at the
+size of a personal mailbox. QRESYNC would add a second path that needs its own tests.
+
+## 17. The mail test uses the Dovecot program, not a container
+
+It starts in a second, needs no Docker and can be cut off from the network. On macOS, Dovecot dropped TLS
+connections by itself, so the test puts its own TLS proxy in front. CI has a separate job for it, because
+Dovecot must not run as root there. *That job has never run yet.*
+
+## 18. Calendar and Tasks are hidden for real accounts
+
+There are no buttons without a function outside the demo. The sections come back with milestone 3.
+
+## 19. Android has no real accounts before its secure storage
+
+Passwords may only be in the Android Keystore, which arrives with milestone 6. Until then Android offers the
+demo only.
+
+## 20. All transactions take the write lock at the start
+
+On Android the window and the background check run in one process with separate connections. A transaction
+that began with a read failed at once with "database is locked". For the same reason only one of them at a
+time prepares the data.
+
+## 21. TLS uses `rustls` with `aws-lc-rs`
+
+It checks certificates against Mozilla's list, which is built into the app (`webpki-roots`), so it behaves the
+same on every system. A private authority that is installed only in the system does not count. A certificate that the user trusts is compared by its
+fingerprint and is valid for one account only.

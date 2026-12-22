@@ -2,7 +2,9 @@
 //!
 //! The UI never receives message HTML: it only gets the address of the frame.
 
-use almanacc_core::sanitize::{RemoteImages, content_security_policy, sanitize};
+use almanacc_core::sanitize::{
+    RemoteImages, content_security_policy, mark_misleading_links, sanitize,
+};
 use tauri::http::{Response, StatusCode, header};
 
 /// Adapts wide messages to the frame and shows where a link leads. The frame has no scripts, so
@@ -14,7 +16,9 @@ const STYLE: &str = "\
     img { height: auto; }\
     a:hover::after, a:focus-visible::after { content: attr(href); position: fixed; left: 8px;\
       bottom: 8px; max-width: calc(100% - 40px); padding: 4px 8px; border-radius: 8px;\
-      background: #1f1f1f; color: #fff; font: 12px/1.4 system-ui, sans-serif; }";
+      background: #1f1f1f; color: #fff; font: 12px/1.4 system-ui, sans-serif; }\
+    a[data-leads-to]::before { content: '\\26A0  opens ' attr(data-leads-to) ': ';\
+      color: #b3261e; font-weight: 600; }";
 
 /// Tokens for the frame's `sandbox`. They let a clicked link leave the frame and nothing else.
 ///
@@ -26,8 +30,11 @@ pub const SANDBOX: &str = if cfg!(target_os = "android") {
     "allow-popups"
 };
 
-pub fn document(untrusted: &str, images: RemoteImages) -> String {
-    page(&sanitize(untrusted, images).html)
+/// `inline_base` is the address below which the message's own images are served.
+pub fn document(untrusted: &str, images: RemoteImages, inline_base: Option<&str>) -> String {
+    page(&mark_misleading_links(
+        &sanitize(untrusted, images, inline_base).html,
+    ))
 }
 
 pub fn page(body: &str) -> String {
@@ -39,12 +46,17 @@ pub fn page(body: &str) -> String {
     )
 }
 
-pub fn response(html: String, images: RemoteImages) -> Response<Vec<u8>> {
+pub fn response(html: String, images: RemoteImages, scheme: &str) -> Response<Vec<u8>> {
+    let inline_source = if cfg!(any(windows, target_os = "android")) {
+        origin(scheme)
+    } else {
+        format!("{scheme}:")
+    };
     Response::builder()
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .header(
             header::CONTENT_SECURITY_POLICY,
-            content_security_policy(images, SANDBOX),
+            content_security_policy(images, SANDBOX, &inline_source),
         )
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::REFERRER_POLICY, "no-referrer")
@@ -54,8 +66,17 @@ pub fn response(html: String, images: RemoteImages) -> Response<Vec<u8>> {
 }
 
 #[cfg_attr(feature = "mail-probe", allow(dead_code))]
+pub fn image(kind: &str, content: Vec<u8>) -> Response<Vec<u8>> {
+    Response::builder()
+        .header(header::CONTENT_TYPE, kind)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(content)
+        .expect("the kind is one of a fixed list")
+}
+
 pub fn not_found() -> Response<Vec<u8>> {
-    let mut response = response(String::new(), RemoteImages::Block);
+    let mut response = response(String::new(), RemoteImages::Block, "mail");
     *response.status_mut() = StatusCode::NOT_FOUND;
     response
 }

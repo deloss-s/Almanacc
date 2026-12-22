@@ -1,9 +1,11 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export interface AppInfo {
   name: string;
   version: string;
   demoMode: boolean;
+  accountsSupported: boolean;
+  desktop: boolean;
 }
 
 export interface Account {
@@ -12,7 +14,67 @@ export interface Account {
   name: string;
   address: string;
   color: string;
+  notify: boolean;
+  /** "offline", "signIn:<reason>", "certificate:<server>" or another text. */
+  problem: string | null;
 }
+
+export type Security = "tls" | "startTls" | "none";
+
+export interface Server {
+  host: string;
+  port: number;
+  security: Security;
+  /** Fingerprint of the one certificate that the user trusts. */
+  certificate: string | null;
+}
+
+export interface MailSettings {
+  login: string;
+  incoming: Server;
+  outgoing: Server;
+  days: number;
+}
+
+export interface AccountInput {
+  id: number | null;
+  kind: string;
+  name: string;
+  address: string;
+  color: string;
+  notify: boolean;
+  settings: MailSettings;
+  /** `null` keeps the stored password. */
+  password: string | null;
+}
+
+export type AccountResult =
+  | { status: "saved"; id: number }
+  | { status: "certificate"; host: string; fingerprint: string }
+  | { status: "signIn"; reason: string }
+  | { status: "failed"; reason: string };
+
+export interface AppSettings {
+  notifications: boolean;
+  quietHours: boolean;
+  quietFrom: string;
+  quietTo: string;
+  keepRunning: boolean;
+}
+
+export interface Notice {
+  id: number;
+  accountId: number;
+  text: string;
+}
+
+/** What the core tells the UI without being asked. */
+export type HubEvent =
+  | { kind: "mailChanged" }
+  | { kind: "accountsChanged" }
+  | { kind: "notices" }
+  | { kind: "syncing"; active: boolean }
+  | { kind: "newMail"; messages: number[] };
 
 export interface Folder {
   accountId: number;
@@ -28,6 +90,12 @@ export interface UnreadCount {
 export interface Attachment {
   name: string;
   size: number;
+  /** The core's name of the local copy. */
+  file?: string | null;
+  /** The part of another message that this is. */
+  source?: { message: number; index: number } | null;
+  /** Set for images inside the text. */
+  content_id?: string | null;
 }
 
 export interface ThreadRef {
@@ -56,6 +124,9 @@ export interface Message {
   senderName: string;
   senderAddress: string;
   recipients: string;
+  cc: string;
+  /** Where the sender wants answers, if not at the own address. */
+  replyTo: string;
   subject: string;
   snippet: string;
   receivedAt: number;
@@ -154,11 +225,31 @@ export const setDemoMode = (enabled: boolean) =>
   invoke("set_demo_mode", { enabled });
 export const uiState = () => invoke<string | null>("ui_state");
 export const setUiState = (state: string) => invoke("set_ui_state", { state });
-export const syncNow = () => invoke<number>("sync_now");
+/** `byUser` is false when the window only came back to the front. */
+export const syncNow = (byUser: boolean) => invoke("sync_now", { byUser });
+export function watch(listener: (event: HubEvent) => void) {
+  const channel = new Channel<HubEvent>();
+  channel.onmessage = listener;
+  return invoke("watch", { channel });
+}
+export const notices = () => invoke<Notice[]>("notices");
+export const appSettings = () => invoke<AppSettings>("app_settings");
+export const setAppSettings = (settings: AppSettings) =>
+  invoke("set_app_settings", { settings });
+export const launchAtLogin = () => invoke<boolean>("launch_at_login");
+export const setLaunchAtLogin = (enabled: boolean) =>
+  invoke("set_launch_at_login", { enabled });
 export const syncRuns = (limit: number) =>
   invoke<SyncRun[]>("sync_runs", { limit });
 
 export const accounts = () => invoke<Account[]>("accounts");
+export const accountSettings = (id: number) =>
+  invoke<MailSettings>("account_settings", { id });
+export const discoverMail = (kind: string, address: string) =>
+  invoke<MailSettings>("discover_mail", { kind, address });
+export const saveAccount = (account: AccountInput) =>
+  invoke<AccountResult>("save_account", { account });
+export const removeAccount = (id: number) => invoke("remove_account", { id });
 export const folders = () => invoke<Folder[]>("folders");
 export const unreadCounts = () => invoke<UnreadCount[]>("unread_counts");
 export const conversations = (
@@ -175,6 +266,12 @@ export const conversations = (
   });
 export const searchMessages = (query: string, limit: number) =>
   invoke<Conversation[]>("search_messages", { query, limit });
+/** Loads older mail from the servers. Returns how much came. */
+export const loadOlder = (mailbox: string, accountId: number | null) =>
+  invoke<number>("load_older", { mailbox, accountId });
+/** Adds what the servers find to the local mail. Returns how much came. */
+export const searchServers = (query: string) =>
+  invoke<number>("search_servers", { query });
 export const thread = (thread: ThreadRef, mailbox: string) =>
   invoke<Message[]>("thread", { thread, mailbox });
 export const messageFrame = (id: number, showImages: boolean) =>
@@ -190,7 +287,22 @@ export const draft = (id: number) => invoke<Draft>("draft", { id });
 export const saveDraft = (draft: Draft) =>
   invoke<number>("save_draft", { draft });
 export const deleteDraft = (id: number) => invoke("delete_draft", { id });
-export const sendDraft = (id: number) => invoke("send_draft", { id });
+export const sendDraft = (id: number, delay: number) =>
+  invoke("send_draft", { id, delay });
+/** Makes a message in the outbox a draft again. False when it is too late. */
+export const cancelSend = (id: number) =>
+  invoke<boolean>("cancel_send", { id });
+export const attachFile = (name: string, content: Uint8Array) =>
+  invoke<Attachment>("attach_file", content, {
+    headers: { name: encodeURIComponent(name) },
+  });
+export const fetchMessage = (id: number) => invoke("fetch_message", { id });
+export const saveAttachment = (message: number, index: number) =>
+  invoke<string>("save_attachment", { message, index });
+export const openAttachment = (message: number, index: number) =>
+  invoke("open_attachment", { message, index });
+export const trustImages = (address: string) =>
+  invoke("trust_images", { address });
 export const contacts = (text: string, limit: number) =>
   invoke<Contact[]>("contacts", { text, limit });
 

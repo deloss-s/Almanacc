@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-trust-images"
+description = "Enables the trust_images command without any pre-configured scope."
+commands.allow = ["trust_images"]
+
+[[permission]]
+identifier = "deny-trust-images"
+description = "Denies the trust_images command without any pre-configured scope."
+commands.deny = ["trust_images"]

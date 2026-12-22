@@ -3,8 +3,9 @@
 A personal mail, calendar and tasks app for macOS, Windows and Android. It talks directly to your
 mail and calendar providers. There is no server in between, no telemetry and no app account.
 
-**Status: milestone 1 of 7.** Mail, Calendar and Tasks work on macOS and Android with generated demo
-data. The app cannot sign in to real accounts yet, so nothing leaves your device.
+**Status: milestone 2 of 7.** On macOS the app works with real mail accounts over IMAP and SMTP. This was
+tested with a local mail server, not yet with iCloud or a server on the internet. Calendar and Tasks
+still work only with generated demo data. Android has only the demo so far.
 
 | Light | Dark |
 |---|---|
@@ -16,8 +17,8 @@ data. The app cannot sign in to real accounts yet, so nothing leaves your device
 
 | Account | Mail | Calendar | Tasks | Arrives in |
 |---|---|---|---|---|
-| iCloud | planned | planned | not offered by Apple | milestones 2 and 3 |
-| Self-hosted mail | planned | planned (CalDAV) | planned (CalDAV) | milestones 2 and 3 |
+| iCloud | macOS | planned | not offered by Apple | now, calendar in milestone 3 |
+| Self-hosted mail | macOS | planned (CalDAV) | planned (CalDAV) | now, the rest in milestone 3 |
 | CalDAV, such as Radicale | none | planned | planned | milestone 3 |
 | Google | planned | planned | planned | milestone 4 |
 | Outlook | planned | planned | planned | milestone 5 |
@@ -27,9 +28,16 @@ data. The app cannot sign in to real accounts yet, so nothing leaves your device
 There are no ready installers yet. Build the app as described in [Development](#11-development).
 
 1. Open the app.
-2. Press **Try the demo**. The app fills with generated mail from two invented accounts.
-3. Open **Hostile message (demo)** to see how the app treats dangerous mail.
-4. To go back, open **Settings** and press **Leave demo**.
+2. Press **Add account** and follow [iCloud](#5-icloud) or [self-hosted mail](#6-self-hosted-mail).
+3. To look around first, press **Try the demo**. The app fills with generated mail from two invented
+   accounts. To go back, open **Settings** and press **Leave demo**.
+
+The first sync loads the last 90 days of mail. Older mail loads when you scroll down or search. When you
+close the window, the app stays in the menu bar and keeps checking for mail. You can turn that off in
+**Settings**.
+
+Search understands `from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `is:starred`, `in:`,
+`before:` and `after:`, for example `from:anna has:attachment after:2026-01-31`.
 
 What you can try in the demo:
 
@@ -41,7 +49,7 @@ What you can try in the demo:
 - **On a phone:** swipe a message to archive or delete it. You can change both swipes in **Settings**.
 - **Keyboard:** press `?` to see all shortcuts.
 
-Not there yet: repeating events, reminders that ring, and opening attachments.
+Not there yet: repeating events and reminders that ring.
 
 ## 3. Google setup
 
@@ -86,10 +94,55 @@ app itself never uses these pages. They are ready in the `docs` folder.
 > Not tested yet: whether Google accepts a `github.io` address as an authorized domain. If it does not,
 > put the same three files on a domain of your own and enter its addresses instead.
 
-## 4 to 7. Other accounts
+## 4. Outlook
 
-The setup guides for Outlook, iCloud, self-hosted mail and CalDAV are written together with
-the milestones that add them.
+Outlook arrives in milestone 5, together with its guide.
+
+## 5. iCloud
+
+iCloud does not accept your normal Apple password in other apps. It needs a password made for Almanacc.
+
+1. Check that two-factor authentication is on for your Apple Account. Without it Apple does not offer
+   such passwords.
+2. Open <https://account.apple.com> and sign in.
+3. Open **Sign-In and Security → App-Specific Passwords**.
+4. Create a password, call it `Almanacc`, and copy it.
+5. In Almanacc press **Add account**, choose **iCloud**, enter your iCloud address and paste the password.
+
+If iCloud refuses the sign-in, check that you entered an address that ends in `@icloud.com`, `@me.com` or
+`@mac.com`. When you change your Apple password, Apple cancels all these passwords. Create a new one then
+and enter it under **Settings → Accounts → Edit**.
+
+> Not tested yet with a real iCloud account.
+
+## 6. Self-hosted mail
+
+1. Press **Add account** and choose **Other mail account**.
+2. Enter your address and password. The app looks for the servers in the DNS records of your domain and in
+   its autoconfig file.
+3. Check the servers that were found, or enter them yourself. Common values:
+
+   | | Port | Security |
+   |---|---|---|
+   | Incoming mail (IMAP) | 993 | TLS |
+   | Outgoing mail (SMTP) | 465 | TLS |
+   | Outgoing mail (SMTP), alternative | 587 | STARTTLS |
+
+4. Press the button to save. The app first signs in to both servers and saves the account only if that
+   works.
+
+**Your own certificate.** If your server has a certificate that the app does not trust, it shows
+its fingerprint. Compare it with the real one before you trust it. On the server:
+
+```bash
+openssl x509 -in /path/to/certificate.pem -noout -fingerprint -sha256
+```
+
+Only this one certificate is trusted, and only for this account. After you renew it, the app asks again.
+
+## 7. CalDAV
+
+Radicale and other CalDAV servers arrive in milestone 3.
 
 ## 8. Android background sync
 
@@ -105,18 +158,27 @@ system decides the exact moment and can wait longer to save battery. If you stop
 | Windows | `%APPDATA%\io.github.deloss-s.almanacc` |
 | Android | the app's private storage |
 
-- `almanacc.sqlite` holds your data and settings. `demo.sqlite` holds demo data.
+- `almanacc.sqlite` holds your mail and settings, and `files` holds attachments. `demo.sqlite` and
+  `demo-files` hold demo data.
+- Passwords are only in the system's keychain: Keychain on macOS, Credential Manager on Windows. The entries
+  are called `io.github.deloss-s.almanacc`.
 - **The database is not encrypted by the app.** Turn on disk encryption: FileVault on macOS, BitLocker
   or Device encryption on Windows. Android encrypts its storage by itself.
 - Android backup is off, so mail is not copied to Google Drive or to a new phone.
 
-To remove everything, delete the app and then the folder above. On Android, uninstalling is enough.
+To remove everything, first remove your accounts in **Settings**, which also deletes their passwords. Then
+delete the app and the folder above. On Android, uninstalling is enough.
 
 ## 10. Troubleshooting
 
 | Problem | What to do |
 |---|---|
 | "The database was created by a newer version of the app" | You started an older build. Install the newer one again. |
+| "The sign-in was refused" | Click the message under the account name and enter the password again. iCloud needs an [app-specific password](#5-icloud). |
+| "No connection" | Nothing is lost. Changes and mail wait in the app and go out when the server answers. |
+| "The certificate of the server is not trusted" | See [Your own certificate](#6-self-hosted-mail). If you did not change the certificate, find out why it changed before you trust it. |
+| macOS asks for access to the keychain after an update | The app is not signed by a registered developer, so every new build looks like another app. Allow it, or remove the account and add it again. |
+| "The message may or may not have arrived" | The connection broke before the server confirmed it, and the message is not in Sent. The app never repeats it by itself and puts it back in Drafts. Ask the recipient, or send it again. |
 | New demo mail does not appear on Android | Open the app once after installing it. Android starts background checks only after that. |
 
 ## 11. Development
@@ -158,6 +220,13 @@ npm run check && npm run lint && npm test && npm run build
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 ```
 
+The test with a real mail server is skipped unless you name the Dovecot program. It uses its own temporary
+folder and sends nothing outside your computer. `brew install dovecot` installs it on a Mac:
+
+```bash
+ALMANACC_DOVECOT=$(brew --prefix dovecot)/sbin/dovecot cargo test -p almanacc-providers --test server
+```
+
 The hostile mail test opens a window for about 35 seconds and prints `PROBE RESULT`. Run it after every
 change to the sanitizer, the message frame or the Tauri version:
 
@@ -187,7 +256,7 @@ Windows version yet.**
 | Folder | Contents |
 |---|---|
 | `crates/core` | data model, storage, sync engine, HTML sanitizer |
-| `crates/providers` | mail and calendar providers; for now only the demo |
+| `crates/providers` | mail and calendar providers: IMAP and SMTP, and the demo |
 | `src-tauri` | the Tauri app, its commands and the Android project |
 | `plugins/android` | Kotlin code: background sync |
 | `ui` | the Svelte interface |

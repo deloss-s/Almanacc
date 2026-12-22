@@ -1,8 +1,9 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { app, attempt, reload, type SwipeAction } from '../lib/app.svelte'
+  import { app, attempt, problemText, reload, type SwipeAction } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Dialog from '../lib/Dialog.svelte'
+  import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { formatDate, t } from '../lib/i18n'
   import { SWIPES } from '../mail/actions'
@@ -12,9 +13,41 @@
   const close = () => (app.settingsOpen = false)
 
   let runs = $state<api.SyncRun[]>([])
-  $effect(() => {
-    void attempt(async () => (runs = await api.syncRuns(5)))
+  let background = $state<api.AppSettings>()
+  let atLogin = $state(false)
+
+  void attempt(async () => {
+    runs = await api.syncRuns(5)
+    if (!app.info?.desktop) return
+    background = await api.appSettings()
+    atLogin = await api.launchAtLogin()
   })
+
+  const saveBackground = () =>
+    attempt(async () => {
+      if (background) await api.setAppSettings($state.snapshot(background))
+    })
+
+  const saveLogin = () =>
+    attempt(async () => {
+      try {
+        await api.setLaunchAtLogin(atLogin)
+      } finally {
+        atLogin = await api.launchAtLogin()
+      }
+    })
+
+  function openAccount(account: api.Account | 'new') {
+    close()
+    app.accountOpen = account
+  }
+
+  const startDemo = () =>
+    attempt(async () => {
+      await api.setDemoMode(true)
+      close()
+      await reload()
+    })
 
   const leaveDemo = () =>
     attempt(async () => {
@@ -111,6 +144,57 @@
     {/each}
   </section>
 
+  {#if background}
+    <section>
+      <h3>{t('settings.background')}</h3>
+      <label class="row">
+        <span>{t('settings.notifications')}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          bind:checked={background.notifications}
+          onchange={saveBackground}
+        />
+      </label>
+      <label class="row">
+        <span>{t('settings.quiet')}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          disabled={!background.notifications}
+          bind:checked={background.quietHours}
+          onchange={saveBackground}
+        />
+      </label>
+      {#if background.notifications && background.quietHours}
+        <div class="row times">
+          <label>
+            {t('settings.quietFrom')}
+            <input type="time" required bind:value={background.quietFrom} onchange={saveBackground} />
+          </label>
+          <label>
+            {t('settings.quietTo')}
+            <input type="time" required bind:value={background.quietTo} onchange={saveBackground} />
+          </label>
+        </div>
+      {/if}
+      <label class="row">
+        <span>{t('settings.keepRunning')}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          bind:checked={background.keepRunning}
+          onchange={saveBackground}
+        />
+      </label>
+      <label class="row">
+        <span>{t('settings.login')}</span>
+        <input type="checkbox" role="switch" bind:checked={atLogin} onchange={saveLogin} />
+      </label>
+    </section>
+  {/if}
+
+  {#if app.info?.demoMode}
   <section>
     <h3>{t('section.calendar')}</h3>
     <label class="row">
@@ -118,6 +202,7 @@
       <input type="checkbox" role="switch" bind:checked={app.prefs.tasksInCalendar} />
     </label>
   </section>
+  {/if}
 
   <section>
     <h3>{t('settings.accounts')}</h3>
@@ -125,14 +210,34 @@
       <div class="row">
         <span class="account">
           <span class="dot" style:background={account.color}></span>
-          {account.name} <small>{account.address}</small>
+          <span>
+            {account.name} <small>{account.address}</small>
+            {#if account.problem}<br /><small class="problem">{problemText(account.problem)}</small>{/if}
+          </span>
         </span>
+        {#if !app.info?.demoMode}
+          <button type="button" class="button text" onclick={() => openAccount(account)}
+            >{t('action.edit')}</button
+          >
+        {/if}
       </div>
     {/each}
-    <div class="row">
-      <span>{t('settings.demo')}</span>
-      <button type="button" class="button text" onclick={leaveDemo}>{t('demo.leave')}</button>
-    </div>
+    {#if app.info?.demoMode}
+      <div class="row">
+        <span>{t('settings.demo')}</span>
+        <button type="button" class="button text" onclick={leaveDemo}>{t('demo.leave')}</button>
+      </div>
+      {#if app.info.accountsSupported}
+        <small>{t('settings.demoAccounts')}</small>
+      {/if}
+    {:else}
+      <div class="row">
+        <button type="button" class="button text add" onclick={() => openAccount('new')}>
+          <Icon name="add" size={20} />{t('account.add')}
+        </button>
+        <button type="button" class="button text" onclick={startDemo}>{t('welcome.demo')}</button>
+      </div>
+    {/if}
   </section>
 
   <section>
@@ -211,6 +316,27 @@
     font-size: 13px;
   }
 
+  .problem {
+    color: var(--danger);
+  }
+
+  .add {
+    margin-left: -14px;
+  }
+
+  .times {
+    justify-content: flex-start;
+  }
+
+  [type='time'] {
+    height: 36px;
+    margin-left: 8px;
+    padding: 0 10px;
+    border: 1px solid var(--outline);
+    border-radius: 10px;
+    background: none;
+  }
+
   select {
     height: 36px;
     padding: 0 10px;
@@ -240,38 +366,6 @@
     color: var(--text);
     font-weight: 650;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
-  }
-
-  [role='switch'] {
-    position: relative;
-    width: 48px;
-    height: 28px;
-    margin: 0;
-    border: 2px solid var(--outline);
-    border-radius: 14px;
-    appearance: none;
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-
-  [role='switch']::after {
-    content: '';
-    position: absolute;
-    inset: 4px auto 4px 4px;
-    width: 16px;
-    border-radius: 50%;
-    background: var(--text-2);
-    transition: transform 0.15s var(--ease);
-  }
-
-  [role='switch']:checked {
-    border-color: var(--primary);
-    background: var(--primary);
-  }
-
-  [role='switch']:checked::after {
-    background: var(--on-primary);
-    transform: translateX(20px);
   }
 
   footer {

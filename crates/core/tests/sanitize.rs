@@ -1,10 +1,10 @@
 use almanacc_core::sanitize::{
     RemoteImages::{self, Allow, Block},
-    content_security_policy, is_openable, sanitize,
+    content_security_policy, is_openable, mark_misleading_links, sanitize,
 };
 
 fn clean(html: &str) -> String {
-    sanitize(html, Allow).html
+    sanitize(html, Allow, None).html
 }
 
 #[test]
@@ -130,12 +130,12 @@ fn normal_formatting_survives() {
 fn remote_images_are_blocked_and_counted() {
     let html = "<img src='https://a.test/1.png'><img src='HTTP://a.test/2.png'>\
                 <img src='data:image/png;base64,AAAA'>";
-    let blocked = sanitize(html, Block);
+    let blocked = sanitize(html, Block, None);
     assert_eq!(blocked.blocked_images, 2);
     assert!(!blocked.html.to_lowercase().contains("a.test"));
     assert!(blocked.html.contains("data:image/png;base64,AAAA"));
 
-    let allowed = sanitize(html, Allow);
+    let allowed = sanitize(html, Allow, None);
     assert_eq!(allowed.blocked_images, 0);
     assert!(allowed.html.contains("https://a.test/1.png"));
 }
@@ -143,13 +143,13 @@ fn remote_images_are_blocked_and_counted() {
 #[test]
 fn policy_never_allows_scripts() {
     for images in [RemoteImages::Block, RemoteImages::Allow] {
-        let policy = content_security_policy(images, "allow-popups");
+        let policy = content_security_policy(images, "allow-popups", "mail:");
         assert!(policy.starts_with("default-src 'none';"));
         for word in ["script-src", "connect-src", "frame-src"] {
             assert!(!policy.contains(word), "{word}");
         }
     }
-    assert!(!content_security_policy(Block, "").contains("http"));
+    assert!(!content_security_policy(Block, "", "mail:").contains("http"));
 }
 
 #[test]
@@ -171,4 +171,45 @@ fn only_web_and_mail_links_open() {
     ] {
         assert!(!is_openable(url), "{url}");
     }
+}
+
+#[test]
+fn images_of_the_message_itself_get_a_local_address() {
+    let html = "<img src=\"cid:a/../b?c@x\"><img src='CID:plain'>";
+    assert_eq!(sanitize(html, Block, None).html.matches("src").count(), 0);
+    let shown = sanitize(html, Block, Some("mail://localhost/7/"));
+    assert_eq!(shown.blocked_images, 0);
+    assert!(
+        shown
+            .html
+            .contains("mail://localhost/7/a%2F%2E%2E%2Fb%3Fc%40x")
+    );
+    assert!(shown.html.contains("mail://localhost/7/plain"));
+}
+
+#[test]
+fn links_that_name_another_site_are_marked() {
+    let marked = |html: &str| mark_misleading_links(&clean(html)).contains("data-leads-to");
+    for html in [
+        "<a href='https://evil.test/x'>https://bank.example/login</a>",
+        "<a href='https://evil.test'><b>www.bank.example</b></a>",
+        "<a href='https://bank.example.evil.test'>bank.example</a>",
+        "<a href='https://bank.example@evil.test/'>bank.example</a>",
+    ] {
+        assert!(marked(html), "{html}");
+    }
+    for html in [
+        "<a href='https://www.bank.example/x'>bank.example</a>",
+        "<a href='https://login.bank.example/'>https://bank.example</a>",
+        "<a href='https://evil.test'>Click here</a>",
+        "<a href='https://files.example/1'>report.pdf</a>",
+        "<a href='mailto:a@b.example'>a@b.example</a>",
+        "<p>bank.example</p>",
+    ] {
+        assert!(!marked(html), "{html}");
+    }
+    // A sender cannot write the mark itself, and nothing else changes.
+    let html = clean("<p>a</p><a data-leads-to='bank.example' href='https://e.test'>b</a><p>c</p>");
+    assert_eq!(mark_misleading_links(&html), html);
+    assert!(!html.contains("data-leads-to"));
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discover-mail"
+description = "Enables the discover_mail command without any pre-configured scope."
+commands.allow = ["discover_mail"]
+
+[[permission]]
+identifier = "deny-discover-mail"
+description = "Denies the discover_mail command without any pre-configured scope."
+commands.deny = ["discover_mail"]

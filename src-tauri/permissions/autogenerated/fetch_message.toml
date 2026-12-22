@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fetch-message"
+description = "Enables the fetch_message command without any pre-configured scope."
+commands.allow = ["fetch_message"]
+
+[[permission]]
+identifier = "deny-fetch-message"
+description = "Denies the fetch_message command without any pre-configured scope."
+commands.deny = ["fetch_message"]

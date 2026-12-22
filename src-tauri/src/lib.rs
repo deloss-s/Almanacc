@@ -4,6 +4,12 @@
 mod android;
 #[cfg(not(feature = "mail-probe"))]
 mod app;
+#[cfg(not(feature = "mail-probe"))]
+mod attachments;
+#[cfg(not(feature = "mail-probe"))]
+mod commands;
+#[cfg(all(desktop, not(feature = "mail-probe")))]
+mod desktop;
 mod mail_frame;
 #[cfg(feature = "mail-probe")]
 mod probe;

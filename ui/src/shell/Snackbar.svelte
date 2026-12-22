@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, hideSnackbar } from '../lib/app.svelte'
+  import { app, runSnackbarAction } from '../lib/app.svelte'
 </script>
 
 <div class="region" role="status">
@@ -8,13 +8,7 @@
     <div class="snackbar">
       <span>{text}</span>
       {#if action}
-        <button
-          type="button"
-          onclick={() => {
-            hideSnackbar()
-            action.run()
-          }}>{action.label}</button
-        >
+        <button type="button" onclick={runSnackbarAction}>{action.label}</button>
       {/if}
     </div>
   {/if}
@@ -46,6 +40,7 @@
     flex: 1;
     padding-right: 10px;
     overflow-wrap: anywhere;
+    white-space: pre-line;
   }
 
   button {

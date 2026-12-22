@@ -13,6 +13,7 @@ use std::{
 };
 
 use ammonia::{Builder, UrlRelative};
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 
 /// CSS properties that cannot load anything, cover the app or hide where a link leads.
 /// Shorthands that accept `url()`, such as `background`, are left out on purpose.
@@ -89,7 +90,10 @@ pub struct Sanitized {
     pub blocked_images: usize,
 }
 
-pub fn sanitize(untrusted: &str, images: RemoteImages) -> Sanitized {
+/// Images that belong to the message have `cid:` addresses. `inline_base` replaces that prefix, and
+/// what follows is encoded as one part of a path. Without it they are removed.
+pub fn sanitize(untrusted: &str, images: RemoteImages, inline_base: Option<&str>) -> Sanitized {
+    let inline_base = inline_base.map(str::to_owned);
     let blocked = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&blocked);
 
@@ -99,7 +103,7 @@ pub fn sanitize(untrusted: &str, images: RemoteImages) -> Sanitized {
         .add_generic_attributes(LAYOUT_ATTRIBUTES)
         .add_tag_attributes("font", ["face", "size"])
         .filter_style_properties(HashSet::from_iter(STYLE_PROPERTIES.iter().copied()))
-        .url_schemes(HashSet::from(["http", "https", "mailto", "data"]))
+        .url_schemes(HashSet::from(["http", "https", "mailto", "data", "cid"]))
         // Relative and protocol-relative addresses have no meaning in an email.
         .url_relative(UrlRelative::Deny)
         .link_rel(Some("noopener noreferrer"))
@@ -107,6 +111,15 @@ pub fn sanitize(untrusted: &str, images: RemoteImages) -> Sanitized {
         .attribute_filter(move |element, attribute, value| {
             if attribute == "style" {
                 return Some(Cow::Owned(safe_declarations(value)));
+            }
+            if let ("img", "src", Some(id)) = (element, attribute, content_id(value)) {
+                return inline_base.as_ref().map(|base| {
+                    Cow::Owned(if base == "cid:" {
+                        format!("{base}{id}")
+                    } else {
+                        format!("{base}{}", utf8_percent_encode(&id, NON_ALPHANUMERIC))
+                    })
+                });
             }
             let allowed = match (element, attribute) {
                 ("img", "src") if is_inline_image(value) => true,
@@ -179,13 +192,15 @@ fn safe_declarations(style: &str) -> String {
 /// The policy for the message document. It allows no scripts, frames, forms or connections.
 ///
 /// `sandbox` holds the same tokens as the frame's attribute, so that each works without the other.
-pub fn content_security_policy(images: RemoteImages, sandbox: &str) -> String {
+///
+/// `inline_source` is where the images of the message itself come from.
+pub fn content_security_policy(images: RemoteImages, sandbox: &str, inline_source: &str) -> String {
     let sources = match images {
         RemoteImages::Block => "data:",
         RemoteImages::Allow => "data: https: http:",
     };
     format!(
-        "default-src 'none'; img-src {sources}; style-src 'unsafe-inline'; form-action 'none'; \
+        "default-src 'none'; img-src {sources} {inline_source}; style-src 'unsafe-inline'; form-action 'none'; \
          base-uri 'none'; sandbox {sandbox}"
     )
 }
@@ -206,8 +221,83 @@ fn is_inline_image(url: &str) -> bool {
         .any(|kind| has_scheme(url, &format!("data:image/{kind};base64,")))
 }
 
+/// The identifier in a `cid:` address.
+fn content_id(url: &str) -> Option<String> {
+    let id = has_scheme(url, "cid:").then(|| &url.trim()[4..])?;
+    // Senders may have encoded it already.
+    Some(percent_decode_str(id).decode_utf8_lossy().into_owned())
+}
+
 fn has_scheme(url: &str, prefix: &str) -> bool {
     url.trim_start()
         .get(..prefix.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+}
+
+/// Marks links whose text names another site than the one they lead to. Expects sanitized HTML.
+///
+/// The message frame shows the value of `data-leads-to` next to such a link.
+pub fn mark_misleading_links(html: &str) -> String {
+    let mut result = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find("<a ") {
+        let (before, link) = rest.split_at(start);
+        result.push_str(before);
+        let end = link.find("</a>").unwrap_or(link.len());
+        let (link, after) = link.split_at(end);
+        match misleading_target(link) {
+            Some(host) => {
+                // The host has only safe characters, see `host_of`.
+                result.push_str(&format!("<a data-leads-to=\"{host}\" "));
+                result.push_str(&link[3..]);
+            }
+            None => result.push_str(link),
+        }
+        rest = after;
+    }
+    result + rest
+}
+
+fn misleading_target(link: &str) -> Option<String> {
+    let (tag, content) = link.split_once('>')?;
+    let address = tag.split_once("href=\"")?.1.split('"').next()?;
+    let target = is_web(address).then(|| host_of(address))??;
+    let text = plain_text(content, 300);
+    let shown = host_of(text.split_whitespace().next()?)?;
+    let related = |one: &str, other: &str| {
+        one == other
+            || one
+                .strip_suffix(other)
+                .is_some_and(|rest| rest.ends_with('.'))
+    };
+    (!related(&shown, &target) && !related(&target, &shown)).then_some(target)
+}
+
+/// The host in something that looks like a web address, without `www.`.
+fn host_of(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let is_address = is_web(&lower);
+    let host = lower
+        .split_once("://")
+        .map_or(lower.as_str(), |(_, rest)| rest);
+    let host = host.split(['/', '?', '#', ':']).next()?;
+    // Everything before `@` is a user name. Outside an address it is an email.
+    let host = match host.rsplit_once('@') {
+        Some((_, host)) if is_address => host,
+        Some(_) => return None,
+        None => host,
+    };
+    let host = host.trim_end_matches('.');
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let (_, last) = host.rsplit_once('.')?;
+    let is_name = host
+        .chars()
+        .all(|c| c.is_alphanumeric() || c == '-' || c == '.');
+    // `report.pdf` and `version 1.2` are not addresses, but only a full address is certain.
+    let is_domain = last.len() >= 2 && last.chars().all(char::is_alphabetic);
+    let is_file = [
+        "pdf", "doc", "docx", "xls", "xlsx", "txt", "zip", "png", "jpg", "html",
+    ]
+    .contains(&last);
+    (is_name && (is_address || (is_domain && !is_file))).then(|| host.to_owned())
 }
