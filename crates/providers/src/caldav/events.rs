@@ -14,8 +14,8 @@ use async_trait::async_trait;
 use chrono::{Days, NaiveDate};
 
 use super::{
-    ATTEMPTS, COLOR, CalDav, Collection, clash, dav::Changes, ics, ics::Component, ics::Occurrence,
-    ics::When, is_due, new_file, path_of, stamp, too_busy,
+    ATTEMPTS, COLOR, CalDav, Collection, clash, dav::Changes, export, ics, ics::Component,
+    ics::Occurrence, ics::When, is_due, new_file, path_of, stamp, too_busy,
 };
 
 const POLL: Duration = Duration::from_secs(60);
@@ -24,7 +24,7 @@ const DAYS_BACK: i64 = 365;
 const DAYS_AHEAD: i64 = 730;
 /// After this time everything is compared again, which also moves the kept part along.
 const COMPARE_AFTER: i64 = 14 * 24 * 3600;
-const KIND: &str = "VEVENT";
+pub(super) const KIND: &str = "VEVENT";
 
 const FIELDS: &[fn(&Event, &Event) -> bool] = &[
     |a, b| a.title == b.title,
@@ -266,6 +266,12 @@ impl CalendarProvider for CalDav {
         }
     }
 
+    async fn export_calendar(&self, remote_id: &str, name: &str) -> Result<String> {
+        let files = self.dav.everything(remote_id, KIND).await?;
+        let parts = files.into_iter().flat_map(|file| file.content.children);
+        Ok(export::file(name, parts))
+    }
+
     async fn create_calendar(&self, name: &str, color: &str) -> Result<NewCalendar> {
         Ok(NewCalendar {
             remote_id: self.dav.create(name, Some(color), KIND).await?,
@@ -378,7 +384,7 @@ fn reminder(root: &Component, alarm: &Component, occurrence: Occurrence<'_>) -> 
 }
 
 /// Puts the fields of `event` that differ from `base` into the file.
-fn edit(
+pub(super) fn edit(
     root: &mut Component,
     planned: Option<When>,
     base: Option<&Event>,

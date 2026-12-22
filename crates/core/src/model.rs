@@ -357,6 +357,7 @@ pub struct TaskList {
     pub id: i64,
     pub account_id: i64,
     pub name: String,
+    pub visible: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

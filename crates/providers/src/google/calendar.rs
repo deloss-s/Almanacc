@@ -14,8 +14,14 @@ use almanacc_core::{
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Days, NaiveDate, SecondsFormat, TimeDelta, Utc};
+use chrono_tz::Tz;
 use reqwest::Method;
 use serde_json::{Map, Value, json};
+
+use crate::caldav::{
+    export,
+    ics::{self, Component},
+};
 
 use super::api::{Api, Failure, Request, escaped, list, text};
 
@@ -135,6 +141,26 @@ impl GoogleCalendar {
             calendar.compared_at = Some(now);
         }
         database.apply_remote_events(&calendar, &events, &removed, complete)
+    }
+
+    /// Repeating events as such, together with their exceptions.
+    async fn everything(&self, calendar: &str) -> Result<Vec<Value>> {
+        let mut found = Vec::new();
+        let mut page = String::new();
+        loop {
+            let mut request = Request::get(self.events_url(calendar))
+                .query("singleEvents", false)
+                .query("maxResults", 2500);
+            if !page.is_empty() {
+                request = request.query("pageToken", &page);
+            }
+            let answer = self.api.call(request).await?;
+            found.extend(list(&answer["items"]).cloned());
+            page = text(&answer["nextPageToken"]);
+            if page.is_empty() {
+                return Ok(found);
+            }
+        }
     }
 
     async fn fetch(&self, calendar: &str, change: &EventChange) -> Result<Option<Value>> {
@@ -412,9 +438,70 @@ impl CalendarProvider for GoogleCalendar {
         }
     }
 
+    async fn export_calendar(&self, remote_id: &str, name: &str) -> Result<String> {
+        let entry = self
+            .api
+            .call(Request::get(self.entry_url(remote_id)))
+            .await?;
+        let reminder = first_reminder(&entry["defaultReminders"]);
+        let items = self.everything(remote_id).await?;
+        Ok(export::file(name, components(&items, reminder)?))
+    }
+
     fn poll_interval(&self) -> Duration {
         POLL
     }
+}
+
+/// Google's events in the words of iCalendar.
+fn components(items: &[Value], reminder: Option<i64>) -> Result<Vec<Component>> {
+    let mut found = Vec::new();
+    for item in items {
+        let Some(event) = read_event(item, 0, reminder) else {
+            continue;
+        };
+        let id = &event.remote_id;
+        let uid = Some(text(&item["iCalUID"])).filter(|uid| !uid.is_empty());
+        let mut component = export::component(uid.as_ref().unwrap_or(id), &event.event)?;
+        for (name, field) in [
+            ("DTSTART", "start"),
+            ("DTEND", "end"),
+            ("RECURRENCE-ID", "originalStartTime"),
+        ] {
+            if let Some((params, value)) = moment(&item[field]) {
+                component.set(name, &params, &value);
+            }
+        }
+        for line in list(&item["recurrence"]) {
+            component.add_line(&text(line));
+        }
+        // Days that were taken out of the series.
+        for other in items {
+            if other["status"] == "cancelled"
+                && other["recurringEventId"] == item["id"]
+                && let Some((params, value)) = moment(&other["originalStartTime"])
+            {
+                component.add("EXDATE", &params, &value);
+            }
+        }
+        found.push(component);
+    }
+    Ok(found)
+}
+
+/// Parameters and value of a date or a time, in the time zone that Google names.
+fn moment(time: &Value) -> Option<(String, String)> {
+    if let Some(day) = time["date"].as_str() {
+        return Some((";VALUE=DATE".into(), day.replace('-', "")));
+    }
+    let at = DateTime::parse_from_rfc3339(time["dateTime"].as_str()?).ok()?;
+    Some(match text(&time["timeZone"]).parse::<Tz>() {
+        Ok(zone) if zone != Tz::UTC => (
+            format!(";TZID={}", zone.name()),
+            at.with_timezone(&zone).format("%Y%m%dT%H%M%S").to_string(),
+        ),
+        _ => (String::new(), ics::utc_text(at.timestamp())),
+    })
 }
 
 /// A calendar in the list of the account.
@@ -620,6 +707,37 @@ fn date_time(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_series_is_exported_with_its_exceptions() {
+        let at = |day: u32, hour: u32| {
+            json!({ "dateTime": format!("2026-03-{day:02}T{hour:02}:00:00+01:00"),
+                    "timeZone": "Europe/Berlin" })
+        };
+        let items = [
+            json!({ "id": "a", "iCalUID": "a@google.com", "summary": "Yoga", "start": at(2, 9),
+                    "end": at(2, 10), "recurrence": ["RRULE:FREQ=DAILY;COUNT=4"],
+                    "reminders": { "useDefault": true } }),
+            json!({ "id": "a_1", "status": "cancelled", "recurringEventId": "a",
+                    "originalStartTime": at(3, 9) }),
+            json!({ "id": "a_2", "iCalUID": "a@google.com", "recurringEventId": "a",
+                    "summary": "Late yoga", "originalStartTime": at(4, 9), "start": at(4, 11),
+                    "end": at(4, 12) }),
+        ];
+        let text = export::file("Mia", components(&items, Some(30)).unwrap());
+        assert_eq!(text.matches("UID:a@google.com").count(), 2);
+        assert!(text.contains("EXDATE;TZID=Europe/Berlin:20260303T090000"));
+        assert!(text.contains("TRIGGER:-PT30M"));
+        let root = Component::parse(&text).unwrap();
+        let found: Vec<_> = ics::occurrences(&root, 0, 4_000_000_000)
+            .iter()
+            .map(|one| ics::utc_text(one.start.seconds()))
+            .collect();
+        assert_eq!(found.len(), 3);
+        for start in ["20260302T080000Z", "20260304T100000Z", "20260305T080000Z"] {
+            assert!(found.iter().any(|one| one == start), "{found:?}");
+        }
+    }
 
     #[test]
     fn whole_days_end_on_the_last_day_here_and_on_the_next_one_at_google() {

@@ -5,7 +5,8 @@
 
 mod dav;
 mod events;
-mod ics;
+pub(crate) mod export;
+pub(crate) mod ics;
 mod tasks;
 
 use almanacc_core::{Error, Result, model::MailSettings};

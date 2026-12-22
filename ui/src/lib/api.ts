@@ -220,6 +220,7 @@ export interface TaskList {
   id: number;
   accountId: number;
   name: string;
+  visible: boolean;
 }
 
 export interface Task {
@@ -359,6 +360,11 @@ export const changeCalendar = (accountId: number, change: CollectionChange) =>
   invoke("change_calendar", { accountId, change });
 export const changeTaskList = (accountId: number, change: CollectionChange) =>
   invoke("change_task_list", { accountId, change });
+/** Saves a calendar as an iCalendar file to the downloads and returns its path. */
+export const exportCalendar = (id: number) =>
+  invoke<string>("export_calendar", { id });
+export const setTaskListVisible = (id: number, visible: boolean) =>
+  invoke("set_task_list_visible", { id, visible });
 /** Shows or hides all calendars of an account at once. */
 export const setCalendarsVisible = (id: number, visible: boolean) =>
   invoke("set_calendars_visible", { id, visible });

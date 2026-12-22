@@ -53,6 +53,14 @@ dots beside their name. These changes need a connection too, and a deletion cann
   your list. The main calendar and the first task list cannot be deleted.
 - **CalDAV:** everything in the collection is deleted on the server. If it holds both events and tasks, both go.
 
+Under each account the calendar lists its calendars and its task lists. Untick one to hide it. A hidden task list
+disappears from the calendar and from the tasks, but stays on the server.
+
+**Export calendar** in the same menu saves the whole calendar as an `.ics` file in your downloads. Other calendar
+programs can import it. Repeating events stay repeating events. The export asks the server, so it needs a
+connection. Tasks are not part of the file. On Android the file goes to the app's own folder, which other apps can
+hardly reach.
+
 In a conversation, a click on the top line of a message opens or closes it. With all of them closed you see the
 beginning of each.
 

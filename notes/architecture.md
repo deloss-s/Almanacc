@@ -93,6 +93,12 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
 `change_calendar` and `change_task_list` take a `CollectionChange`: create, rename or delete. They run at once and
 not through a queue, as for folders (decision 29). `Calendar::is_main` marks what cannot be deleted.
 
+## Export
+
+`Hub::export_calendar` sends waiting changes and then asks the provider for the whole calendar.
+`caldav/export.rs` puts the events into one file and describes time zones that have no `VTIMEZONE`. Google's events
+are read again with `singleEvents=false`, which keeps series. See decision 34.
+
 ## Not built yet
 
 Outlook, and calendars of iCloud.

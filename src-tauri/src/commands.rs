@@ -187,6 +187,8 @@ database_commands! {
     events(from: i64, to: i64, from_date: String, to_date: String) -> Vec<Event> =
         |db, from, to, from_date, to_date| db.events((from, to), (&from_date, &to_date));
     task_lists() -> Vec<TaskList> = |db| db.task_lists();
+    set_task_list_visible(id: i64, visible: bool) -> () =
+        |db, id, visible| db.set_task_list_visible(id, visible);
     tasks() -> Vec<Task> = |db| db.tasks();
     sync_runs(limit: u32) -> Vec<SyncRun> = |db, limit| db.sync_runs(limit);
 }
@@ -351,6 +353,13 @@ pub async fn change_calendar(
     change: CollectionChange,
 ) -> CommandResult<()> {
     Ok(hub.change_calendar(account_id, change).await?)
+}
+
+/// Saves a calendar to the downloads and returns the path of the file.
+#[tauri::command]
+pub async fn export_calendar(app: AppHandle, hub: HubState<'_>, id: i64) -> CommandResult<PathBuf> {
+    let file = hub.export_calendar(id).await?;
+    Ok(attachments::save(&app, &file)?)
 }
 
 #[tauri::command]

@@ -465,6 +465,12 @@
           "markdownDescription": "Enables the events command without any pre-configured scope."
         },
         {
+          "description": "Enables the export_calendar command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-export-calendar",
+          "markdownDescription": "Enables the export_calendar command without any pre-configured scope."
+        },
+        {
           "description": "Enables the fetch_message command without any pre-configured scope.",
           "type": "string",
           "const": "allow-fetch-message",
@@ -613,6 +619,12 @@
           "type": "string",
           "const": "allow-set-launch-at-login",
           "markdownDescription": "Enables the set_launch_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_task_list_visible command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-task-list-visible",
+          "markdownDescription": "Enables the set_task_list_visible command without any pre-configured scope."
         },
         {
           "description": "Enables the set_ui_state command without any pre-configured scope.",
@@ -807,6 +819,12 @@
           "markdownDescription": "Denies the events command without any pre-configured scope."
         },
         {
+          "description": "Denies the export_calendar command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-export-calendar",
+          "markdownDescription": "Denies the export_calendar command without any pre-configured scope."
+        },
+        {
           "description": "Denies the fetch_message command without any pre-configured scope.",
           "type": "string",
           "const": "deny-fetch-message",
@@ -955,6 +973,12 @@
           "type": "string",
           "const": "deny-set-launch-at-login",
           "markdownDescription": "Denies the set_launch_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_task_list_visible command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-task-list-visible",
+          "markdownDescription": "Denies the set_task_list_visible command without any pre-configured scope."
         },
         {
           "description": "Denies the set_ui_state command without any pre-configured scope.",

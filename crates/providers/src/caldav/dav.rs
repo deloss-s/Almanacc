@@ -494,19 +494,29 @@ impl Dav {
                 Err(error) => return Err(error),
             }
         }
-        let body = format!(
-            "<C:calendar-query {SPACES}><D:prop><D:getetag/><C:calendar-data/></D:prop>\
-             <C:filter><C:comp-filter name=\"VCALENDAR\"><C:comp-filter name=\"{kind}\"/>\
-             </C:comp-filter></C:filter></C:calendar-query>"
-        );
-        let (entries, _) = self.ask("REPORT", &url, "1", body).await?;
-        let (found, gone) = resources(entries);
+        let (found, gone) = self.query(&url, kind).await?;
         Ok(Changes {
             found,
             gone,
             complete: true,
             version: collection.version.clone(),
         })
+    }
+
+    /// All files of one kind, whether anything has changed or not.
+    pub async fn everything(&self, collection: &str, kind: &str) -> Result<Vec<Resource>> {
+        let url = self.url(&self.base, collection)?;
+        Ok(self.query(&url, kind).await?.0)
+    }
+
+    async fn query(&self, url: &Url, kind: &str) -> Result<(Vec<Resource>, Vec<String>)> {
+        let body = format!(
+            "<C:calendar-query {SPACES}><D:prop><D:getetag/><C:calendar-data/></D:prop>\
+             <C:filter><C:comp-filter name=\"VCALENDAR\"><C:comp-filter name=\"{kind}\"/>\
+             </C:comp-filter></C:filter></C:calendar-query>"
+        );
+        let (entries, _) = self.ask("REPORT", url, "1", body).await?;
+        Ok(resources(entries))
     }
 
     async fn changes_since(&self, url: &Url, token: &str) -> Result<Option<Changes>> {
