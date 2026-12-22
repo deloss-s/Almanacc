@@ -87,19 +87,9 @@
     )}
   </section>
 
-  <section>
-    <h3>{t('section.mail')}</h3>
-    <label class="row">
-      <span>{t('settings.undoSend')}</span>
-      <select bind:value={app.prefs.undoSendSeconds}>
-        {#each UNDO_SECONDS as seconds (seconds)}
-          <option value={seconds}>
-            {seconds ? t('settings.seconds', { count: seconds }) : t('settings.off')}
-          </option>
-        {/each}
-      </select>
-    </label>
-    {#if hasDrawer()}
+  {#if hasDrawer()}
+    <section>
+      <h3>{t('settings.swipes')}</h3>
       <label class="row">
         <span>{t('settings.swipeRight')}</span>
         <select bind:value={app.prefs.swipeRight}>
@@ -116,7 +106,21 @@
           {/each}
         </select>
       </label>
-    {/if}
+    </section>
+  {/if}
+
+  <section>
+    <h3>{t('section.mail')}</h3>
+    <label class="row">
+      <span>{t('settings.undoSend')}</span>
+      <select bind:value={app.prefs.undoSendSeconds}>
+        {#each UNDO_SECONDS as seconds (seconds)}
+          <option value={seconds}>
+            {seconds ? t('settings.seconds', { count: seconds }) : t('settings.off')}
+          </option>
+        {/each}
+      </select>
+    </label>
     {#each mailAccounts() as account (account.id)}
       <label class="field">
         {t('settings.signature', { address: account.address })}

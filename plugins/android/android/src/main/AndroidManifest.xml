@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- A short tick when a swipe has gone far enough. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <application>
         <receiver android:name=".MonthAgendaWidget" android:exported="false" android:label="@string/widget_month_agenda">
             <intent-filter>

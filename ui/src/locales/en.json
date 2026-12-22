@@ -148,6 +148,7 @@
   "settings.undoSend": "Time to undo sending",
   "settings.seconds": "{count} seconds",
   "settings.off": "Off",
+  "settings.swipes": "Swipes on messages",
   "settings.swipeRight": "Swipe right",
   "settings.swipeLeft": "Swipe left",
   "settings.signature": "Signature for {address}",

@@ -307,3 +307,9 @@ layer: inside a dialog they were cut off at its edge. One refresh button at the 
 
 It stays on this device, like the color of a calendar. No server keeps one for task lists in general. Without a
 choice the list follows its account.
+
+## 54. A sideways finger moves only its message
+
+The browser scrolls the message list only up and down. The first 6 px decide the direction. From then on the message
+keeps the finger: no scrolling, no pulling to refresh, no stretching of the page. A swipe acts after 90 px or a quarter
+of the list, or earlier when it is quick. A second finger, a cancelled touch or a quick way back does nothing.

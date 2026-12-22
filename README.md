@@ -110,7 +110,8 @@ the file has everything that the server has, including photos. From Google it ha
 shows. **Import contacts** adds the contacts of a `.vcf` file to a list and skips those that are the same there
 already. The app does not show photos, but they stay on the server. Google accepts imported contacts one after
 another, so a thousand take about a quarter of an hour. You can use the app meanwhile.
-- **On a phone:** swipe a message to archive or delete it. You can change both swipes in **Settings**.
+- **On a phone:** swipe a message to the right to archive it, or to the left to delete it. **Settings → Swipes on
+  messages** has other actions for each direction: read or unread, star, spam, move to a folder or nothing.
 - **Menu of an event, a task or a contact:** click it with the right button or with two fingers, or hold it on a
   touch screen, to edit or delete it. Events and tasks can also be duplicated. On an empty place of the calendar the menu creates something new.
 - **Refresh:** the button at the top right of every section asks all accounts for news.
