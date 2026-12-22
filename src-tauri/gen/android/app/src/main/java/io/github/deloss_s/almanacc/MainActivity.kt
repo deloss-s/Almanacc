@@ -1,6 +1,9 @@
 package io.github.deloss_s.almanacc
 
+import android.annotation.SuppressLint
 import android.os.Bundle
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.ViewGroup.MarginLayoutParams
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -34,7 +37,39 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /**
+   * Enlarges the open message. The page cannot see fingers on the frame of a message, because no
+   * scripts run there.
+   */
+  @SuppressLint("ClickableViewAccessibility")
+  private fun watchPinch(webView: WebView) {
+    var pinching = false
+    val listener = object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+      override fun onScale(detector: ScaleGestureDetector): Boolean {
+        webView.evaluateJavascript("window.almanaccPinch?.(${detector.scaleFactor})", null)
+        return true
+      }
+    }
+    val detector = ScaleGestureDetector(this, listener)
+    webView.setOnTouchListener { view, event ->
+      detector.onTouchEvent(event)
+      if (!pinching && event.pointerCount > 1) {
+        pinching = true
+        // The page must not take the first finger for a tap or a swipe.
+        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        view.onTouchEvent(cancel)
+        cancel.recycle()
+      }
+      val handled = pinching
+      if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+        pinching = false
+      }
+      handled
+    }
+  }
+
   override fun onWebViewCreate(webView: WebView) {
+    watchPinch(webView)
     webView.addJavascriptInterface(ThemeBridge(), "almanaccTheme")
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {

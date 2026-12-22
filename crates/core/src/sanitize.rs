@@ -82,6 +82,14 @@ pub enum RemoteImages {
     Allow,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    Original,
+    /// Most messages are made for 600 pixels and more. Senders describe the version for phones in
+    /// style sheets, which are removed, so wide columns and spaces have to shrink here.
+    Narrow,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sanitized {
     /// A fragment for the document body.
@@ -93,6 +101,16 @@ pub struct Sanitized {
 /// Images that belong to the message have `cid:` addresses. `inline_base` replaces that prefix, and
 /// what follows is encoded as one part of a path. Without it they are removed.
 pub fn sanitize(untrusted: &str, images: RemoteImages, inline_base: Option<&str>) -> Sanitized {
+    sanitize_for(untrusted, images, inline_base, Layout::Original)
+}
+
+/// Like `sanitize`, and changes the sizes that the sender chose if the screen is narrow.
+pub fn sanitize_for(
+    untrusted: &str,
+    images: RemoteImages,
+    inline_base: Option<&str>,
+    layout: Layout,
+) -> Sanitized {
     let inline_base = inline_base.map(str::to_owned);
     let blocked = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&blocked);
@@ -100,6 +118,8 @@ pub fn sanitize(untrusted: &str, images: RemoteImages, inline_base: Option<&str>
     let mut builder = Builder::default();
     builder
         .add_tags(["center", "font"])
+        // The title of the page is not a part of its text.
+        .add_clean_content_tags(["title"])
         .add_generic_attributes(LAYOUT_ATTRIBUTES)
         .add_tag_attributes("font", ["face", "size"])
         .filter_style_properties(HashSet::from_iter(STYLE_PROPERTIES.iter().copied()))
@@ -110,7 +130,14 @@ pub fn sanitize(untrusted: &str, images: RemoteImages, inline_base: Option<&str>
         .set_tag_attribute_value("a", "target", "_blank")
         .attribute_filter(move |element, attribute, value| {
             if attribute == "style" {
-                return Some(Cow::Owned(safe_declarations(value)));
+                let safe = safe_declarations(value);
+                return Some(Cow::Owned(match layout {
+                    Layout::Original => safe,
+                    Layout::Narrow => narrow_declarations(element, &safe),
+                }));
+            }
+            if layout == Layout::Narrow && attribute == "width" && element != "img" {
+                return narrow_width(element, value).map(Cow::Borrowed);
             }
             if let ("img", "src", Some(id)) = (element, attribute, content_id(value)) {
                 return inline_base.as_ref().map(|base| {
@@ -120,6 +147,13 @@ pub fn sanitize(untrusted: &str, images: RemoteImages, inline_base: Option<&str>
                         format!("{base}{}", utf8_percent_encode(&id, NON_ALPHANUMERIC))
                     })
                 });
+            }
+            // Android refuses connections without encryption.
+            if cfg!(target_os = "android")
+                && (element, attribute, images) == ("img", "src", RemoteImages::Allow)
+                && has_scheme(value, "http://")
+            {
+                return Some(Cow::Owned(format!("https://{}", &value.trim_start()[7..])));
             }
             let allowed = match (element, attribute) {
                 ("img", "src") if is_inline_image(value) => true,
@@ -187,6 +221,86 @@ fn safe_declarations(style: &str) -> String {
         .filter(is_safe)
         .collect::<Vec<_>>()
         .join(";")
+}
+
+/// Wider columns and boxes do not fit on a phone together with something else.
+const NARROW_WIDTH: f32 = 200.0;
+const NARROW_SPACE: (f32, f32) = (32.0, 16.0);
+
+/// A number of pixels, with or without the unit.
+fn pixels(value: &str) -> Option<f32> {
+    let value = value.trim().to_ascii_lowercase();
+    value
+        .strip_suffix("px")
+        .unwrap_or(&value)
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The width that an element gets on a phone. Without one it adapts to its content.
+fn narrow_width<'a>(element: &str, value: &'a str) -> Option<&'a str> {
+    match pixels(value) {
+        Some(width) if width > NARROW_WIDTH => (element == "table").then_some("100%"),
+        _ => Some(value),
+    }
+}
+
+/// Shrinks what makes a message wider than a phone. Expects the result of `safe_declarations`.
+fn narrow_declarations(element: &str, style: &str) -> String {
+    let space = |value: &str, limit: f32| match pixels(value) {
+        Some(size) if size > limit => format!("{limit}px"),
+        _ => value.to_owned(),
+    };
+    let (vertical, horizontal) = NARROW_SPACE;
+    let mut result = Vec::new();
+    for declaration in style.split(';') {
+        let Some((name, value)) = declaration.split_once(':') else {
+            continue;
+        };
+        let name = name.trim().to_ascii_lowercase();
+        let lower = value.to_ascii_lowercase();
+        let value = if lower.contains("!important") {
+            lower.replace("!important", "")
+        } else {
+            value.to_owned()
+        };
+        let value = value.trim();
+        let value = match name.as_str() {
+            "min-width" => continue,
+            "white-space" if value.eq_ignore_ascii_case("nowrap") => continue,
+            "width" if element != "img" => match narrow_width(element, value) {
+                Some(width) => width.to_owned(),
+                None => continue,
+            },
+            "padding-left" | "padding-right" | "margin-left" | "margin-right" => {
+                space(value, horizontal)
+            }
+            "padding-top" | "padding-bottom" | "margin-top" | "margin-bottom" => {
+                space(value, vertical)
+            }
+            "padding" | "margin" if !value.contains('(') => {
+                let parts: Vec<_> = value.split_whitespace().collect();
+                let sides = match parts[..] {
+                    [all] => [all, all, all, all],
+                    [y, x] => [y, x, y, x],
+                    [top, x, bottom] => [top, x, bottom, x],
+                    [top, right, bottom, left] => [top, right, bottom, left],
+                    _ => continue,
+                };
+                let limits = [vertical, horizontal, vertical, horizontal];
+                sides
+                    .iter()
+                    .zip(limits)
+                    .map(|(side, limit)| space(side, limit))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }
+            _ => value.to_owned(),
+        };
+        result.push(format!("{name}:{value}"));
+    }
+    result.join(";")
 }
 
 /// The policy for the message document. It allows no scripts, frames, forms or connections.

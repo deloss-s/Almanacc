@@ -353,8 +353,9 @@ export const searchServers = (query: string) =>
   invoke<number>("search_servers", { query });
 export const thread = (thread: ThreadRef, mailbox: string) =>
   invoke<Message[]>("thread", { thread, mailbox });
-export const messageFrame = (id: number, showImages: boolean) =>
-  invoke<MessageFrame>("message_frame", { id, showImages });
+/** `width` makes the message fit a frame with that many pixels. */
+export const messageFrame = (id: number, showImages: boolean, width?: number) =>
+  invoke<MessageFrame>("message_frame", { id, showImages, width });
 export const changeThreads = (
   threads: ThreadRef[],
   mailbox: string,
@@ -408,7 +409,7 @@ export const changeTaskList = (accountId: number, change: CollectionChange) =>
   invoke("change_task_list", { accountId, change });
 /** Saves a calendar as an iCalendar file to the downloads and returns its path. */
 export const exportCalendar = (id: number) =>
-  invoke<string>("export_calendar", { id });
+  invoke<string | null>("export_calendar", { id });
 export interface Imported {
   added: number;
   /** What was there already, or cannot be used. */
@@ -416,7 +417,7 @@ export interface Imported {
 }
 /** Saves all settings and accounts, encrypted, to the downloads and returns the path. */
 export const exportSettings = (password: string) =>
-  invoke<string>("export_settings", { password });
+  invoke<string | null>("export_settings", { password });
 export const importSettings = (file: string, password: string) =>
   invoke<Imported>("import_settings", { file, password });
 /** Adds the events of an iCalendar file. Those that are there already are skipped. */
@@ -456,7 +457,7 @@ export const changeContactList = (
 ) => invoke("change_contact_list", { accountId, change });
 /** Saves a list, or all contacts of an account, as vCards and returns the path of the file. */
 export const exportContacts = (accountId: number, listId: number | null) =>
-  invoke<string>("export_contacts", { accountId, listId });
+  invoke<string | null>("export_contacts", { accountId, listId });
 /** Adds the contacts of a vCard file. Those that are there already are skipped. */
 export const importContacts = (listId: number, text: string) =>
   invoke<Imported>("import_contacts", {

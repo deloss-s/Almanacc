@@ -25,6 +25,48 @@ pub fn save(app: &AppHandle, file: &File) -> Result<PathBuf> {
     write(&directory, file)
 }
 
+/// Lets the user choose where to save an exported file. Returns the place, or nothing if the user
+/// changed their mind.
+pub async fn export(app: &AppHandle, file: &File) -> Result<Option<String>> {
+    let name = safe_name(&file.name);
+    #[cfg(target_os = "android")]
+    return tauri_plugin_almanacc_android::save_file(
+        app,
+        &name,
+        &String::from_utf8_lossy(&file.content),
+    )
+    .await
+    .map_err(Error::Provider);
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+
+        let mut dialog = app.dialog().file().set_file_name(&name);
+        if let Some((_, ending)) = name.rsplit_once('.') {
+            dialog = dialog.add_filter(ending.to_uppercase(), &[ending]);
+        }
+        if let Ok(downloads) = app.path().download_dir() {
+            dialog = dialog.set_directory(downloads);
+        }
+        if let Some(window) = app.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        let (sender, chosen) = tokio::sync::oneshot::channel();
+        dialog.save_file(move |path| {
+            let _ = sender.send(path);
+        });
+        let Some(path) = chosen.await.ok().flatten() else {
+            return Ok(None);
+        };
+        let path = path
+            .into_path()
+            .map_err(|_| Error::Invalid("this place is not a folder on this computer"))?;
+        // The system has asked before it replaces a file.
+        fs::write(&path, &file.content)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    }
+}
+
 pub fn open(app: &AppHandle, file: &File) -> Result<()> {
     let ending = file
         .name

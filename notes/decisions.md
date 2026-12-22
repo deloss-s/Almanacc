@@ -255,3 +255,8 @@ The Galaxy Z Fold 8 has about 520 × 820 CSS pixels closed and 1020 × 770 open.
 a touch screen wider than 600 pixels the rail stays, the side panel is a drawer, and from 840 pixels on the list and
 the message are side by side. Upright, the tasks have a screen of their own. Opening the phone changes the density
 too, so `MainActivity` handles that itself. Otherwise Android would start the window again and lose a draft.
+
+## 46. Exports ask where to save
+
+Every export opens the save dialog of the system: `tauri-plugin-dialog` on computers, `ACTION_CREATE_DOCUMENT` on
+Android. Attachments still go to the downloads with one click.

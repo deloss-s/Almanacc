@@ -5,7 +5,7 @@
   import { t, type MessageKey } from '../lib/i18n'
   import { edit, newEvent } from '../calendar/calendar.svelte'
   import { editContact, newContact } from '../contacts/contacts.svelte'
-  import { compose, unread } from '../mail/mail.svelte'
+  import { compose, mail, unread } from '../mail/mail.svelte'
   import Mark from './Mark.svelte'
 
   interface Item {
@@ -60,8 +60,8 @@
   </button>
 {/snippet}
 
-<!-- A rail on a computer, the bottom bar on a phone. -->
-{#if !app.narrow || items.length > 1}
+<!-- A rail on a computer, the bottom bar on a phone, where an open message needs the space. -->
+{#if !app.narrow || (items.length > 1 && !(current === 'mail' && mail.open))}
 <nav aria-label={t('section.all')}>
   {#if !app.narrow && app.touch && create}
     <button type="button" class="create" aria-label={t(create.label)} onclick={create.run}>

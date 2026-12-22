@@ -66,7 +66,7 @@ dots beside their name. These changes need a connection too, and a deletion cann
 Under each account the calendar lists its calendars and its task lists. Untick one to hide it. A hidden task list
 disappears from the calendar and from the tasks, but stays on the server.
 
-**Export calendar** in the same menu saves the whole calendar as an `.ics` file in your downloads. Other calendar
+**Export calendar** in the same menu saves the whole calendar as an `.ics` file where you choose. Other calendar
 programs can import it. Repeating events stay repeating events. The export asks the server, so it needs a
 connection. Tasks are not part of the file. On Android the file goes to the app's own folder, which other apps can
 hardly reach.
@@ -104,7 +104,7 @@ export lists.
 - **CardDAV:** the lists are address books, and a contact is in one of them. If you delete one, its contacts are
   deleted on the server too.
 
-**Export contacts** saves a list, or all contacts of an account, as a `.vcf` file in your downloads. From CardDAV
+**Export contacts** saves a list, or all contacts of an account, as a `.vcf` file where you choose. From CardDAV
 the file has everything that the server has, including photos. From Google it has the fields that the app
 shows. **Import contacts** adds the contacts of a `.vcf` file to a list and skips those that are the same there
 already. The app does not show photos, but they stay on the server. Google accepts imported contacts one after
@@ -337,7 +337,7 @@ system decides the exact moment and can wait longer to save battery. If you stop
 ### Move to another device
 
 1. Open **Settings → Move to another device → Export** and choose a password for the file. The app saves
-   `almanacc-settings.json` in your downloads.
+   `almanacc-settings.json` where you choose.
 2. Copy the file to the other device. There choose **Import** in the same place, or **Import settings and accounts
    from another device** on the first screen, and enter the password.
 

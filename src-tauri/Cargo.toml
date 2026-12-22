@@ -28,6 +28,7 @@ tokio.workspace = true
 [target.'cfg(not(target_os = "android"))'.dependencies]
 tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
 

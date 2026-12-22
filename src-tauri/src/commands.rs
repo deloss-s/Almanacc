@@ -242,15 +242,15 @@ pub fn set_app_settings(profile: ProfileState<'_>, settings: AppSettings) -> Com
     Ok(profile.set_app_settings(&settings)?)
 }
 
-/// Saves all settings and accounts to the downloads, encrypted, and returns the path.
-#[tauri::command(async)]
-pub fn export_settings(
+/// Saves all settings and accounts, encrypted, where the user wants them. Returns the place.
+#[tauri::command]
+pub async fn export_settings(
     app: AppHandle,
     hub: HubState<'_>,
-    password: &str,
-) -> CommandResult<PathBuf> {
-    let file = hub.export_settings(password)?;
-    Ok(attachments::save(&app, &file)?)
+    password: String,
+) -> CommandResult<Option<String>> {
+    let file = hub.export_settings(&password)?;
+    Ok(attachments::export(&app, &file).await?)
 }
 
 #[tauri::command]
@@ -408,9 +408,13 @@ pub async fn change_calendar(
 
 /// Saves a calendar to the downloads and returns the path of the file.
 #[tauri::command]
-pub async fn export_calendar(app: AppHandle, hub: HubState<'_>, id: i64) -> CommandResult<PathBuf> {
+pub async fn export_calendar(
+    app: AppHandle,
+    hub: HubState<'_>,
+    id: i64,
+) -> CommandResult<Option<String>> {
     let file = hub.export_calendar(id).await?;
-    Ok(attachments::save(&app, &file)?)
+    Ok(attachments::export(&app, &file).await?)
 }
 
 #[tauri::command]
@@ -444,9 +448,9 @@ pub async fn export_contacts(
     hub: HubState<'_>,
     account_id: i64,
     list_id: Option<i64>,
-) -> CommandResult<PathBuf> {
+) -> CommandResult<Option<String>> {
     let file = hub.export_contacts(account_id, list_id).await?;
-    Ok(attachments::save(&app, &file)?)
+    Ok(attachments::export(&app, &file).await?)
 }
 
 /// Adds the contacts of a vCard file to a list.
@@ -460,6 +464,7 @@ pub fn message_frame(
     profile: ProfileState<'_>,
     id: i64,
     show_images: bool,
+    width: Option<u32>,
 ) -> CommandResult<MessageFrame> {
     let database = &profile.active()?.database;
     let show_images = show_images || database.images_trusted(id)?;
@@ -469,8 +474,13 @@ pub fn message_frame(
         RemoteImages::Block
     };
     let blocked_images = sanitize(&database.message_body(id)?, images, None).blocked_images;
-    let query = if show_images { "?images" } else { "" };
-    let url = format!("{}/{id}{query}", mail_frame::origin(MAIL_SCHEME));
+    let mut url = format!("{}/{id}", mail_frame::origin(MAIL_SCHEME));
+    if show_images {
+        url += "?images";
+    }
+    if let Some(width) = width {
+        url += &format!("{}width={width}", if show_images { '&' } else { '?' });
+    }
     Ok(MessageFrame {
         url,
         sandbox: mail_frame::SANDBOX,
