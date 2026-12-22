@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import androidx.core.widget.RemoteViewsCompat
 
 /** A color by day and by night. */
@@ -28,7 +30,89 @@ internal open class WidgetViews(
     protected val onAccent = Shade(0xffffffff, 0xff00174a)
     protected val alert = Shade(0xffc5221f, 0xffff8a80)
 
-    protected fun views(layout: Int) = RemoteViews(context.packageName, layout)
+    /** Before Android 12 the sizes of the layouts are fixed. */
+    protected val wanted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) settings.scale / 100f else 1f
+
+    /** 1 is the size in the layouts. Less than wanted where the widget has no room for it. */
+    protected var scale = wanted
+
+    /** The title grows only half as much, to leave the room to the days and the lists. */
+    protected val titleScale get() = if (scale > 1) (1 + scale) / 2 else scale
+
+    protected fun views(layout: Int) = RemoteViews(context.packageName, layout).apply {
+        if (scale != 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) resize(layout)
+    }
+
+    /** The same numbers as in the layouts, times the scale. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun RemoteViews.resize(layout: Int) = when (layout) {
+        R.layout.widget_calendar, R.layout.widget_tasks, R.layout.widget_month_agenda -> {
+            size(R.id.bar, null, 40 * titleScale)
+            setTextViewTextSize(R.id.title, TypedValue.COMPLEX_UNIT_SP, 16 * titleScale)
+            letters(R.id.empty, 13f, TypedValue.COMPLEX_UNIT_SP)
+            size(R.id.add, 40 * titleScale, 40 * titleScale)
+            size(R.id.add_circle, 26 * titleScale, 26 * titleScale)
+            size(R.id.add_sign, 20 * titleScale, 20 * titleScale)
+            if (layout == R.layout.widget_calendar) {
+                size(R.id.previous, 32 * titleScale, 32 * titleScale)
+                size(R.id.next, 32 * titleScale, 32 * titleScale)
+            }
+            Unit
+        }
+        R.layout.widget_row_day -> letters(R.id.label, 12f, TypedValue.COMPLEX_UNIT_SP)
+        R.layout.widget_row_event -> {
+            size(R.id.fill, 4 * scale, 28 * scale)
+            letters(R.id.label, 13f, TypedValue.COMPLEX_UNIT_SP)
+            letters(R.id.detail, 11f, TypedValue.COMPLEX_UNIT_SP)
+        }
+        R.layout.widget_row_task -> {
+            size(R.id.check, 40 * scale, 42 * scale)
+            val space = (9 * scale * context.resources.displayMetrics.density).toInt()
+            setViewPadding(R.id.check, space, space, space, space)
+            letters(R.id.label, 14f, TypedValue.COMPLEX_UNIT_SP)
+            letters(R.id.detail, 11f, TypedValue.COMPLEX_UNIT_SP)
+        }
+        R.layout.widget_weekday -> letters(R.id.weekday, 11f)
+        R.layout.widget_day -> letters(R.id.number, 11f)
+        R.layout.widget_cell -> {
+            size(R.id.circle, null, 19 * scale)
+            size(R.id.mark, 18 * scale, 18 * scale)
+            letters(R.id.number, 11f)
+        }
+        R.layout.widget_chip -> {
+            size(R.id.chip, null, 15 * scale)
+            letters(R.id.label, 10f)
+        }
+        R.layout.widget_block -> letters(R.id.label, 10f)
+        R.layout.widget_grid -> {
+            size(R.id.heads, null, 38 * scale)
+            for (part in intArrayOf(R.id.heads, R.id.all_day)) {
+                setViewLayoutMargin(part, RemoteViews.MARGIN_START, 30 * scale, TypedValue.COMPLEX_UNIT_DIP)
+            }
+        }
+        R.layout.widget_head -> {
+            letters(R.id.weekday, 10f)
+            size(R.id.circle, 24 * scale, 24 * scale)
+            letters(R.id.number, 14f)
+        }
+        R.layout.widget_hour -> {
+            size(R.id.hour, null, 12 * scale)
+            size(R.id.label, 26 * scale, null)
+            letters(R.id.label, 9f)
+            setViewLayoutMargin(R.id.line, RemoteViews.MARGIN_START, 30 * scale, TypedValue.COMPLEX_UNIT_DIP)
+        }
+        else -> Unit
+    }
+
+    private fun RemoteViews.letters(view: Int, size: Float, unit: Int = TypedValue.COMPLEX_UNIT_DIP) =
+        setTextViewTextSize(view, unit, size * scale)
+
+    /** In dp. Null stays as it is. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    protected fun RemoteViews.size(view: Int, width: Float?, height: Float?) {
+        if (width != null) setViewLayoutWidth(view, width, TypedValue.COMPLEX_UNIT_DIP)
+        if (height != null) setViewLayoutHeight(view, height, TypedValue.COMPLEX_UNIT_DIP)
+    }
 
     private fun RemoteViews.color(view: Int, method: String, shade: Shade) {
         val theme = settings.theme

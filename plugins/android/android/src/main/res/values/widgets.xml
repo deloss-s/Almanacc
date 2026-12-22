@@ -35,6 +35,7 @@
     <string name="widget_lists_in_calendar">Task lists, for tasks with a date</string>
     <string name="widget_as_in_app">The same as in the app</string>
     <string name="widget_show_completed">Show completed tasks</string>
+    <string name="widget_scale">Scale</string>
     <string name="widget_background">Background</string>
     <string name="widget_theme_system">As in the system</string>
     <string name="widget_theme_light">Light</string>

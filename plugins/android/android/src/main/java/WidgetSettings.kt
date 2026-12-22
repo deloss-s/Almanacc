@@ -16,6 +16,8 @@ internal data class WidgetSettings(
     val theme: String = SYSTEM,
     /** As in `Calendar`, or 0 for the usual one. */
     val weekStart: Int = Calendar.MONDAY,
+    /** The size of everything in the widget, in percent. */
+    val scale: Int = 100,
 ) {
     val firstDay get() = if (weekStart == 0) Calendar.getInstance().firstDayOfWeek else weekStart
 
@@ -27,6 +29,7 @@ internal data class WidgetSettings(
             .put("completed", completed)
             .put("theme", theme)
             .put("weekStart", weekStart)
+            .put("scale", scale)
         store(context).edit().putString("$id", json.toString()).apply()
     }
 
@@ -38,6 +41,8 @@ internal data class WidgetSettings(
         const val SYSTEM = "system"
         const val LIGHT = "light"
         const val DARK = "dark"
+        const val SMALLEST = 80
+        const val LARGEST = 180
 
         fun store(context: Context): SharedPreferences =
             context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
@@ -52,6 +57,7 @@ internal data class WidgetSettings(
             return WidgetSettings(
                 json.optString("view", AGENDA), ids("calendars"), ids("lists"),
                 json.optBoolean("completed"), json.optString("theme", SYSTEM), json.optInt("weekStart", Calendar.MONDAY),
+                json.optInt("scale", 100).coerceIn(SMALLEST, LARGEST),
             )
         }
     }

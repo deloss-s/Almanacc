@@ -294,7 +294,8 @@ in the process of the window or without one. *Rejected:* reading the database fr
 its own, older ones do not know `STRICT` tables, and two copies of SQLite in one process break each other's locks.
 
 Each widget keeps its choice of calendars and lists in the preferences of the app. Without a choice it shows what the
-app shows. A completed task goes the same way as one from the app, and a one-time sync sends it after five seconds.
+app shows. Its scale, from 80 to 180 %, changes the sizes of the layouts one by one, because `RemoteViews`
+cannot zoom. The title grows half as much, and a grid without room for the chosen scale takes the largest that fits. A completed task goes the same way as one from the app, and a one-time sync sends it after five seconds.
 
 ## 52. Menus instead of "Reload"
 

@@ -13,18 +13,25 @@ import java.util.Date
 private const val AHEAD = 61
 private const val MOST_ROWS = 100
 
-/** Heights in dp, as in the layouts. */
-private const val TITLE = 40f
-private const val HEADS = 38f
-private const val HOURS_WIDTH = 30f
-private const val CHIP = 16f
-private const val LOWEST = 13f
+/** Above and below the content, in dp. */
+private const val EDGES = 16f
 
 internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSettings) :
     WidgetViews(context, id, settings) {
     private val today = Day.today()
     private val now = now()
     private val place = WidgetPlace.get(context, id)
+
+    // Heights in dp, as in the layouts.
+    private val titleHeight get() = 40 * titleScale
+    private val headsHeight get() = 38 * scale
+    private val hoursWidth get() = 30 * scale
+    private val chipHeight get() = 15 * scale + 1
+    private val lowest get() = 13 * scale
+
+    /** The largest scale, up to the wanted one, that keeps `rest` free beside parts of this height. */
+    private fun fit(parts: Float, room: Float, rest: Float = 0f) =
+        if (wanted <= 1f) wanted else minOf(wanted, maxOf(1f, (room - rest) / parts))
 
     private inner class Loaded(from: Day, to: Day) {
         val data = WidgetData.read(context, from, to)
@@ -52,8 +59,8 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
     private val firstWeek = month.startOfWeek(settings.firstDay)
     private val both by lazy { load(firstWeek, maxOf(month + 38, selected + AHEAD)) }
 
-    @Suppress("UNUSED_PARAMETER")
     fun monthAndAgenda(width: Float, height: Float): RemoteViews {
+        scale = wanted
         val views = frame(
             R.layout.widget_month_agenda, selected.format("MMMd").uppercase(),
             Widgets.open(context, Widgets.target("day", day = selected)),
@@ -61,6 +68,11 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
         )
         val loaded = both.getOrNull()
         views.removeAllViews(R.id.month)
+        // The month has only half of the widget. Its numbers grow until they fill their cells.
+        val weeks = weeksOf(month).size
+        val across = (width - 36) / 2
+        scale = minOf(fit(17f + weeks * 20, height - EDGES), fit(7 * 18f, across))
+        markSize = minOf(20 * scale, across / 7, (height - EDGES - 17 * scale) / weeks)
         views.addView(R.id.month, weekdays())
         var week = firstWeek
         while (week < month.plusMonths(1)) {
@@ -69,9 +81,14 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
             views.addView(R.id.month, row)
             week += 7
         }
+        scale = wanted
         views.agenda(loaded, selected, isSmall = true)
         return views
     }
+
+    /** The first days of all weeks that a month touches. */
+    private fun weeksOf(month: Day) = generateSequence(month.startOfWeek(settings.firstDay)) { it + 7 }
+        .takeWhile { it < month.plusMonths(1) }.toList()
 
     private fun weekdays() = views(R.layout.widget_weekdays).apply {
         for (index in 0 until 7) {
@@ -84,7 +101,11 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
 
     private fun dayShade(day: Day) = if (day.ofWeek == Calendar.SUNDAY) alert else muted
 
+    /** The square behind the chosen day of the small month. */
+    private var markSize = 20f
+
     private fun smallDay(day: Day, loaded: Loaded?) = views(R.layout.widget_day).apply {
+        if (scale != 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) size(R.id.mark, markSize, markSize)
         // Like a page of a paper calendar: other months are left out.
         if (day.month != month.month) return@apply
         val number = day.ofMonth.toString()
@@ -169,6 +190,13 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
 
     fun large(width: Float, height: Float): RemoteViews {
         val isAgenda = view == WidgetSettings.AGENDA
+        scale = when (view) {
+            WidgetSettings.AGENDA -> wanted
+            // Each week keeps a line for events. Half of the title does not grow.
+            WidgetSettings.MONTH -> weeksOf(first).size.let { fit(38f + it * 34, height - EDGES, 20f + it * 4) }
+            // The title, the days, the lines above and the edge of the hours. The hours keep the rest.
+            else -> fit(70f + chipsRoom(height) * 16, height - EDGES, 100f)
+        }
         val title = if (isAgenda) nameOf(today) else first.format("MMMMyyyy")
         val views = frame(
             R.layout.widget_calendar, title,
@@ -188,6 +216,8 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
             loaded == null || problem != null -> views.say(problem ?: R.string.widget_failed)
             isAgenda -> views.agenda(loaded, today, isSmall = false)
             view == WidgetSettings.MONTH -> views.largeMonth(loaded, height)
+            // Too low for the hours.
+            height < 150 -> views.agenda(loaded, first, isSmall = false)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> views.hours(loaded, width, height)
         }
         return views
@@ -196,14 +226,14 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
     private fun RemoteViews.largeMonth(loaded: Loaded, height: Float) {
         show(R.id.body)
         val start = first.startOfWeek(settings.firstDay)
-        val weeks = generateSequence(start) { it + 7 }.takeWhile { it < first.plusMonths(1) }.toList()
+        val weeks = weeksOf(first)
         addView(R.id.body, views(R.layout.widget_weekdays).apply {
             for (index in 0 until 7) addView(R.id.week, views(R.layout.widget_weekday).apply {
                 write(R.id.weekday, (start + index).format("EEEEE"), dayShade(start + index))
             })
         })
-        val cell = (height - 16 - TITLE - 18) / weeks.size
-        val room = ((cell - 21) / CHIP).toInt().coerceIn(0, 5)
+        val cell = (height - EDGES - titleHeight - 18 * scale) / weeks.size
+        val room = ((cell - 2 - 19 * scale) / chipHeight).toInt().coerceIn(0, 5)
         for (week in weeks) {
             val row = views(R.layout.widget_week)
             for (index in 0 until 7) row.addView(R.id.week, largeDay(week + index, loaded, room))
@@ -291,6 +321,8 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
 
     private fun Entry.isWholeDay(day: Day) = start == null || (first < day && last > day)
 
+    private fun chipsRoom(height: Float) = if (height < 260) 1 else 3
+
     @RequiresApi(Build.VERSION_CODES.S)
     private fun RemoteViews.hours(loaded: Loaded, width: Float, height: Float) {
         show(R.id.body)
@@ -298,18 +330,18 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
         val columns = { shortest: Float -> days.map { placed(it, loaded.eventsOn(it), shortest) } }
         val whole = days.map { day -> loaded.eventsOn(day).filter { it.isWholeDay(day) } }
         val tasks = days.map { loaded.tasksOn(it) }
-        val room = if (height < 260) 1 else 3
+        val room = chipsRoom(height)
         val lines = days.indices.maxOf { minOf(room, whole[it].size + tasks[it].size) }
 
         // The whole day does not fit, so the widget shows the hours with something in them.
         val all = columns(0f).flatten()
         val begin = minOf(8, all.minOfOrNull { it.from.toInt() } ?: 8)
         val end = maxOf(20, all.maxOfOrNull { Math.ceil(it.to.toDouble()).toInt() } ?: 20)
-        val space = height - 16 - TITLE - HEADS - lines * CHIP - 12
+        val space = height - EDGES - titleHeight - headsHeight - lines * chipHeight - 12 * scale
         val hour = space / (end - begin)
         // Short events stay high enough for their title.
-        val timed = columns(LOWEST / hour)
-        val column = (width - 20 - HOURS_WIDTH) / count
+        val timed = columns(lowest / hour)
+        val column = (width - 20 - hoursWidth) / count
 
         val grid = views(R.layout.widget_grid)
         for ((index, day) in days.withIndex()) {
@@ -324,7 +356,7 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
             })
         }
         // Labels need 14 dp.
-        val step = Math.ceil(14.0 / hour).toInt().coerceIn(1, 6)
+        val step = Math.ceil(14.0 * scale / hour).toInt().coerceIn(1, 6)
         for (number in begin..end) {
             if ((number - begin) % step != 0) continue
             grid.addView(R.id.area, views(R.layout.widget_hour).apply {
@@ -342,10 +374,10 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
                     val past = event.isPast(now)
                     paint(R.id.fill, if (past) pale(event.color) else Shade(event.color, event.color))
                     write(R.id.label, titleOf(event.title), if (past) text else on(event.color))
-                    setInt(R.id.label, "setMaxLines", (tall / 12).toInt().coerceAtLeast(1))
+                    setInt(R.id.label, "setMaxLines", (tall / (12 * scale)).toInt().coerceAtLeast(1))
                     place(
-                        R.id.block, HOURS_WIDTH + index * column + 1 + item.column * part,
-                        (item.from - begin) * hour + 6,
+                        R.id.block, hoursWidth + index * column + 1 + item.column * part,
+                        (item.from - begin) * hour + 6 * scale,
                     )
                     size(R.id.block, part - 1, tall)
                     setContentDescription(R.id.block, "${titleOf(event.title)}, ${event.time(context, day)}")
@@ -360,7 +392,7 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
             if (time >= begin && time <= end) grid.addView(R.id.area, views(R.layout.widget_block).apply {
                 paint(R.id.fill, alert)
                 place(
-                    R.id.block, HOURS_WIDTH + (today.number - first.number) * column, (time - begin) * hour + 5,
+                    R.id.block, hoursWidth + (today.number - first.number) * column, (time - begin) * hour + 6 * scale - 1,
                 )
                 size(R.id.block, column, 2f)
             })
@@ -378,11 +410,5 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
     private fun RemoteViews.place(view: Int, left: Float, top: Float) {
         setViewLayoutMargin(view, RemoteViews.MARGIN_START, left, TypedValue.COMPLEX_UNIT_DIP)
         setViewLayoutMargin(view, RemoteViews.MARGIN_TOP, top, TypedValue.COMPLEX_UNIT_DIP)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun RemoteViews.size(view: Int, width: Float, height: Float) {
-        setViewLayoutWidth(view, width, TypedValue.COMPLEX_UNIT_DIP)
-        setViewLayoutHeight(view, height, TypedValue.COMPLEX_UNIT_DIP)
     }
 }

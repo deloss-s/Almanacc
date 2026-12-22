@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import java.util.Calendar
@@ -84,6 +85,10 @@ class WidgetSettingsActivity : Activity() {
             else -> R.string.widget_month_agenda
         }
         page.addView(label(getString(name), 26f, 0))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val scale = slider(R.string.widget_scale, settings.scale, WidgetSettings.SMALLEST, WidgetSettings.LARGEST)
+            answers += { it.copy(scale = scale()) }
+        }
         if (isLarge) {
             val views = mutableListOf(WidgetSettings.AGENDA to R.string.widget_view_agenda)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -193,6 +198,29 @@ class WidgetSettingsActivity : Activity() {
         answers += { old ->
             answer(old, if (same.isChecked) null else boxes.filter { it.second.isChecked }.map { it.first }.toSet())
         }
+    }
+
+    /** In percent, in steps of 5. Gives a way to ask for the answer. */
+    private fun slider(title: Int, current: Int, least: Int, most: Int): () -> Int {
+        val step = 5
+        val value = { progress: Int -> least + progress * step }
+        val text = { progress: Int -> "${getString(title)}: ${value(progress)} %" }
+        val bar = SeekBar(this)
+        bar.max = (most - least) / step
+        bar.progress = (current - least) / step
+        bar.minimumHeight = dp(48)
+        val name = label(text(bar.progress), 16f, 24)
+        bar.contentDescription = getString(title)
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, byUser: Boolean) {
+                name.text = text(progress)
+            }
+            override fun onStartTrackingTouch(bar: SeekBar) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar) = Unit
+        })
+        page.addView(name)
+        page.addView(bar, MATCH_PARENT, WRAP_CONTENT)
+        return { value(bar.progress) }
     }
 
     @Suppress("UseSwitchCompatOrMaterialCode")
