@@ -14,7 +14,8 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
 - **`src-tauri`** holds commands, the window and the message frame. The UI may call only the commands
   listed in `src-tauri/capabilities/main.json`. Adding a command means adding it in `build.rs`, in the
   handler and in that file.
-  Passwords go from the UI to the system keychain and never back.
+  Passwords go from the UI to the system keychain and never back. They leave it only inside the encrypted file of
+  `transfer.rs`, which moves settings and accounts to another device.
 - **`ui`** draws what the database holds. It never waits for a provider to show a screen.
 
 ## Storage

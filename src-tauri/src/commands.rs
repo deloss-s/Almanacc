@@ -240,6 +240,26 @@ pub fn set_app_settings(profile: ProfileState<'_>, settings: AppSettings) -> Com
     Ok(profile.set_app_settings(&settings)?)
 }
 
+/// Saves all settings and accounts to the downloads, encrypted, and returns the path.
+#[tauri::command(async)]
+pub fn export_settings(
+    app: AppHandle,
+    hub: HubState<'_>,
+    password: &str,
+) -> CommandResult<PathBuf> {
+    let file = hub.export_settings(password)?;
+    Ok(attachments::save(&app, &file)?)
+}
+
+#[tauri::command]
+pub async fn import_settings(
+    hub: HubState<'_>,
+    file: String,
+    password: String,
+) -> CommandResult<Imported> {
+    Ok(hub.import_settings(&file, &password)?)
+}
+
 /// Suggests servers for an address.
 #[tauri::command]
 pub async fn discover_mail(kind: String, address: String) -> MailSettings {

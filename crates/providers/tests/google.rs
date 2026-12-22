@@ -11,8 +11,8 @@ use std::{
 use almanacc_core::{
     Error, Result,
     model::{
-        Calendar, CollectionChange, Contact, Draft, Event as Appointment, EventTime, FolderChange,
-        MailChange, Task, ThreadRef,
+        Account, Calendar, CollectionChange, Contact, Draft, Event as Appointment, EventTime,
+        FolderChange, MailChange, Task, ThreadRef,
     },
     storage::Database,
     sync::now,
@@ -1003,6 +1003,55 @@ async fn a_calendar_file_is_imported() {
     assert!(app.hub.import_calendar(id, "nothing").await.is_err());
     let holidays = app.calendar("Holidays").id;
     assert!(app.hub.import_calendar(holidays, &file).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accounts_move_to_another_device() {
+    const PASSWORD: &str = "correct horse battery";
+    let google = Google::start(0).await;
+    let app = App::start(&google).await;
+    app.database()
+        .set_calendars_visible(app.account, false)
+        .unwrap();
+    app.database()
+        .update_account(app.account, "Work", "Mia", "#123456", false)
+        .unwrap();
+    let file = app.hub.export_settings(PASSWORD).unwrap();
+    let file = String::from_utf8(file.content).unwrap();
+    assert!(!file.contains(ADDRESS));
+
+    let directory = tempfile::tempdir().unwrap();
+    let profile = Arc::new(Profile::open(directory.path()).unwrap());
+    let secrets = Arc::new(MemorySecrets::default());
+    let hub = Hub::new(Arc::clone(&profile), secrets, Arc::new(|_| ()));
+    let hub = hub.with_google(google.endpoints());
+    assert!(hub.import_settings(&file, "wrong password").is_err());
+    assert!(!hub.has_google_client().unwrap());
+    let imported = hub.import_settings(&file, PASSWORD).unwrap();
+    assert_eq!((imported.added, imported.skipped), (1, 0));
+    // It works without a new sign-in.
+    hub.sync_now(true).await;
+    let database = &profile.active().unwrap().database;
+    let accounts = database.accounts().unwrap();
+    let old = &app.database().accounts().unwrap()[0];
+    let expected = Account {
+        id: accounts[0].id,
+        ..old.clone()
+    };
+    assert_eq!(accounts, [expected]);
+    assert_eq!(accounts[0].label, "Work");
+    let calendars = |database: &Database| database.calendars().unwrap().len();
+    assert!(calendars(database) > 0);
+    assert_eq!(calendars(database), calendars(app.database()));
+
+    // What is here already is not touched.
+    let id = accounts[0].id;
+    database
+        .update_account(id, "Mine", "Mia", "#000000", true)
+        .unwrap();
+    let again = hub.import_settings(&file, PASSWORD).unwrap();
+    assert_eq!((again.added, again.skipped), (0, 1));
+    assert_eq!(database.accounts().unwrap()[0].label, "Mine");
 }
 
 /// Not a test: keeps the server running, to try the app by hand. See the README.

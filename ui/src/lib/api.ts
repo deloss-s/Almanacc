@@ -414,6 +414,11 @@ export interface Imported {
   /** What was there already, or cannot be used. */
   skipped: number;
 }
+/** Saves all settings and accounts, encrypted, to the downloads and returns the path. */
+export const exportSettings = (password: string) =>
+  invoke<string>("export_settings", { password });
+export const importSettings = (file: string, password: string) =>
+  invoke<Imported>("import_settings", { file, password });
 /** Adds the events of an iCalendar file. Those that are there already are skipped. */
 export const importCalendar = (id: number, text: string) =>
   invoke<Imported>("import_calendar", { id, text });

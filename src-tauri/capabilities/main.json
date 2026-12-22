@@ -28,6 +28,8 @@
     "allow-change-folder",
     "allow-change-calendar",
     "allow-export-calendar",
+    "allow-export-settings",
+    "allow-import-settings",
     "allow-import-calendar",
     "allow-set-task-list-visible",
     "allow-change-task-list",

@@ -495,6 +495,12 @@
           "markdownDescription": "Enables the export_contacts command without any pre-configured scope."
         },
         {
+          "description": "Enables the export_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-export-settings",
+          "markdownDescription": "Enables the export_settings command without any pre-configured scope."
+        },
+        {
           "description": "Enables the fetch_message command without any pre-configured scope.",
           "type": "string",
           "const": "allow-fetch-message",
@@ -529,6 +535,12 @@
           "type": "string",
           "const": "allow-import-google-client",
           "markdownDescription": "Enables the import_google_client command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the import_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-import-settings",
+          "markdownDescription": "Enables the import_settings command without any pre-configured scope."
         },
         {
           "description": "Enables the launch_at_login command without any pre-configured scope.",
@@ -903,6 +915,12 @@
           "markdownDescription": "Denies the export_contacts command without any pre-configured scope."
         },
         {
+          "description": "Denies the export_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-export-settings",
+          "markdownDescription": "Denies the export_settings command without any pre-configured scope."
+        },
+        {
           "description": "Denies the fetch_message command without any pre-configured scope.",
           "type": "string",
           "const": "deny-fetch-message",
@@ -937,6 +955,12 @@
           "type": "string",
           "const": "deny-import-google-client",
           "markdownDescription": "Denies the import_google_client command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the import_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-import-settings",
+          "markdownDescription": "Denies the import_settings command without any pre-configured scope."
         },
         {
           "description": "Denies the launch_at_login command without any pre-configured scope.",

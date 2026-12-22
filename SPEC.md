@@ -196,7 +196,7 @@ Email content is untrusted input.
 - Block remote images by default, with "Show images" per message and "Always show from this sender".
 - Links open in the system browser. Show the real destination on hover, and warn when the visible text is a different domain.
 - Dark theme must not make message text unreadable. Provide "Show original colors".
-- Store tokens and passwords only in the macOS Keychain, Windows Credential Manager, or storage protected by Android Keystore. Never in SQLite, config files or logs.
+- Store tokens and passwords only in the macOS Keychain, Windows Credential Manager, or storage protected by Android Keystore. Never in SQLite, config files or logs. The one exception is the file that the user exports to move settings and accounts to another device: it is always encrypted with a password of the user.
 - Verify TLS certificates. For self-hosted servers, allow the user to trust one specific certificate or CA. Do not offer a global "ignore errors" switch.
 - Warn before allowing an unencrypted connection.
 - Logs exclude message content, addresses, tokens and full URLs with credentials.

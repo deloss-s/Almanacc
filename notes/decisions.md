@@ -221,3 +221,10 @@ guests they would get mail as soon as the user changes the event. *Rejected:* dr
 
 Google wants an official name for series, but Outlook and others write names of their own. The app takes the first
 official zone whose clocks agree for three years after the event begins. *Rejected:* a table of Windows names.
+
+## 41. Accounts move in an encrypted file
+
+The file has passwords and Google sign-ins, so there is no export without a password. The key comes from
+PBKDF2-SHA256 with 600,000 rounds, the encryption is AES-256-GCM. Both are in the crypto library that TLS already
+uses. An import never changes an account that is there, because the file may be older. *Rejected:* a plain file, a
+file without passwords, and sharing the data folder.
