@@ -21,6 +21,9 @@
   /** The thread that `messages` belong to. */
   let shown = ''
 
+  /** A tablet has room for the answers beside the other actions, and little height. */
+  const compact = $derived(hasDrawer() && !app.narrow)
+
   const threadKey = $derived(`${thread.accountId}/${thread.threadId}`)
 
   $effect(() => {
@@ -58,6 +61,9 @@
   })
   /** What the buttons below answer. */
   const answered = $derived(opened ?? messages.at(-1))
+  const canAnswerAll = $derived(
+    answered && answerTo(answered, 'replyAll', account(answered.accountId)?.address ?? '').cc,
+  )
   const files = $derived(
     (opened?.attachments ?? [])
       .map((file, index) => ({ file, index }))
@@ -88,9 +94,9 @@
     })
 </script>
 
-<article class="surface">
+<article class={['surface', { touch: hasDrawer(), compact }]}>
   <div class="toolbar">
-    {#if app.medium}
+    {#if app.medium && !(mail.full && !app.narrow)}
       <IconButton icon="back" label={t('message.back')} onclick={() => (mail.open = undefined)} />
     {/if}
     {#each threadActions([thread]) as item (item.id)}
@@ -107,6 +113,29 @@
       onclick={(event) =>
         (menu = { x: event.clientX, y: event.clientY, items: moveTargets([thread]) })}
     />
+    <span class="space"></span>
+    {#if compact && answered}
+      <IconButton icon="reply" label={t('action.reply')} onclick={() => answer(answered, 'reply')} />
+      {#if canAnswerAll}
+        <IconButton
+          icon="replyAll"
+          label={t('action.replyAll')}
+          onclick={() => answer(answered, 'replyAll')}
+        />
+      {/if}
+      <IconButton
+        icon="forward"
+        label={t('action.forward')}
+        onclick={() => answer(answered, 'forward')}
+      />
+    {/if}
+    {#if !app.narrow}
+      <IconButton
+        icon={mail.full ? 'collapse' : 'expand'}
+        label={t(mail.full ? 'message.shrink' : 'message.expand')}
+        onclick={() => (mail.full = !mail.full)}
+      />
+    {/if}
   </div>
   <h1>{thread.subject || t('mail.noSubject')}</h1>
   <div class="messages">
@@ -196,12 +225,12 @@
       </section>
     {/each}
   </div>
-  {#if answered}
+  {#if answered && !compact}
     <div class="answer">
       <button type="button" class="button tonal" onclick={() => answer(answered, 'reply')}>
         <Icon name="reply" size={20} />{t('action.reply')}
       </button>
-      {#if answerTo(answered, 'replyAll', account(answered.accountId)?.address ?? '').cc}
+      {#if canAnswerAll}
         <button type="button" class="button tonal" onclick={() => answer(answered, 'replyAll')}>
           <Icon name="replyAll" size={20} />{t('action.replyAll')}
         </button>
@@ -428,6 +457,72 @@
     background: var(--surface-4);
   }
 
+  /* Fingers: the message takes the whole width, without frames around it. */
+  .touch .messages {
+    gap: 0;
+    padding: 0;
+  }
+
+  .touch section,
+  .touch section.open {
+    padding: 0;
+    border-width: 0 0 1px;
+    border-color: var(--outline-variant);
+    border-radius: 0;
+    background: none;
+  }
+
+  .touch section.open:last-child {
+    border-bottom: 0;
+  }
+
+  .touch section.open .head {
+    padding-inline: 16px;
+  }
+
+  .touch .notice {
+    flex-wrap: wrap;
+    margin: 4px 12px;
+  }
+
+  .touch .notice span {
+    flex-basis: 60%;
+  }
+
+  .touch iframe {
+    margin-top: 0;
+    border-radius: 0;
+  }
+
+  .touch .attachments {
+    padding: 12px 12px 4px;
+  }
+
+  .compact .toolbar {
+    height: 52px;
+    padding: 0 6px;
+  }
+
+  .compact h1 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    flex: none;
+    overflow: hidden;
+    margin: 0 20px 4px;
+    padding: 0;
+    font-size: 19px;
+  }
+
+  .compact .head {
+    padding-block: 6px;
+  }
+
+  .space {
+    flex: 1;
+  }
+
   @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
     .toolbar {
       padding: 0 4px;
@@ -436,43 +531,6 @@
     h1 {
       padding: 0 20px 8px;
       font-size: 21px;
-    }
-
-    .messages {
-      gap: 0;
-      padding: 0;
-    }
-
-    /* The message takes the whole width, without frames around it. */
-    section,
-    section.open {
-      padding: 0;
-      border-width: 0 0 1px;
-      border-color: var(--outline-variant);
-      border-radius: 0;
-      background: none;
-    }
-
-    section.open .head {
-      padding-inline: 16px;
-    }
-
-    .notice {
-      flex-wrap: wrap;
-      margin: 4px 12px;
-    }
-
-    .notice span {
-      flex-basis: 60%;
-    }
-
-    iframe {
-      margin-top: 0;
-      border-radius: 0;
-    }
-
-    .attachments {
-      padding: 12px 12px 4px;
     }
 
     .answer {

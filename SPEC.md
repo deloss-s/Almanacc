@@ -89,7 +89,7 @@ Reference: <https://github.com/deloss-s/gfiles>. Study `web/style.css`, `web/app
 
 From left to right:
 
-1. **Rail:** narrow, icons with labels. First **Mail**, second **Calendar**. Settings at the bottom.
+1. **Rail:** narrow, icons with labels. **Mail**, **Calendar**, **Tasks**, **Contacts**. Accounts and settings at the bottom.
 2. **Section panel:** collapsible, content depends on the section.
 3. **Main content.**
 4. **Tasks panel:** Calendar section only, on the right, collapsible.
@@ -110,8 +110,8 @@ Panel widths and collapsed states persist between launches.
 ### 4.4 Calendar
 
 - **Section panel:** "New event" button, mini month, and calendars grouped by account with checkboxes and colors that the user can change.
-- **Export:** save a calendar as an `.ics` file from its context menu.
-- **Managing calendars:** create, rename and delete calendars of an account from the context menu.
+- **Export:** save a calendar as an `.ics` file from the settings of its account.
+- **Managing calendars:** create, rename and delete calendars in the settings of the account.
 - **Views:** Day, Week, Month, Agenda. "Today" button and a current-time line.
 - **Editing:** click or drag to create, drag to move, drag edges to resize, quick popover, and a full editor.
 - **Event fields:** title, calendar, start, end, all-day, time zone, repeat, location, description, reminders, guests.
@@ -119,10 +119,11 @@ Panel widths and collapsed states persist between launches.
 - **Invitations:** show a card in the message with date, conflicts, and Accept / Maybe / Decline.
 - Read-only calendars are marked and cannot be edited.
 
-### 4.5 Tasks panel
+### 4.5 Tasks
 
+- A section of its own with a card for each list, and a panel beside the calendar.
 - Lists from every account that supports tasks, grouped by account. For CalDAV, each collection that supports `VTODO` is a list.
-- Create, rename and delete lists. Hide lists with checkboxes below the calendars of the account.
+- Create, rename and delete lists. Hide lists with checkboxes. All of this is in the settings of the account.
 - Add, edit, complete, reopen, delete, reorder where supported. Completed tasks are collapsed.
 - Fields: title, notes, due date, priority and subtasks where supported.
 - Hide fields that the provider does not support. For example, the Google Tasks API returns a due date without a time.
@@ -130,7 +131,7 @@ Panel widths and collapsed states persist between launches.
 
 ### 4.6 Android layout
 
-- Bottom navigation: **Mail**, **Calendar**, **Tasks**.
+- Bottom navigation: **Mail**, **Calendar**, **Tasks**, **Contacts**.
 - Section panel becomes a drawer. The list and message are separate screens. "Compose" is a floating button.
 - Configurable swipe actions, pull to refresh, correct system Back behavior, edge-to-edge insets, usable with the keyboard open.
 - Share target for text and files, and `mailto:` handling.

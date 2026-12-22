@@ -9,6 +9,7 @@
   import IconButton from '../lib/IconButton.svelte'
   import { t, type MessageKey } from '../lib/i18n'
   import AccountKinds from './AccountKinds.svelte'
+  import Collections from './Collections.svelte'
   import GoogleSignIn from './GoogleSignIn.svelte'
 
   let { account, kind: firstKind }: { account?: api.Account; kind?: AccountKind } = $props()
@@ -209,12 +210,8 @@
   {:else if kind === 'google' && !account}
     <div class="kinds"><GoogleSignIn color={form.color} onsaved={finish} /></div>
   {:else}
-    <form
-      onsubmit={(event) => {
-        event.preventDefault()
-        void submit()
-      }}
-    >
+    <!-- Outside the form, because its dialogs have forms of their own. -->
+    <div class="overview">
       {#if current?.problem}
         <p class="problem">
           <Icon name="warning" size={20} /><span>{problemText(current.problem, kind)}</span>
@@ -238,6 +235,9 @@
                   onchange={(event) => switchService(service, event.currentTarget.checked)}
                 />
               </label>
+              {#if service !== 'mail' && current[service] === true}
+                <div class="collections"><Collections account={current} {service} /></div>
+              {/if}
             {/if}
           {/each}
           {#if kind === 'google'}
@@ -245,6 +245,13 @@
           {/if}
         </section>
       {/if}
+    </div>
+    <form
+      onsubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
       {#if !isDemo}
       <label class="field">
         {t('account.label')}
@@ -438,6 +445,7 @@
   }
 
   form,
+  .overview,
   .kinds {
     display: grid;
     gap: 12px;
@@ -453,6 +461,20 @@
     padding: 6px 14px;
     border-radius: 16px;
     background: var(--surface-2);
+  }
+
+  .collections {
+    margin: 0 0 8px;
+    padding: 0 0 2px 34px;
+    border-bottom: 1px solid var(--outline-variant);
+  }
+
+  .collections:last-child {
+    border-bottom: 0;
+  }
+
+  .overview:empty {
+    display: none;
   }
 
   .service {

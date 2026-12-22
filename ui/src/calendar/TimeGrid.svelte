@@ -19,9 +19,10 @@
   import { tasksOn } from '../tasks/tasks.svelte'
   import {
     calendar,
-    calendarOf,
+    colorsOf,
     canEdit,
     isOn,
+    isPast,
     minutesOn,
     newEvent,
     openDay,
@@ -35,7 +36,7 @@
 
   let { days }: { days: Date[] } = $props()
 
-  const HOUR = 52
+  const HOUR = 48
   const SNAP = 15
   /** Short events still get the height of this many minutes. */
   const SHORTEST = 24
@@ -77,6 +78,11 @@
       ),
     ),
   )
+  /** Like GMT+3. */
+  const zone =
+    new Intl.DateTimeFormat('en', { timeZoneName: 'shortOffset' })
+      .formatToParts(new Date())
+      .find((part) => part.type === 'timeZoneName')?.value ?? ''
   const nowMinutes = $derived(minutesOfDay(calendar.now))
 
   onMount(() => scroller?.scrollTo({ top: HOUR * 7.5 }))
@@ -185,7 +191,7 @@
 
 <div class="time-grid" bind:this={scroller} style:--days={days.length} style:--hour={`${HOUR}px`}>
   <div class="head">
-    <div class="corner"></div>
+    <div class="corner">{zone}</div>
     {#each days as day, index (day.getTime())}
       <div class="day">
         <button
@@ -222,18 +228,18 @@
       onclick={tap}
     >
       {#each days as day, index (day.getTime())}
-        <div class={['column', { today: sameDay(day, calendar.now) }]}>
+        <div class={['column', { today: sameDay(day, calendar.now) }]}><div class="events">
           {#each columns[index] ?? [] as { item, column, columns: shared } (item.event.id)}
             {const { event } = $derived(item)}
             {const minutes = $derived(item.end - item.start)}
             <button
               type="button"
-              class={['event', { short: minutes < 40, dragged: drag?.event.id === event.id }]}
-              style:--color={calendarOf(event)?.color}
+              class={['event', { low: minutes < 75, short: minutes < 50, past: isPast(event), dragged: drag?.event.id === event.id }]}
+              style={colorsOf(event)}
               style:top={`${(item.start / 60) * HOUR}px`}
               style:height={`${(minutes / 60) * HOUR - 2}px`}
               style:left={`${(column / shared) * 100}%`}
-              style:width={`calc(${100 / shared}% - 3px)`}
+              style:width={`${100 / shared}%`}
               aria-label={`${event.title}, ${timeText(event, true)}`}
               onpointerdown={(pointer) => begin(pointer, 'move', event)}
               onclick={(click) => {
@@ -241,8 +247,8 @@
                 if (!swallowClick) openFrom(event, click)
               }}
             >
-              <strong>{event.title || t('calendar.noTitle')}</strong>
-              {#if minutes >= 75}<span>{timeText(event)}</span>{/if}
+              <strong>{event.title || t('calendar.noTitle')}{minutes < 50 ? ',' : ''}</strong>
+              <span>{timeText(event)}</span>
               {#if event.location && minutes >= 90}<span>{event.location}</span>{/if}
               {#if canEdit(event) && event.id !== null}
                 <i class="edge top" onpointerdown={(pointer) => begin(pointer, 'start', event)}></i>
@@ -250,6 +256,7 @@
               {/if}
             </button>
           {/each}
+          </div>
           {#if showsQuickCreate && calendar.popover?.event.time.kind === 'timed' && isOn(calendar.popover.event, day)}
             {const span = $derived(minutesOn(calendar.popover.event.time, day))}
             <div
@@ -303,20 +310,22 @@
     display: grid;
     justify-items: center;
     width: 100%;
-    padding: 2px 0 6px;
+    padding: 6px 0 4px;
     color: var(--text-2);
-    font-size: 13px;
+    font-weight: 550;
+    font-size: 11px;
+    text-transform: uppercase;
   }
 
   .day > button span {
     display: grid;
     place-items: center;
-    min-width: 32px;
-    height: 32px;
-    border-radius: 16px;
+    min-width: 44px;
+    height: 44px;
+    border-radius: 22px;
     color: var(--text);
-    font-weight: 500;
-    font-size: 18px;
+    font-weight: 400;
+    font-size: 25px;
   }
 
   .day > button:hover span {
@@ -333,9 +342,18 @@
     color: var(--on-primary);
   }
 
+  .corner {
+    align-self: end;
+    padding: 0 8px 6px 0;
+    color: var(--text-3);
+    font-size: 10px;
+    text-align: end;
+  }
+
   .all-day {
     display: grid;
     gap: 2px;
+    padding-right: 6px;
     max-height: 104px;
     overflow-y: auto;
   }
@@ -369,6 +387,17 @@
     border-left: 1px solid var(--outline-variant);
   }
 
+  /* A free strip at the side, where a click makes a new event. */
+  .events {
+    position: absolute;
+    inset: 0 10px 0 0;
+    pointer-events: none;
+  }
+
+  .events > .event {
+    pointer-events: auto;
+  }
+
   .event {
     position: absolute;
     display: flex;
@@ -376,9 +405,9 @@
     padding: 4px 8px;
     overflow: hidden;
     border: 1px solid var(--surface-1);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--color) 44%, var(--surface-1));
-    color: color-mix(in srgb, var(--color) 20%, var(--text));
+    border-radius: 7px;
+    background: var(--color);
+    color: var(--on-color);
     font-size: 12px;
     line-height: 1.35;
     text-align: start;
@@ -386,14 +415,19 @@
 
   .event:hover {
     z-index: 1;
-    background: color-mix(in srgb, var(--color) 54%, var(--surface-1));
+    background: color-mix(in srgb, var(--color) 88%, var(--text));
+  }
+
+  .event.past {
+    background: color-mix(in srgb, var(--color) 35%, var(--surface-1));
+    color: var(--text);
   }
 
   .event strong {
     flex: none;
     max-height: 2.7em;
     overflow: hidden;
-    font-weight: 650;
+    font-weight: 600;
   }
 
   .event span {
@@ -402,9 +436,15 @@
     white-space: nowrap;
   }
 
+  /* One line for the title leaves room for the time. */
+  .event.low strong {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .event.short {
     flex-direction: row;
-    gap: 6px;
+    gap: 4px;
     padding: 1px 8px;
     white-space: nowrap;
   }
@@ -429,7 +469,7 @@
     position: absolute;
     inset: 0 3px auto 0;
     border: 2px solid var(--primary);
-    border-radius: 10px;
+    border-radius: 7px;
     background: color-mix(in srgb, var(--primary) 16%, transparent);
     pointer-events: none;
   }
@@ -467,6 +507,16 @@
 
     .hours span {
       right: 6px;
+    }
+
+    .events {
+      right: 3px;
+    }
+
+    .day > button span {
+      min-width: 36px;
+      height: 36px;
+      font-size: 20px;
     }
   }
 </style>

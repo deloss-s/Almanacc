@@ -7,19 +7,27 @@
 
   let { task }: { task: Task } = $props()
 
+  const label = $derived(t(task.id === null ? 'tasks.new' : 'tasks.edit'))
   const close = () => (tasks.editing = undefined)
 </script>
 
-<Dialog label={t('tasks.edit')} onclose={close}>
+<Dialog {label} onclose={close}>
   <form
     onsubmit={(event) => {
       event.preventDefault()
       if (task.title.trim()) void saveTask(task)
     }}
   >
-    <h2>{t('tasks.edit')}</h2>
+    <h2>{label}</h2>
+    {#if task.id !== null}
+      <label class="completed">
+        <input type="checkbox" class="checkbox" bind:checked={task.completed} />
+        {t('tasks.isCompleted')}
+      </label>
+    {/if}
     <label class="field">
-      {t('tasks.title')}<input type="text" required maxlength="1024" bind:value={task.title} />
+      {t('tasks.title')}<!-- svelte-ignore a11y_autofocus -->
+      <input type="text" required autofocus={task.id === null} maxlength="1024" bind:value={task.title} />
     </label>
     <label class="field">
       {t('tasks.notes')}<textarea rows="3" maxlength="8192" bind:value={task.notes}></textarea>
@@ -41,9 +49,11 @@
       </select>
     </label>
     <footer>
-      <button type="button" class="button text danger" onclick={() => removeTask(task)}>
-        {t('action.delete')}
-      </button>
+      {#if task.id !== null}
+        <button type="button" class="button text danger" onclick={() => removeTask(task)}>
+          {t('action.delete')}
+        </button>
+      {/if}
       <span></span>
       <button type="button" class="button text" onclick={close}>{t('action.cancel')}</button>
       <button type="submit" class="button filled">{t('action.save')}</button>
@@ -60,6 +70,18 @@
 
   h2 {
     font-size: 22px;
+  }
+
+  .completed {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: var(--surface-3);
+    font-weight: 550;
+    cursor: pointer;
   }
 
   footer {

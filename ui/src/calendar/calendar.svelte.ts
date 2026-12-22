@@ -22,7 +22,10 @@ import {
   toIso,
   toSeconds,
 } from "../lib/dates";
+import { textOn } from "../lib/colors";
 import { formats, t } from "../lib/i18n";
+import type { MenuState } from "../lib/Menu.svelte";
+import { createTask, tasks } from "../tasks/tasks.svelte";
 
 export const weekStart = firstDayOfWeek();
 const AGENDA_DAYS = 30;
@@ -33,13 +36,25 @@ export interface Popover {
   event: api.CalendarEvent;
 }
 
+/** The task whose card is open, and where it was clicked. */
+export interface TaskPlace {
+  x: number;
+  y: number;
+  id: number;
+}
+
 export const calendar = $state({
   date: startOfDay(new Date()),
   now: new Date(),
   calendars: [] as api.Calendar[],
   events: [] as api.CalendarEvent[],
   query: "",
+  /** The search field takes the place of the title. */
+  searching: false,
   popover: undefined as Popover | undefined,
+  task: undefined as TaskPlace | undefined,
+  /** The menu of the create button. */
+  menu: undefined as MenuState | undefined,
   editing: undefined as api.CalendarEvent | undefined,
 });
 
@@ -265,6 +280,52 @@ export function openPopover(
     x: at.clientX,
     y: at.clientY,
     event: $state.snapshot(event),
+  };
+}
+
+/** Colors of an event as CSS. Events in the past are paler. */
+export function colorsOf(event: api.CalendarEvent): string {
+  const color = calendarOf(event)?.color ?? "#5f6368";
+  return `--color: ${color}; --on-color: ${textOn(color)}`;
+}
+
+export const isPast = (event: api.CalendarEvent) =>
+  event.time.kind === "allDay"
+    ? event.time.endDate < toIso(calendar.now)
+    : event.time.endsAt <= toSeconds(calendar.now);
+
+export function openTask(task: api.Task, click: MouseEvent) {
+  if (task.id === null) return;
+  const box = (click.currentTarget as HTMLElement).getBoundingClientRect();
+  const at =
+    click.detail === 0
+      ? { x: box.right, y: box.top }
+      : { x: click.clientX, y: click.clientY };
+  calendar.task = { ...at, id: task.id };
+}
+
+/** Lets the user choose between an event and a task, if there is a list for one. */
+export function create(click: MouseEvent) {
+  if (tasks.lists.length === 0) {
+    edit(newEvent());
+    return;
+  }
+  const box = (click.currentTarget as HTMLElement).getBoundingClientRect();
+  calendar.menu = {
+    x: box.left,
+    y: box.bottom + 4,
+    items: [
+      {
+        icon: "calendar",
+        label: t("calendar.one"),
+        run: () => edit(newEvent()),
+      },
+      {
+        icon: "tasks",
+        label: t("tasks.one"),
+        run: () => createTask(toIso(calendar.date)),
+      },
+    ],
   };
 }
 

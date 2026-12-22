@@ -55,21 +55,22 @@ or delete folders. These changes need a connection. The mail of a deleted folder
 folders are labels, so the mail stays in the archive. The menu of a message moves it to a
 folder, among other things. Archive is one of these folders.
 
-The same click works on an account or a calendar in the calendar, to create, edit or delete calendars. The
-color that you choose is only for this device, the provider never sees it. Task lists have a button with three
-dots beside their name. These changes need a connection too, and a deletion cannot be undone:
+Calendars, task lists and contact lists are managed in the account: open **Accounts** and the account, or press
+**Manage in accounts** in a side panel. Under each service you see what belongs to it. Untick an entry to hide it on
+this device. The button with three dots beside it edits, exports, imports or deletes it, as far as the provider
+allows. The color that you choose is only for this device, the provider never sees it. These changes need a
+connection, and a deletion cannot be undone:
 
 - **Google:** a calendar of yours disappears for everybody who uses it. A calendar of somebody else only leaves
   your list. The main calendar and the first task list cannot be deleted.
 - **CalDAV:** everything in the collection is deleted on the server. If it holds both events and tasks, both go.
 
-Under each account the calendar lists its calendars and its task lists. Untick one to hide it. A hidden task list
-disappears from the calendar and from the tasks, but stays on the server.
+The side panel of the calendar only shows and hides calendars. A hidden task list disappears from the calendar and
+from the tasks, but stays on the server.
 
 **Export calendar** in the same menu saves the whole calendar as an `.ics` file where you choose. Other calendar
 programs can import it. Repeating events stay repeating events. The export asks the server, so it needs a
-connection. Tasks are not part of the file. On Android the file goes to the app's own folder, which other apps can
-hardly reach.
+connection. Tasks are not part of the file.
 
 **Import events** in the same menu adds the events of an `.ics` file to a calendar, for example one that Google
 or Apple has exported. Repeating events stay repeating events, with their exceptions. Events that are there
@@ -92,12 +93,11 @@ What you can try in the demo:
   sending for a few seconds. Messages are "sent" only inside the demo.
 - **Calendar:** day, week, month and agenda. Click an empty time to add an event, and drag an event to
   move it or to change its length.
-- **Tasks:** lists beside the calendar. Tasks with a date also appear in the calendar.
+- **Tasks:** a section of their own with a card for each list. They can also stand beside the calendar. Tasks with a
+  date appear in the calendar with a round box. A click on the box completes the task, a click on the title opens it.
 - **Contacts:** the people of all accounts in one list, with a search by name, company, address or number.
 
-**Contact lists.** Each account shows its lists in the side panel. Untick one to hide it. A click with the right
-button on a list or an account, or holding it on Android, opens the menu to create, rename, delete, import and
-export lists.
+**Contact lists.** Choose a list in the side panel to see only its contacts. You manage the lists in the account.
 
 - **Google:** the lists are the labels of Google Contacts, and a contact can have several. **No label** holds the
   others. If you delete a label, its contacts stay.

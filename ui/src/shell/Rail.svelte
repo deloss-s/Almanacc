@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { app, currentSection, openSection, sections, type Section, tasksApart } from '../lib/app.svelte'
+  import { app, currentSection, openSection, sections, type Section } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import type { IconName } from '../lib/icons'
   import { t, type MessageKey } from '../lib/i18n'
-  import { edit, newEvent } from '../calendar/calendar.svelte'
+  import { create } from '../calendar/calendar.svelte'
   import { editContact, newContact } from '../contacts/contacts.svelte'
   import { compose, mail, unread } from '../mail/mail.svelte'
+  import { createTask } from '../tasks/tasks.svelte'
   import Mark from './Mark.svelte'
 
   interface Item {
@@ -20,10 +21,10 @@
     const all: Item[] = [
       { id: 'mail', label: t('section.mail'), icon: 'mail', active: 'mailFill' },
       { id: 'calendar', label: t('section.calendar'), icon: 'calendar', active: 'calendarFill' },
-      { id: 'contacts', label: t('section.contacts'), icon: 'contacts', active: 'contactsFill' },
       { id: 'tasks', label: t('section.tasks'), icon: 'tasks', active: 'tasksFill' },
+      { id: 'contacts', label: t('section.contacts'), icon: 'contacts', active: 'contactsFill' },
     ]
-    return all.filter(({ id }) => id !== 'accounts' && available[id] && (id !== 'tasks' || tasksApart()))
+    return all.filter(({ id }) => id !== 'accounts' && available[id])
   })
   const accounts: Item = $derived({
     id: 'accounts',
@@ -32,14 +33,16 @@
     active: 'people',
   })
   const current = $derived(currentSection())
+  const reading = $derived(current === 'mail' && mail.open !== undefined)
   /** With a drawer, the main button of a section would be out of sight. */
-  const create = $derived(
+  const main = $derived(
     (
       {
         mail: { label: 'mail.compose', icon: 'edit', run: compose },
-        calendar: { label: 'calendar.new', icon: 'add', run: () => edit(newEvent()) },
+        calendar: { label: 'calendar.create.any', icon: 'add', run: create },
+        tasks: { label: 'tasks.new', icon: 'add', run: () => createTask() },
         contacts: { label: 'contacts.new', icon: 'add', run: () => editContact(newContact()) },
-      } as Partial<Record<Section, { label: MessageKey; icon: IconName; run: () => unknown }>>
+      } as Partial<Record<Section, { label: MessageKey; icon: IconName; run: (click: MouseEvent) => unknown }>>
     )[current],
   )
 </script>
@@ -61,11 +64,11 @@
 {/snippet}
 
 <!-- A rail on a computer, the bottom bar on a phone, where an open message needs the space. -->
-{#if !app.narrow || (items.length > 1 && !(current === 'mail' && mail.open))}
+{#if app.narrow ? items.length > 1 && !reading : !(reading && mail.full)}
 <nav aria-label={t('section.all')}>
-  {#if !app.narrow && app.touch && create}
-    <button type="button" class="create" aria-label={t(create.label)} onclick={create.run}>
-      <Icon name={create.icon} />
+  {#if !app.narrow && app.touch && main}
+    <button type="button" class="create" aria-label={t(main.label)} onclick={main.run}>
+      <Icon name={main.icon} />
     </button>
   {:else if !app.narrow}
     <span class="mark"><Mark size={36} /></span>

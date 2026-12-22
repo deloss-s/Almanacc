@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { CalendarEvent } from '../lib/api'
-  import { fromIso, sameDay } from '../lib/dates'
-  import { calendarOf, openFrom, timeText } from './calendar.svelte'
+  import { fromIso, fromSeconds, sameDay } from '../lib/dates'
+  import { formats } from '../lib/i18n'
+  import { colorsOf, isPast, openFrom, timeText } from './calendar.svelte'
 
   interface Props {
     event: CalendarEvent
@@ -25,8 +26,8 @@
 
 <button
   type="button"
-  class={['chip', { solid: range, before, after }]}
-  style:--color={calendarOf(event)?.color}
+  class={['chip', { solid: range, before, after, past: isPast(event) }]}
+  style={colorsOf(event)}
   title={`${event.title}, ${timeText(event)}`}
   aria-label={`${event.title}, ${timeText(event, true)}`}
   {onpointerdown}
@@ -37,6 +38,7 @@
 >
   {#if event.time.kind === 'timed'}
     <span class="dot"></span>
+    <span class="time">{formats.time(fromSeconds(event.time.startsAt))}</span>
   {/if}
   <span class="title">{!before || first ? event.title : ' '}</span>
 </button>
@@ -47,10 +49,10 @@
     align-items: center;
     gap: 5px;
     width: 100%;
-    height: 21px;
+    height: 22px;
     padding: 0 6px;
     overflow: hidden;
-    border-radius: 7px;
+    border-radius: 6px;
     font-size: 12px;
     text-align: start;
     white-space: nowrap;
@@ -62,13 +64,27 @@
   }
 
   .chip.solid {
-    background: color-mix(in srgb, var(--color) 44%, var(--surface-1));
-    color: color-mix(in srgb, var(--color) 20%, var(--text));
-    font-weight: 600;
+    background: var(--color);
+    color: var(--on-color);
+    font-weight: 500;
   }
 
   .chip.solid:hover {
-    background: color-mix(in srgb, var(--color) 54%, var(--surface-1));
+    background: color-mix(in srgb, var(--color) 88%, var(--text));
+  }
+
+  .chip.solid.past {
+    background: color-mix(in srgb, var(--color) 35%, var(--surface-1));
+    color: var(--text);
+  }
+
+  .chip.past:not(.solid) {
+    opacity: 0.65;
+  }
+
+  .time {
+    flex: none;
+    color: var(--text-2);
   }
 
   .before {
