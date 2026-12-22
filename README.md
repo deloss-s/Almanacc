@@ -26,7 +26,7 @@ were tested only with the stand-in, and CalDAV with a local Radicale. Android ha
 
 ## 2. Install and first launch
 
-There are no ready installers yet. Build the app as described in [Development](#11-development).
+There are no installers to download yet. Build them as described in [Development](#11-development).
 
 1. Open the app.
 2. Choose the kind of account and follow [Google](#3-google-setup), [iCloud](#5-icloud),
@@ -379,20 +379,26 @@ cargo run -p almanacc --features mail-probe
 
 ### Build
 
-macOS, on a Mac. The app is written to `target/release/bundle/`:
+One command on a Mac builds the installers of all systems and puts them into `/installers`. A new build replaces
+the old file, and only if it has worked. The folder is not committed.
 
 ```bash
-npm run tauri build
+npm run installers
 ```
 
-Android, for 64-bit phones, signed with the debug key:
+| File | For |
+|---|---|
+| `Almanacc-macOS.dmg` | Macs with an Apple chip |
+| `Almanacc-Windows-setup.exe` | 64-bit Windows |
+| `Almanacc-Android.apk` | 64-bit phones |
 
-```bash
-npm run tauri android build -- --debug --apk --target aarch64
-```
+To build only one of them, add its name: `npm run installers -- windows`, `macos` or `android`.
 
-Windows builds must be made on Windows with `npm run tauri build`. **Nobody has built or started the
-Windows version yet.**
+- The Windows installer needs `brew install makensis mingw-w64` and `rustup target add x86_64-pc-windows-gnu`.
+  **It has never been started on Windows yet.**
+- The APK is signed with the debug key of your computer, `~/.android/debug.keystore`. A phone accepts updates only
+  with the same key.
+- None of the installers is signed by a registered developer, so the systems warn when you open them.
 
 ### Project structure
 
@@ -403,6 +409,7 @@ Windows version yet.**
 | `src-tauri` | the Tauri app, its commands and the Android project |
 | `plugins/android` | Kotlin code: background sync |
 | `ui` | the Svelte interface |
+| `scripts` | building the installers |
 | `notes` | [architecture](notes/architecture.md), [decisions](notes/decisions.md) and the milestone 0 proofs: [background sync](notes/android-background.md), [hostile mail](notes/html-mail.md) |
 | `docs` | public web pages for Google's console; the app does not use them, so put nothing else there |
 | `SPEC.md` | the development specification |
