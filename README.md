@@ -32,8 +32,7 @@ There are no ready installers yet. Build the app as described in [Development](#
 The setup guides for Google, Outlook, iCloud, self-hosted mail and CalDAV are written together with
 the milestones that add them.
 
-> **Google client file.** If you have already downloaded a `client_secret….json` file, keep it in your
-> password manager, not in this folder and not in a chat. The app will ask for it in milestone 4.
+`/local-files` is for private local files, such as the Google client JSON, and is never committed.
 
 ## 8. Android background sync
 

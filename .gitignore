@@ -1,12 +1,16 @@
 # Secrets: never commit
+/local-files/
 client_secret*.json
 .env*
 !.env.example
+!.env.*.example
 *.jks
 *.keystore
 *.p12
 *.pfx
 *.pem
+*.p8
+*.key
 keystore.properties
 key.properties
 
