@@ -573,6 +573,12 @@
           "markdownDescription": "Enables the set_calendar_visible command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_calendars_visible command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-calendars-visible",
+          "markdownDescription": "Enables the set_calendars_visible command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_demo_mode command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-demo-mode",
@@ -883,6 +889,12 @@
           "type": "string",
           "const": "deny-set-calendar-visible",
           "markdownDescription": "Denies the set_calendar_visible command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_calendars_visible command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-calendars-visible",
+          "markdownDescription": "Denies the set_calendars_visible command without any pre-configured scope."
         },
         {
           "description": "Denies the set_demo_mode command without any pre-configured scope.",

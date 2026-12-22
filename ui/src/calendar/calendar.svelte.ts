@@ -1,5 +1,6 @@
 import * as api from "../lib/api";
 import {
+  account,
   app,
   attempt,
   showSnackbar,
@@ -180,7 +181,10 @@ export function shiftDays(
 
 export function newEvent(time?: api.EventTime): api.CalendarEvent | undefined {
   const target = calendar.calendars.find(
-    (item) => !item.readOnly && item.visible,
+    (item) =>
+      !item.readOnly &&
+      item.visible &&
+      account(item.accountId)?.calendarsVisible,
   );
   const writable = target ?? calendar.calendars.find((item) => !item.readOnly);
   if (!writable) return;

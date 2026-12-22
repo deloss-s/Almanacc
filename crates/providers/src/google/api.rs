@@ -1,6 +1,10 @@
 //! Requests to Google with a fresh access token, patience and readable errors.
 
-use std::time::Duration;
+use std::{
+    collections::VecDeque,
+    sync::{Mutex as SyncMutex, PoisonError},
+    time::Duration,
+};
 
 use almanacc_core::{Error, Result};
 use reqwest::{Method, StatusCode, header};
@@ -17,6 +21,40 @@ const HOST: &str = "Google";
 const ATTEMPTS: u32 = 6;
 /// A longer pause that Google asks for is left to the next sync.
 const LONGEST_PAUSE: u64 = 60;
+/// Google counts the units of Gmail per minute.
+const WINDOW: Duration = Duration::from_secs(60);
+
+/// Units of Gmail that may be spent in a minute. Google's limit is 6000 for a user. The rest is for
+/// small requests, which are not counted here.
+#[derive(Clone, Copy)]
+pub enum Allowance {
+    /// Leaves something for what the user does meanwhile.
+    Background = 4800,
+    User = 5700,
+}
+
+/// What was spent during the last minute.
+#[derive(Default)]
+struct Budget(VecDeque<(Instant, u32)>);
+
+impl Budget {
+    /// How long to wait until there is room for `units`.
+    fn wait(&mut self, units: u32, limit: u32, now: Instant) -> Duration {
+        while self.0.front().is_some_and(|(at, _)| now - *at >= WINDOW) {
+            self.0.pop_front();
+        }
+        let mut spent: u32 = self.0.iter().map(|(_, units)| units).sum();
+        let mut wait = Duration::ZERO;
+        for (at, old) in &self.0 {
+            if spent + units <= limit {
+                break;
+            }
+            spent -= old;
+            wait = (*at + WINDOW).saturating_duration_since(now);
+        }
+        wait
+    }
+}
 
 /// The connection to one account.
 pub struct Api {
@@ -26,6 +64,7 @@ pub struct Api {
     refresh_token: String,
     /// Valid until the given moment.
     access: Mutex<Option<(String, Instant)>>,
+    budget: SyncMutex<Budget>,
 }
 
 /// An answer other than success.
@@ -180,6 +219,30 @@ impl Api {
             client,
             refresh_token,
             access: Mutex::default(),
+            budget: SyncMutex::default(),
+        }
+    }
+
+    /// How long to wait until `units` can be spent.
+    pub fn wait_for(&self, units: u32, allowance: Allowance) -> Duration {
+        let mut budget = self.budget.lock().unwrap_or_else(PoisonError::into_inner);
+        budget.wait(units, allowance as u32, Instant::now())
+    }
+
+    /// Waits until `units` can be spent, and counts them.
+    pub async fn spend(&self, units: u32, allowance: Allowance) {
+        loop {
+            let wait = {
+                let mut budget = self.budget.lock().unwrap_or_else(PoisonError::into_inner);
+                let now = Instant::now();
+                let wait = budget.wait(units, allowance as u32, now);
+                if wait.is_zero() {
+                    budget.0.push_back((now, units));
+                    return;
+                }
+                wait
+            };
+            sleep(wait).await;
         }
     }
 
@@ -287,6 +350,14 @@ fn reasons(answer: &Value) -> Vec<&str> {
         .collect()
 }
 
+pub fn list(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+pub fn text(value: &Value) -> String {
+    value.as_str().unwrap_or("").to_owned()
+}
+
 fn is_disabled(answer: &Value) -> bool {
     reasons(answer)
         .iter()
@@ -302,8 +373,8 @@ fn failure(status: StatusCode, answer: &Value) -> Failure {
     let error = match status.as_u16() {
         401 => Error::SignIn("Google no longer accepts the access. Sign in again".into()),
         403 if is_disabled(answer) => Error::Provider(
-            "a Google API is switched off in your Google Cloud project. Enable Gmail API and \
-             Google Calendar API there"
+            "a Google API is switched off in your Google Cloud project. Enable Gmail API, Google \
+             Calendar API and Google Tasks API there"
                 .into(),
         ),
         403 if has(&["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"]) => {
@@ -341,4 +412,23 @@ pub(super) fn escaped(id: &str) -> String {
         }
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_budget_frees_up_after_a_minute() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut budget = Budget::default();
+        assert_eq!(budget.wait(600, 1000, start), Duration::ZERO);
+        budget.0.push_back((at(0), 600));
+        budget.0.push_back((at(10), 300));
+        assert_eq!(budget.wait(100, 1000, at(20)), Duration::ZERO);
+        assert_eq!(budget.wait(600, 1000, at(20)), Duration::from_secs(40));
+        assert_eq!(budget.wait(900, 1000, at(20)), Duration::from_secs(50));
+        assert_eq!(budget.wait(600, 1000, at(60)), Duration::ZERO);
+    }
 }

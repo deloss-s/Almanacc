@@ -117,6 +117,7 @@ impl App {
         let mut input = AccountInput {
             id: None,
             kind: "imap".into(),
+            label: String::new(),
             name: "Me".into(),
             address: format!("{user}@example.com"),
             color: "#000000".into(),

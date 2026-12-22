@@ -50,19 +50,30 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
   the system keychain, access tokens only in memory.
 - Gmail is read through its API, not IMAP. A cursor of `history.list` brings the changes. When Google has
   forgotten it, everything is compared again.
+- Google counts units per user and minute, and a whole message costs 60 of 6000. `Budget` in `google/api.rs` stays
+  below that. A long download stops after a while and returns `Synced.more`, so the worker can send changes in
+  between. Calendar and tasks sync at the same time.
 - Every message gets an own header. After a broken connection the app finds it in Sent by this header, because
   Google may replace the `Message-ID`.
 - Calendars use `syncToken`. The window is one year back and two years ahead, with repeating events
   already expanded by Google.
+- Tasks use `updatedMin`, with deleted and hidden ones. Everything is compared once a day.
 
 ## Calendars
 
 - `CalendarProvider` has `sync` and `push`. A changed event keeps its server version in `events.base`, and is
   sent with `If-Match`. If somebody else was faster, their version stays and a notice shows the user's own.
 - A deletion waits 8 seconds before it goes out, so that it can be undone.
-- `accounts.mail` and `accounts.calendar`: `NULL` means that the account does not have the service, 0 off, 1 on.
+- `accounts.calendars_visible` hides a whole account in the calendar and keeps the choice of its calendars.
+- `accounts.mail`, `accounts.calendar` and `accounts.tasks`: `NULL` means that the account does not have the service, 0 off, 1 on.
   A service that is off is hidden and not synced, but keeps its data.
+
+## Tasks
+
+- `TaskProvider`, `storage/remote_tasks.rs` and `tasks.rs` follow the calendar. The API of Google knows no
+  `If-Match`, so the server's version is read before each change.
+- `tasks.remote_id` is `''` while a new task may already exist on the server. See decision 28.
 
 ## Not built yet
 
-The `TaskProvider` trait, CalDAV and Outlook.
+CalDAV and Outlook.

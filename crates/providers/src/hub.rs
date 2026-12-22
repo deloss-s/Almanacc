@@ -13,10 +13,11 @@ use almanacc_core::{
     Error, Result, calendar, mime,
     model::{Account, AttachmentSource, MailSettings, SyncTrigger},
     outbox,
-    provider::{CalendarProvider, MailProvider, Services},
+    provider::{CalendarProvider, MailProvider, More, Services, TaskProvider},
     query,
     storage::{Operation, OperationKind},
     sync::now,
+    tasks,
 };
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -52,12 +53,20 @@ pub enum Event {
     MailChanged,
     /// Calendars or events are different now.
     CalendarChanged,
+    /// Task lists or tasks are different now.
+    TasksChanged,
     /// Accounts or their problems are different now.
     AccountsChanged,
     /// There are notices to show.
     Notices,
     Syncing {
         active: bool,
+    },
+    /// How many messages of an account are still to come.
+    #[serde(rename_all = "camelCase")]
+    Remaining {
+        account_id: i64,
+        messages: usize,
     },
     /// Unread messages have just arrived.
     NewMail {
@@ -97,6 +106,9 @@ pub struct AccountInput {
     /// Set when an existing account is changed.
     pub id: Option<i64>,
     pub kind: String,
+    /// How the user calls the account. May be empty.
+    pub label: String,
+    /// What recipients see.
     pub name: String,
     pub address: String,
     pub color: String,
@@ -228,7 +240,7 @@ impl Hub {
                 database.set_mail_cursor(id, &Gmail::with_more_days(&cursor))?;
             }
             database.set_mail_settings(id, &input.settings)?;
-            database.update_account(id, &input.name, &input.color, input.notify)?;
+            database.update_account(id, &input.label, &input.name, &input.color, input.notify)?;
             self.restart_account(&store, id)?;
             return Ok(id);
         }
@@ -272,7 +284,16 @@ impl Hub {
             .secrets
             .set(&secrets::of_account(id), &password)
             .and_then(|()| database.set_mail_settings(id, &input.settings))
-            .and_then(|()| database.update_account(id, &input.name, &input.color, input.notify));
+            .and_then(|()| {
+                let AccountInput {
+                    label,
+                    name,
+                    color,
+                    notify,
+                    ..
+                } = &input;
+                database.update_account(id, label, name, color, *notify)
+            });
         if let Err(error) = saved {
             if is_new {
                 database.remove_account(id)?;
@@ -294,20 +315,21 @@ impl Hub {
         Ok(())
     }
 
-    /// Switches mail and calendar of an account on or off. What is on this device stays here.
-    pub fn switch_services(&self, id: i64, mail: bool, calendar: bool) -> Result<()> {
+    /// Switches the services of an account on or off. What is on this device stays here.
+    pub fn switch_services(&self, id: i64, mail: bool, calendar: bool, tasks: bool) -> Result<()> {
         let store = Arc::clone(self.profile.active()?);
         let database = &store.database;
         let accounts = database.accounts()?;
         let account = accounts.iter().find(|account| account.id == id);
         let account = account.ok_or(Error::NotFound)?;
         // Nothing can be switched on that the account does not have.
-        let (mail, calendar) = (
+        let (mail, calendar, tasks) = (
             account.mail.map(|_| mail),
             account.calendar.map(|_| calendar),
+            account.tasks.map(|_| tasks),
         );
-        database.set_services(id, mail, calendar)?;
-        if mail != Some(true) && calendar != Some(true) {
+        database.set_services(id, mail, calendar, tasks)?;
+        if ![mail, calendar, tasks].contains(&Some(true)) {
             // Nobody works on it, so nobody would take the message away.
             database.set_account_problem(id, None)?;
         }
@@ -376,10 +398,11 @@ impl Hub {
         let service = |allowed: bool, before: Option<bool>| allowed.then(|| before.unwrap_or(true));
         let mail = service(grant.mail, known.and_then(|account| account.mail));
         let calendar = service(grant.calendar, known.and_then(|account| account.calendar));
+        let tasks = service(grant.tasks, known.and_then(|account| account.tasks));
         let saved = self
             .secrets
             .set(&secrets::of_account(id), &grant.refresh_token)
-            .and_then(|()| database.set_services(id, mail, calendar));
+            .and_then(|()| database.set_services(id, mail, calendar, tasks));
         if let Err(error) = saved {
             if known.is_none() {
                 database.remove_account(id)?;
@@ -493,14 +516,15 @@ impl Hub {
     /// Connects the services of an account that are switched on.
     fn services(&self, store: &Store, account: &Account) -> Result<Services> {
         let (mail, calendar) = (account.mail == Some(true), account.calendar == Some(true));
+        let tasks = account.tasks == Some(true);
         if account.kind == demo::KIND {
             let provider = Arc::new(demo::DemoMail::new(&account.address));
             return Ok(Services {
                 mail: mail.then_some(provider as _),
-                calendar: None,
+                ..Services::default()
             });
         }
-        if !mail && !calendar {
+        if !mail && !calendar && !tasks {
             return Ok(Services::default());
         }
         let settings = store.database.mail_settings(account.id)?;
@@ -512,7 +536,7 @@ impl Hub {
             let provider = Arc::new(imap::ImapMail::new(settings, secret));
             return Ok(Services {
                 mail: mail.then_some(provider as _),
-                calendar: None,
+                ..Services::default()
             });
         }
         let client = self
@@ -521,7 +545,9 @@ impl Hub {
         let api = Arc::new(google::Api::new(self.google.clone(), client, secret));
         Ok(Services {
             mail: mail.then(|| Arc::new(Gmail::new(Arc::clone(&api), settings.days)) as _),
-            calendar: calendar.then(|| Arc::new(google::calendar::GoogleCalendar::new(api)) as _),
+            calendar: calendar
+                .then(|| Arc::new(google::calendar::GoogleCalendar::new(Arc::clone(&api))) as _),
+            tasks: tasks.then(|| Arc::new(google::tasks::GoogleTasks::new(api)) as _),
         })
     }
 
@@ -569,19 +595,47 @@ impl Context {
             }
         };
         let _ = database.release_operations(self.account_id);
+        // The reason for an earlier failure may be gone, for example after a new sign-in.
+        let _ = database.hurry_operations(self.account_id);
+        let _ = database.hurry_event_changes(self.account_id);
+        let _ = database.hurry_task_changes(self.account_id);
         let mut failures = 0;
         let mut next_sync = Instant::now();
+        let mut more: Option<More> = None;
+        let mut plans_at: Option<Instant> = None;
+        let calendar = services.calendar.as_ref().map(|c| c.poll_interval());
+        let tasks = services.tasks.as_ref().map(|t| t.poll_interval());
+        // Calendar and tasks are synced together.
+        let plans_interval = calendar.into_iter().chain(tasks).min();
         loop {
             let wanted = self.sync_wanted.swap(false, Ordering::Relaxed);
-            let result = self.round(&services, wanted).await;
-            if wanted && result.is_ok() {
+            // While mail comes in slices, calendar and tasks keep their own pace.
+            let with_plans = wanted
+                && plans_interval.is_some_and(|interval| {
+                    more.is_none() || plans_at.is_none_or(|at| at.elapsed() >= interval)
+                });
+            let (result, left) = self.round(&services, wanted, with_plans).await;
+            if wanted {
+                if left.is_some() || more.is_some() {
+                    self.tell(Event::Remaining {
+                        account_id: self.account_id,
+                        messages: left.map_or(0, |more| more.messages),
+                    });
+                }
+                more = left;
+            }
+            if with_plans {
+                plans_at = Some(Instant::now());
+            }
+            if let Some(more) = more.filter(|_| wanted) {
+                next_sync = Instant::now() + more.wait;
+            } else if wanted && result.is_ok() {
                 let mail = services.mail.as_ref().and_then(|mail| mail.poll_interval());
-                let calendar = services.calendar.as_ref().map(|c| c.poll_interval());
                 // A century is as good as never.
                 next_sync = Instant::now()
                     + mail
                         .into_iter()
-                        .chain(calendar)
+                        .chain(plans_interval)
                         .min()
                         .unwrap_or(Duration::from_secs(100 * 365 * 24 * 3600));
             }
@@ -596,21 +650,27 @@ impl Context {
                         self.connected.notify_one();
                         let _ = database.hurry_operations(self.account_id);
                         let _ = database.hurry_event_changes(self.account_id);
+                        let _ = database.hurry_task_changes(self.account_id);
                     }
-                    if wanted {
+                    // A problem of the calendar or the tasks stays until they were tried again.
+                    if wanted && (with_plans || plans_interval.is_none()) {
                         self.note(None);
                     }
                     let mail = services.mail.is_some();
                     let calendar = services.calendar.is_some();
+                    let tasks = services.tasks.is_some();
                     let due = [
                         mail.then(|| database.next_operation_at(self.account_id)),
                         calendar.then(|| database.next_event_change_at(self.account_id)),
+                        tasks.then(|| database.next_task_change_at(self.account_id)),
                     ];
                     if let Some(due) = due.into_iter().flatten().flatten().flatten().min() {
                         let seconds = u64::try_from(due - now()).unwrap_or(0);
                         wake_at = wake_at.min(Instant::now() + Duration::from_secs(seconds));
                     }
                 }
+                // The other service goes on.
+                Err(error) if more.is_some() => self.note(Some(error)),
                 Err(error) => {
                     self.note(Some(error));
                     let pause = pause(error, failures);
@@ -630,23 +690,48 @@ impl Context {
         }
     }
 
-    /// Sends local changes and, if wanted, syncs. A problem with one service does not stop the
-    /// other, unless it concerns both.
-    async fn round(&self, services: &Services, sync: bool) -> Result<()> {
-        let mut result = Ok(());
-        if let Some(mail) = &services.mail {
-            result = self.push(mail.as_ref()).await;
-            if result.is_ok() && sync {
-                result = self.sync(mail.as_ref()).await;
-            }
-            if matches!(result, Err(Error::Offline(_) | Error::SignIn(_))) {
-                return result;
-            }
+    /// Sends local changes and, if wanted, syncs. All services work at the same time, and a problem
+    /// with one does not stop the others. Also returns what is left of the mail.
+    async fn round(
+        &self,
+        services: &Services,
+        with_mail: bool,
+        with_plans: bool,
+    ) -> (Result<()>, Option<More>) {
+        if with_mail {
+            self.tell(Event::Syncing { active: true });
         }
-        if let Some(calendar) = &services.calendar {
-            result = result.and(self.round_of_calendar(calendar.as_ref(), sync).await);
+        let mail = async {
+            let Some(mail) = &services.mail else {
+                return Ok(None);
+            };
+            self.push(mail.as_ref()).await?;
+            if !with_mail {
+                return Ok(None);
+            }
+            self.sync(mail.as_ref()).await
+        };
+        let calendar = async {
+            match &services.calendar {
+                Some(calendar) => self.round_of_calendar(calendar.as_ref(), with_plans).await,
+                None => Ok(()),
+            }
+        };
+        let tasks = async {
+            match &services.tasks {
+                Some(tasks) => self.round_of_tasks(tasks.as_ref(), with_plans).await,
+                None => Ok(()),
+            }
+        };
+        let (mail, calendar, tasks) = tokio::join!(mail, calendar, tasks);
+        let plans = calendar.and(tasks);
+        if with_mail {
+            self.tell(Event::Syncing { active: false });
         }
-        result
+        match mail {
+            Ok(more) => (plans, more),
+            Err(error) => (Err(error), None),
+        }
     }
 
     async fn round_of_calendar(&self, provider: &dyn CalendarProvider, sync: bool) -> Result<()> {
@@ -659,12 +744,27 @@ impl Context {
             return Ok(());
         }
         let _turn = AT_ONCE.acquire().await;
-        self.tell(Event::Syncing { active: true });
         let result = provider.sync(database, id).await;
-        self.tell(Event::Syncing { active: false });
         // Even a sync that failed may have brought something.
         if !matches!(result, Ok(false)) {
             self.tell(Event::CalendarChanged);
+        }
+        result.map(|_| ())
+    }
+
+    async fn round_of_tasks(&self, provider: &dyn TaskProvider, sync: bool) -> Result<()> {
+        let (database, id) = (&self.store.database, self.account_id);
+        if tasks::push(database, provider, id, now()).await? {
+            self.tell(Event::TasksChanged);
+            self.tell(Event::Notices);
+        }
+        if !sync {
+            return Ok(());
+        }
+        let _turn = AT_ONCE.acquire().await;
+        let result = provider.sync(database, id).await;
+        if !matches!(result, Ok(false)) {
+            self.tell(Event::TasksChanged);
         }
         result.map(|_| ())
     }
@@ -726,14 +826,12 @@ impl Context {
         result
     }
 
-    async fn sync(&self, provider: &dyn MailProvider) -> Result<()> {
+    async fn sync(&self, provider: &dyn MailProvider) -> Result<Option<More>> {
         let _turn = AT_ONCE.acquire().await;
         let database = &self.store.database;
         let run = database.start_sync_run(SyncTrigger::App, true, now())?;
-        self.tell(Event::Syncing { active: true });
         let progress = || self.tell(Event::MailChanged);
         let result = provider.sync(database, self.account_id, &progress).await;
-        self.tell(Event::Syncing { active: false });
         let added = result.as_ref().map_or(0, |synced| synced.added as i64);
         let error = result.as_ref().err().map(ToString::to_string);
         database.finish_sync_run(run, now(), added, error.as_deref())?;
@@ -745,7 +843,7 @@ impl Context {
         if !messages.is_empty() {
             self.tell(Event::NewMail { messages });
         }
-        Ok(())
+        Ok(synced.more)
     }
 
     /// Makes local files of attachments that are still parts of other messages.

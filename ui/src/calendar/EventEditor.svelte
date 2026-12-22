@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CalendarEvent } from '../lib/api'
-  import { account } from '../lib/app.svelte'
+  import { account, accountTitle } from '../lib/app.svelte'
   import { atMinutes, fromIso, fromSeconds, minutesOfDay, toIso, toSeconds } from '../lib/dates'
   import Dialog from '../lib/Dialog.svelte'
   import { t } from '../lib/i18n'
@@ -113,7 +113,7 @@
         {t('calendar.calendar')}
         <select bind:value={event.calendarId}>
           {#each calendar.calendars.filter((item) => !item.readOnly) as item (item.id)}
-            <option value={item.id}>{account(item.accountId)?.name} · {item.name}</option>
+            <option value={item.id}>{accountTitle(account(item.accountId))} · {item.name}</option>
           {/each}
         </select>
       </label>

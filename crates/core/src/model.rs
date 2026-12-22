@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 pub type Timestamp = i64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Account {
     pub id: i64,
     pub kind: String,
@@ -18,6 +19,12 @@ pub struct Account {
     pub mail: Option<bool>,
     /// The same for calendars.
     pub calendar: Option<bool>,
+    /// The same for tasks.
+    pub tasks: Option<bool>,
+    /// How the user calls the account. Empty if it has no name of its own.
+    pub label: String,
+    /// Whether the calendars that are visible are shown at all.
+    pub calendars_visible: bool,
 }
 
 /// How to protect a connection to a mail server.

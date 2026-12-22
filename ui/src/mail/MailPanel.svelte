@@ -1,21 +1,14 @@
 <script lang="ts">
-  import { app, mailAccounts, problemText } from '../lib/app.svelte'
+  import { app, mailAccounts } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import type { IconName } from '../lib/icons'
   import { t } from '../lib/i18n'
+  import AccountGroup from '../shell/AccountGroup.svelte'
   import SidePanel from '../shell/SidePanel.svelte'
   import { compose, folderMailbox, mail, PLACES, show, unread } from './mail.svelte'
-
-  /** Messages that wait to be sent. */
-  const waiting = $derived(unread('outbox'))
-  /** Two accounts can have the same name. */
-  const title = (account: (typeof app.accounts)[number]) =>
-    app.accounts.some((other) => other.id !== account.id && other.name === account.name)
-      ? account.address
-      : account.name
 </script>
 
-{#snippet item(mailbox: string, accountId: number | null, icon: IconName, label: string)}
+{#snippet item(mailbox: string, accountId: number, icon: IconName, label: string)}
   {const count = $derived(['trash', 'sent', 'drafts'].includes(mailbox) ? 0 : unread(mailbox, accountId))}
   <button
     type="button"
@@ -37,23 +30,20 @@
     </button>
   {/if}
   <nav aria-label={t('mail.places')}>
-    {#each PLACES.filter((place) => place.id !== 'outbox' || waiting > 0) as place (place.id)}
-      {@render item(place.id, null, place.icon, t(place.label))}
-    {/each}
     {#each mailAccounts() as account (account.id)}
-      <h2 class="panel-title" title={account.address}>
-        <span class="dot" style:background={account.color}></span>
-        <span class="name">{title(account)}</span>
-      </h2>
-      {#if account.problem}
-        <button type="button" class="problem" onclick={() => (app.accountOpen = { account })}>
-          <Icon name="warning" size={16} />{problemText(account.problem, account.kind)}
-        </button>
-      {/if}
-      {@render item('inbox', account.id, 'inbox', t('mail.inbox'))}
-      {#each mail.folders.filter((folder) => folder.accountId === account.id) as folder (folder.name)}
-        {@render item(folderMailbox(folder), account.id, 'folder', folder.name)}
-      {/each}
+      <AccountGroup {account} bind:closed={app.prefs.closedInMail}>
+        {#snippet end(open)}
+          {const count = $derived(unread('inbox', account.id))}
+          {#if !open && count > 0}<span class="count">{count}</span>{/if}
+        {/snippet}
+        <!-- The outbox is worth a place only while something waits there. -->
+        {#each PLACES.filter((place) => place.id !== 'outbox' || unread('outbox', account.id) > 0) as place (place.id)}
+          {@render item(place.id, account.id, place.icon, t(place.label))}
+        {/each}
+        {#each mail.folders.filter((folder) => folder.accountId === account.id) as folder (folder.name)}
+          {@render item(folderMailbox(folder), account.id, 'folder', folder.name)}
+        {/each}
+      </AccountGroup>
     {/each}
   </nav>
 </SidePanel>
@@ -61,25 +51,6 @@
 <style>
   nav {
     margin-top: 12px;
-  }
-
-  h2 {
-    margin-top: 8px;
-  }
-
-  .name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .problem {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 16px 6px;
-    color: var(--danger);
-    font-size: 12px;
-    text-align: start;
   }
 
   .count {

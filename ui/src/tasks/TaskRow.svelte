@@ -21,7 +21,7 @@
     <Icon name={task.completed ? 'done' : 'circle'} />
   </button>
   <button type="button" class="text" onclick={() => (tasks.editing = { ...task })}>
-    <span class="title">{task.title}</span>
+    <span class="title">{task.title || t('calendar.noTitle')}</span>
     {#if task.notes}<span class="notes">{task.notes}</span>{/if}
     {#if task.dueDate}
       <span class={['due', { overdue }]}>

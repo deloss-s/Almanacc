@@ -21,6 +21,7 @@ use super::{
 
 const MAIL: &str = "https://www.googleapis.com/auth/gmail.modify";
 const CALENDAR: &str = "https://www.googleapis.com/auth/calendar";
+const TASKS: &str = "https://www.googleapis.com/auth/tasks";
 /// How long the user has for the pages of Google.
 const PATIENCE: Duration = Duration::from_secs(600);
 const LONGEST_REQUEST: usize = 16 * 1024;
@@ -32,6 +33,7 @@ pub struct Grant {
     pub refresh_token: String,
     pub mail: bool,
     pub calendar: bool,
+    pub tasks: bool,
 }
 
 /// Opens the browser with `open` and waits until the user is done there. Dropping the future
@@ -56,7 +58,10 @@ pub async fn sign_in(
         .append_pair("client_id", client.id())
         .append_pair("redirect_uri", &redirect)
         .append_pair("response_type", "code")
-        .append_pair("scope", &format!("openid email profile {MAIL} {CALENDAR}"))
+        .append_pair(
+            "scope",
+            &format!("openid email profile {MAIL} {CALENDAR} {TASKS}"),
+        )
         .append_pair("state", &state)
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256")
@@ -87,11 +92,10 @@ pub async fn sign_in(
     ];
     let tokens = api::tokens(&http(), endpoints, client, &form).await?;
     let allowed = |scope: &str| tokens.scope.split(' ').any(|granted| granted == scope);
-    let (mail, calendar) = (allowed(MAIL), allowed(CALENDAR));
-    if !mail && !calendar {
+    let (mail, calendar, tasks) = (allowed(MAIL), allowed(CALENDAR), allowed(TASKS));
+    if !mail && !calendar && !tasks {
         return Err(Error::Invalid(
-            "neither mail nor calendar was allowed. Sign in again and tick the boxes on the page \
-             of Google",
+            "nothing was allowed. Sign in again and tick the boxes on the page of Google",
         ));
     }
     if tokens.refresh_token.is_empty() {
@@ -116,6 +120,7 @@ pub async fn sign_in(
         refresh_token: tokens.refresh_token,
         mail,
         calendar,
+        tasks,
     })
 }
 

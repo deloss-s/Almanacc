@@ -11,7 +11,7 @@ pub(super) const EVENT_COLUMNS: &str = "e.id, e.calendar_id, e.title, e.starts_a
      e.description, e.guests, e.reminder_minutes";
 
 /// Undo is possible for a few seconds. The server learns of a deletion only after that.
-const DELETE_DELAY: i64 = 8;
+pub(super) const DELETE_DELAY: i64 = 8;
 
 /// What a calendar allows.
 struct Rights {
@@ -76,7 +76,7 @@ impl Database {
             "SELECT {EVENT_COLUMNS}
              FROM events e JOIN calendars c ON c.id = e.calendar_id
              JOIN accounts a ON a.id = c.account_id
-             WHERE c.visible AND a.calendar AND e.change IS NOT 'delete'
+             WHERE c.visible AND a.calendars_visible AND a.calendar AND e.change IS NOT 'delete'
                AND ((e.starts_at < ?2 AND (e.ends_at > ?1 OR e.starts_at >= ?1))
                  OR (e.start_date < ?4 AND e.end_date >= ?3))
              ORDER BY e.start_date IS NULL, e.start_date, e.starts_at, e.ends_at DESC, e.id"
@@ -272,7 +272,7 @@ mod tests {
             .ensure_account("demo", "Me", "me@example.com", "#000000")
             .unwrap();
         database
-            .set_services(account, Some(true), Some(true))
+            .set_services(account, Some(true), Some(true), None)
             .unwrap();
         let own = database
             .add_calendar(account, "Own", "#0b57d0", false)
@@ -336,7 +336,9 @@ mod tests {
         let account = database.accounts().unwrap()[0].id;
         for on in [false, true] {
             let mail = Some(true);
-            database.set_services(account, mail, Some(on)).unwrap();
+            database
+                .set_services(account, mail, Some(on), None)
+                .unwrap();
             assert_eq!(database.calendars().unwrap().is_empty(), !on);
             assert_eq!(database.events((0, 0), DATES).unwrap().is_empty(), !on);
         }

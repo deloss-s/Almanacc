@@ -156,6 +156,7 @@ pub fn run() {
             commands::trust_images,
             commands::calendars,
             commands::set_calendar_visible,
+            commands::set_calendars_visible,
             commands::events,
             commands::save_event,
             commands::delete_event,

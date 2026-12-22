@@ -1,4 +1,4 @@
-//! Google accounts: one sign-in for mail and calendar.
+//! Google accounts: one sign-in for mail, calendar and tasks.
 //!
 //! The app has no credentials of its own. The user imports the file of a "Desktop app" client from
 //! Google Cloud, and only its id and secret are kept, in the secret storage of the system.
@@ -7,6 +7,7 @@ mod api;
 pub mod calendar;
 pub mod gmail;
 mod oauth;
+pub mod tasks;
 
 use almanacc_core::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,7 @@ pub struct Endpoints {
     pub gmail: String,
     pub gmail_upload: String,
     pub calendar: String,
+    pub tasks: String,
 }
 
 impl Default for Endpoints {
@@ -34,6 +36,7 @@ impl Default for Endpoints {
             gmail: "https://gmail.googleapis.com/gmail/v1/users/me".into(),
             gmail_upload: "https://gmail.googleapis.com/upload/gmail/v1/users/me".into(),
             calendar: "https://www.googleapis.com/calendar/v3".into(),
+            tasks: "https://tasks.googleapis.com/tasks/v1".into(),
         }
     }
 }
@@ -47,6 +50,7 @@ impl Endpoints {
             gmail: format!("{base}/gmail"),
             gmail_upload: format!("{base}/upload"),
             calendar: format!("{base}/calendar"),
+            tasks: format!("{base}/tasks"),
         }
     }
 }

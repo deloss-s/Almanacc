@@ -16,7 +16,7 @@ use crate::{
 const FIRST_PAUSE: i64 = 10;
 const LONGEST_PAUSE: i64 = 1800;
 /// How often a server may answer with an error that does not say whether it is final.
-const MOST_ATTEMPTS: u32 = 8;
+pub(crate) const MOST_ATTEMPTS: u32 = 8;
 /// How long to try to send a message that the server declines for now.
 const SEND_FOR: i64 = 48 * 3600;
 

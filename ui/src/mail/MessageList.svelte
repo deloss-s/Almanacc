@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import * as api from '../lib/api'
-  import { app, attempt, showSnackbar } from '../lib/app.svelte'
+  import { account, accountTitle, app, attempt, showSnackbar, mailAccounts } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -88,6 +88,11 @@
   const local = $derived(['drafts', 'outbox'].includes(mail.mailbox) && !mail.query)
   const checked = $derived(mail.list.filter((item) => mail.checked.includes(key(item))))
 
+  /** Accounts that were removed or switched off do not count. */
+  const remaining = $derived(
+    mailAccounts().reduce((sum, account) => sum + (app.remaining[account.id] ?? 0), 0),
+  )
+
   let syncing = $state(false)
   let pull = $state(0)
   let pullStart: number | undefined
@@ -131,7 +136,12 @@
         <IconButton icon="move" label={t('action.move')} onclick={openMove} />
       {/if}
     {:else}
-      <h1>{mail.query ? t('mail.results') : placeName(mail.mailbox)}</h1>
+      <h1>
+        {mail.query ? t('mail.results') : placeName(mail.mailbox)}
+        {#if !mail.query && mailAccounts().length > 1}
+          <small>{accountTitle(account(mail.accountId ?? 0))}</small>
+        {/if}
+      </h1>
       <span class="space"></span>
       <span class={{ spinning: syncing || app.syncing }}>
         <IconButton icon="sync" label={t('mail.sync')} onclick={sync} />
@@ -142,6 +152,9 @@
     <p class="status" role="status">
       {t(mail.serverSearch === 'running' ? 'mail.searching' : 'mail.searchFailed')}
     </p>
+  {/if}
+  {#if remaining > 0 && !mail.query}
+    <p class="status" role="status">{t('mail.remaining', { count: remaining })}</p>
   {/if}
   {#if pull > 0}
     <div class="pull" style:height={`${pull}px`} style:opacity={pull / PULL}>
@@ -209,6 +222,13 @@
     font-size: 20px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  h1 small {
+    margin-left: 6px;
+    color: var(--text-2);
+    font-weight: 400;
+    font-size: 13px;
   }
 
   .space {

@@ -6,11 +6,13 @@ mod outbox;
 mod query;
 mod remote;
 mod remote_calendar;
+mod remote_tasks;
 mod tasks;
 
 pub use outbox::{Operation, OperationKind};
 pub use remote::{KnownMessage, RemoteFolder, RemoteState};
 pub use remote_calendar::{EventChange, NewCalendar, RemoteCalendar, RemoteEvent};
+pub use remote_tasks::{NewTaskList, RemoteTask, RemoteTaskList, TaskChange};
 
 use std::{
     path::Path,
@@ -31,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0002_shell.sql"),
     include_str!("../../migrations/0003_real_mail.sql"),
     include_str!("../../migrations/0004_calendars_and_services.sql"),
+    include_str!("../../migrations/0005_google_tasks.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.
@@ -114,7 +117,8 @@ impl Database {
     pub fn accounts(&self) -> Result<Vec<Account>> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT id, kind, name, address, color, notify, problem, mail, calendar
+            "SELECT id, kind, name, address, color, notify, problem, mail, calendar, tasks,
+                    label, calendars_visible
              FROM accounts ORDER BY id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -128,6 +132,9 @@ impl Database {
                 problem: row.get(6)?,
                 mail: row.get(7)?,
                 calendar: row.get(8)?,
+                tasks: row.get(9)?,
+                label: row.get(10)?,
+                calendars_visible: row.get(11)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -156,19 +163,41 @@ impl Database {
     }
 
     /// Changes what the user can choose for an account.
-    pub fn update_account(&self, id: i64, name: &str, color: &str, notify: bool) -> Result<()> {
+    pub fn update_account(
+        &self,
+        id: i64,
+        label: &str,
+        name: &str,
+        color: &str,
+        notify: bool,
+    ) -> Result<()> {
         self.lock().execute(
-            "UPDATE accounts SET name = ?2, color = ?3, notify = ?4 WHERE id = ?1",
-            params![id, name, color, notify],
+            "UPDATE accounts SET label = ?2, name = ?3, color = ?4, notify = ?5 WHERE id = ?1",
+            params![id, label, name, color, notify],
+        )?;
+        Ok(())
+    }
+
+    /// Shows or hides all calendars of an account at once.
+    pub fn set_calendars_visible(&self, id: i64, visible: bool) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET calendars_visible = ?2 WHERE id = ?1",
+            params![id, visible],
         )?;
         Ok(())
     }
 
     /// Sets which services an account has and which of them are switched on. See `Account`.
-    pub fn set_services(&self, id: i64, mail: Option<bool>, calendar: Option<bool>) -> Result<()> {
+    pub fn set_services(
+        &self,
+        id: i64,
+        mail: Option<bool>,
+        calendar: Option<bool>,
+        tasks: Option<bool>,
+    ) -> Result<()> {
         self.lock().execute(
-            "UPDATE accounts SET mail = ?2, calendar = ?3 WHERE id = ?1",
-            params![id, mail, calendar],
+            "UPDATE accounts SET mail = ?2, calendar = ?3, tasks = ?4 WHERE id = ?1",
+            params![id, mail, calendar, tasks],
         )?;
         Ok(())
     }
@@ -306,6 +335,22 @@ mod tests {
             .pragma_query_value(None, "journal_mode", |row| row.get(0))
             .unwrap();
         assert_eq!(mode, "wal");
+    }
+
+    #[test]
+    fn an_account_has_a_name_of_its_own_and_the_ui_can_read_it() {
+        let database = Database::open_in_memory().unwrap();
+        let id = database.ensure_account("imap", "Mia", "mia@example.com", "#000000");
+        let id = id.unwrap();
+        let update = database.update_account(id, "Home", "Mia", "#000000", true);
+        update.unwrap();
+        database.set_calendars_visible(id, false).unwrap();
+        let account = serde_json::to_value(&database.accounts().unwrap()[0]).unwrap();
+        assert_eq!(
+            (&account["label"], &account["name"]),
+            (&"Home".into(), &"Mia".into())
+        );
+        assert_eq!(account["calendarsVisible"], false);
     }
 
     #[test]

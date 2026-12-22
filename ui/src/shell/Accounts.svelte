@@ -1,7 +1,7 @@
 <script lang="ts">
   import { servicesOf } from '../lib/accounts'
   import * as api from '../lib/api'
-  import { app, attempt, openSection, problemText, reload } from '../lib/app.svelte'
+  import { accountTitle, app, attempt, openSection, problemText, reload } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
@@ -32,11 +32,11 @@
         <li>
           <button type="button" class="account" onclick={() => (app.accountOpen = { account })}>
             <span class="avatar" style:--account={account.color} aria-hidden="true">
-              {account.name.slice(0, 1).toUpperCase()}
+              {accountTitle(account).slice(0, 1).toUpperCase()}
             </span>
             <span class="who">
-              <strong>{account.name}</strong>
-              {#if account.name !== account.address}<small>{account.address}</small>{/if}
+              <strong>{accountTitle(account)}</strong>
+              {#if accountTitle(account) !== account.address}<small>{account.address}</small>{/if}
               {#if account.problem}
                 <small class="problem">{problemText(account.problem, account.kind)}</small>
               {/if}

@@ -10,7 +10,7 @@ use std::{
 
 use almanacc_core::{
     Error, Result,
-    model::{Calendar, Draft, Event as Appointment, EventTime, MailChange, ThreadRef},
+    model::{Calendar, Draft, Event as Appointment, EventTime, MailChange, Task, ThreadRef},
     storage::Database,
     sync::now,
 };
@@ -91,6 +91,12 @@ impl App {
 
     async fn sync(&self) {
         self.hub.sync_now(true).await;
+    }
+
+    /// Makes what waits after a failure due now.
+    fn sync_soon(&self) {
+        self.database().hurry_task_changes(self.account).unwrap();
+        self.hub.push();
     }
 
     fn subjects(&self, mailbox: &str) -> Vec<String> {
@@ -254,6 +260,46 @@ async fn mail_goes_both_ways() {
         app.subjects("inbox"),
         ["Ancient", "First", "Missed", "News"]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_first_sync_leaves_room_for_everything_else() {
+    let google = Google::start(0).await;
+    let inbox;
+    {
+        let mut state = google.state();
+        for number in 0..150 {
+            let subject = format!("Junk {number}");
+            state.put_letter(&["TRASH"], &letter(number, &subject), now() - 100);
+        }
+        inbox = state.put_letter(&["INBOX"], &letter(500, "Important"), now() - 5000);
+        let day = json!({ "summary": "Free day", "start": { "date": "2026-05-01" },
+                          "end": { "date": "2026-05-02" } });
+        state.put_event(ADDRESS, "free", &day);
+    }
+    // Google allows only a part of the messages in the first minute.
+    let app = App::start(&google).await;
+    assert_eq!(app.subjects("inbox"), ["Important"]);
+    assert_eq!(app.titles(), ["Free day"]);
+    let count = app.subjects("trash").len();
+    assert!((10..150).contains(&count), "{count}");
+    let left = 151 - 1 - count;
+    let is_told =
+        |event: &Event| matches!(event, Event::Remaining { messages, .. } if *messages == left);
+    assert!(app.events.lock().unwrap().iter().any(is_told));
+
+    let starred = MailChange {
+        starred: Some(true),
+        ..MailChange::default()
+    };
+    app.change("inbox", "Important", &starred);
+    app.save(&appointment(app.calendar("Mia").id, "Dentist"));
+    eventually("changes do not wait for the rest", || {
+        let state = google.state();
+        state.letters[&inbox].labels.contains(&"STARRED".into()) && state.events.len() == 2
+    })
+    .await;
+    assert_eq!(app.problem(), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -470,13 +516,17 @@ async fn the_sign_in_can_expire_and_services_can_be_switched_off() {
     assert_eq!(app.problem(), None);
 
     // Mail off: it is hidden, and nobody asks Google for it.
-    app.hub.switch_services(app.account, false, true).unwrap();
+    app.hub
+        .switch_services(app.account, false, true, true)
+        .unwrap();
     google.state().requests.clear();
     app.sync().await;
     assert!(app.subjects("inbox").is_empty() && app.titles() == ["Party"]);
     let asked = google.state().requests.clone();
     assert!(!asked.is_empty() && !asked.iter().any(|line| line.contains("/gmail/")));
-    app.hub.switch_services(app.account, true, false).unwrap();
+    app.hub
+        .switch_services(app.account, true, false, true)
+        .unwrap();
     assert!(app.subjects("inbox") == ["First"] && app.titles().is_empty());
 
     // The user allows only the calendar.
@@ -485,6 +535,8 @@ async fn the_sign_in_can_expire_and_services_can_be_switched_off() {
     again.unwrap();
     let account = &app.database().accounts().unwrap()[0];
     assert_eq!((account.mail, account.calendar), (None, Some(false)));
+    assert_eq!(account.tasks, None);
+    assert!(app.database().task_lists().unwrap().is_empty());
 
     // A sign-in that nobody finishes can be stopped.
     let nothing = |_: &str| Ok(());
@@ -493,6 +545,132 @@ async fn the_sign_in_can_expire_and_services_can_be_switched_off() {
         app.hub.cancel_sign_in();
     });
     assert_eq!(result.unwrap(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tasks_go_both_ways() {
+    let google = Google::start(0).await;
+    {
+        let mut state = google.state();
+        let milk = json!({ "title": "Milk", "due": "2026-05-01T00:00:00.000Z" });
+        state.put_task("list2", "milk", &milk);
+        let old = json!({ "title": "Old", "status": "completed",
+                          "completed": "2020-01-01T10:00:00.000Z", "hidden": true });
+        state.put_task("list1", "old", &old);
+    }
+    let app = App::start(&google).await;
+    let tasks = || app.database().tasks().unwrap();
+    let titles = || -> Vec<String> { tasks().into_iter().map(|task| task.title).collect() };
+    let task = |title: &str| {
+        let found = tasks().into_iter().find(|task| task.title == title);
+        found.unwrap()
+    };
+    let save = |task: &Task| {
+        let id = app.database().save_task(task, now()).unwrap();
+        app.hub.push();
+        id
+    };
+    let on_server = |list: &str, title: &str| -> Vec<serde_json::Value> {
+        let state = google.state();
+        let found = state.tasks.iter().filter(|((of, _), item)| {
+            of == list && item["title"] == title && item["deleted"] != true
+        });
+        found.map(|(_, item)| item.clone()).collect()
+    };
+    let lists = app.database().task_lists().unwrap();
+    let names: Vec<_> = lists.iter().map(|list| list.name.as_str()).collect();
+    assert_eq!(names, ["My Tasks", "Shopping"]);
+    assert_eq!(titles(), ["Milk"]);
+    let mut milk = task("Milk");
+    assert_eq!(milk.due_date.as_deref(), Some("2026-05-01"));
+
+    // A new task is created once, although the first answer is lost.
+    google.state().lose_answer = true;
+    let new = Task {
+        id: None,
+        list_id: lists[0].id,
+        title: "Call Ben".into(),
+        notes: "Ask about May".into(),
+        due_date: None,
+        completed: false,
+    };
+    save(&new);
+    eventually("the task arrives", || {
+        !on_server("list1", "Call Ben").is_empty()
+    })
+    .await;
+    eventually("the app knows it", || {
+        app.sync_soon();
+        let due = app.database().next_task_change_at(app.account).unwrap();
+        due.is_none()
+    })
+    .await;
+    assert_eq!(on_server("list1", "Call Ben").len(), 1);
+    assert_eq!(titles(), ["Call Ben", "Milk"]);
+
+    // Completed, without a date and in the other list at once. A new note there stays.
+    google
+        .state()
+        .put_task("list2", "milk", &json!({ "notes": "Two bottles" }));
+    milk.list_id = lists[0].id;
+    milk.due_date = None;
+    milk.completed = true;
+    save(&milk);
+    eventually("the task moves", || {
+        on_server("list1", "Milk")
+            .first()
+            .is_some_and(|item| item["status"] == "completed" && item["due"].is_null())
+    })
+    .await;
+    eventually("the note arrives", || task("Milk").notes == "Two bottles").await;
+    assert!(on_server("list2", "Milk").is_empty());
+
+    // Changes from elsewhere.
+    {
+        let mut state = google.state();
+        state.put_task("list2", "eggs", &json!({ "title": "Eggs" }));
+        state.put_task("list1", "milk", &json!({ "deleted": true }));
+    }
+    app.sync().await;
+    assert_eq!(titles(), ["Call Ben", "Eggs"]);
+
+    // The same field was changed there, so that version stays.
+    let mut eggs = task("Eggs");
+    google
+        .state()
+        .put_task("list2", "eggs", &json!({ "title": "Ten eggs" }));
+    eggs.title = "Six eggs".into();
+    save(&eggs);
+    eventually("the other title is here", || {
+        titles() == ["Call Ben", "Ten eggs"]
+    })
+    .await;
+    let notice = app.notices();
+    assert!(notice.contains("somewhere else") && notice.contains("Six eggs"));
+
+    // A refusal is undone.
+    eggs.title = "refuse".into();
+    save(&eggs);
+    eventually("the title is back", || titles() == ["Call Ben", "Ten eggs"]).await;
+    assert!(app.notices().contains("no such title"));
+
+    // A deletion can be undone for a moment.
+    let ben = task("Call Ben");
+    app.database().delete_task(ben.id.unwrap(), now()).unwrap();
+    assert_eq!(titles(), ["Ten eggs"]);
+    assert_eq!(save(&ben), ben.id.unwrap());
+    app.sync().await;
+    assert_eq!(on_server("list1", "Call Ben").len(), 1);
+    app.database()
+        .delete_task(ben.id.unwrap(), now() - 60)
+        .unwrap();
+    app.hub.push();
+    eventually("the task is gone", || {
+        on_server("list1", "Call Ben").is_empty()
+    })
+    .await;
+    app.sync().await;
+    assert_eq!(titles(), ["Ten eggs"]);
 }
 
 /// Not a test: keeps the server running, to try the app by hand. See the README.
@@ -522,6 +700,16 @@ async fn serve() {
                                 "end": time(start + 3600) });
             state.put_event(ADDRESS, &format!("meeting{number}"), &event);
         }
+        let today = chrono::Utc::now()
+            .format("%Y-%m-%dT00:00:00.000Z")
+            .to_string();
+        state.put_task(
+            "list1",
+            "call",
+            &json!({ "title": "Call Ben", "due": today }),
+        );
+        let milk = json!({ "title": "Milk", "notes": "Two bottles" });
+        state.put_task("list2", "milk", &milk);
     }
     println!("{}", google.base);
     std::future::pending::<()>().await;

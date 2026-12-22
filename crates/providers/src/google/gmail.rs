@@ -6,14 +6,14 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use almanacc_core::{
     Error, Result, mime,
     model::{Message, NewMessage, mailbox},
     outbox::Outgoing,
-    provider::{MailCapabilities, MailProvider, Place, Synced},
+    provider::{MailCapabilities, MailProvider, More, Place, Synced},
     query::Term,
     random_id,
     storage::{Database, RemoteState},
@@ -30,13 +30,18 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::api::{Api, Failure, Request};
+use super::api::{Allowance, Api, Failure, Request, list, text};
 
 const POLL: Duration = Duration::from_secs(60);
 /// Requests at the same time. Google allows a limited number per minute.
 const AT_ONCE: usize = 8;
 /// Messages that are stored together.
-const BATCH: usize = 40;
+const BATCH: usize = 10;
+/// After this time a sync lets other work have its turn.
+const SLICE: Duration = Duration::from_secs(15);
+/// What Google charges for a message, and for its labels or size only.
+const WHOLE: u32 = 60;
+const OUTLINE: u32 = 20;
 /// How many older or found messages one request of the user brings.
 const PAGE: u32 = 50;
 /// Of larger messages, only the text is downloaded at first.
@@ -60,6 +65,8 @@ pub struct Gmail {
     days: u32,
     /// Messages sent since the start: Google's identifier and ours.
     sent: Mutex<HashMap<String, String>>,
+    /// Listed messages that are not mail, so that nobody asks for them again.
+    skipped: Mutex<HashSet<String>>,
 }
 
 /// The names of labels by their identifiers. The user can rename them.
@@ -71,6 +78,7 @@ impl Gmail {
             api,
             days: if days == 0 { 90 } else { days },
             sent: Mutex::default(),
+            skipped: Mutex::default(),
         }
     }
 
@@ -149,20 +157,42 @@ impl Gmail {
         }
     }
 
-    /// Downloads messages and stores them. Those that are gone meanwhile are left out.
+    /// Which messages of a search are large. One request tells it for all.
+    async fn large(&self, query: &str, everywhere: bool) -> Result<HashSet<String>> {
+        let query = format!("{query} larger:{LARGE}");
+        let ids = self.list(&query, &[], everywhere, usize::MAX).await?;
+        Ok(ids.into_iter().collect())
+    }
+
+    /// Downloads messages and stores them. Those that are gone meanwhile are left out. Without
+    /// `large`, each message is asked for its size. In the background it stops after a while.
     async fn fetch(
         &self,
         database: &Database,
         account_id: i64,
         labels: &Labels,
-        ids: &[String],
+        (ids, large): (&[String], Option<&HashSet<String>>),
+        allowance: Allowance,
         progress: &(dyn Fn() + Sync),
-    ) -> Result<Vec<i64>> {
+    ) -> Result<(Vec<i64>, Option<More>)> {
+        let start = Instant::now();
         let mut added = Vec::new();
-        for batch in ids.chunks(BATCH) {
+        let cost = WHOLE + if large.is_none() { OUTLINE } else { 0 };
+        for (index, batch) in ids.chunks(BATCH).enumerate() {
+            let units = cost * u32::try_from(batch.len()).unwrap_or(0);
+            // Every turn brings at least something.
+            if index > 0 && matches!(allowance, Allowance::Background) {
+                let wait = self.api.wait_for(units, allowance);
+                if !wait.is_zero() || start.elapsed() > SLICE {
+                    let messages = ids.len() - index * BATCH;
+                    return Ok((added, Some(More { wait, messages })));
+                }
+            }
+            self.api.spend(units, allowance).await;
             let mut requests = Vec::new();
             for id in batch {
-                requests.push(self.fetch_one(id, labels));
+                let is_large = large.map(|large| large.contains(id));
+                requests.push(self.fetch_one(id, labels, is_large));
             }
             let messages: Vec<_> = stream::iter(requests)
                 .buffer_unordered(AT_ONCE)
@@ -172,17 +202,26 @@ impl Gmail {
             added.extend(database.add_placed_messages(account_id, messages)?);
             progress();
         }
-        Ok(added)
+        Ok((added, None))
     }
 
-    async fn fetch_one(&self, id: &str, labels: &Labels) -> Result<Option<(Place, NewMessage)>> {
-        let outline = Request::get(self.url(&format!("messages/{id}")))
-            .query("format", "minimal")
-            .query("fields", "sizeEstimate");
-        let Some(outline) = existing(self.api.call(outline).await)? else {
-            return Ok(None);
+    async fn fetch_one(
+        &self,
+        id: &str,
+        labels: &Labels,
+        is_large: Option<bool>,
+    ) -> Result<Option<(Place, NewMessage)>> {
+        let is_large = if let Some(is_large) = is_large {
+            is_large
+        } else {
+            let outline = Request::get(self.url(&format!("messages/{id}")))
+                .query("format", "minimal")
+                .query("fields", "sizeEstimate");
+            let Some(outline) = existing(self.api.call(outline).await)? else {
+                return Ok(None);
+            };
+            outline["sizeEstimate"].as_u64().unwrap_or(0) > LARGE
         };
-        let is_large = outline["sizeEstimate"].as_u64().unwrap_or(0) > LARGE;
         let format = if is_large { "full" } else { "raw" };
         let request = Request::get(self.url(&format!("messages/{id}"))).query("format", format);
         let Some(answer) = existing(self.api.call(request).await)? else {
@@ -190,6 +229,8 @@ impl Gmail {
         };
         let marks = Marks::of(&answer, labels);
         if marks.is_chat {
+            let mut skipped = self.skipped.lock().unwrap_or_else(PoisonError::into_inner);
+            skipped.insert(id.to_owned());
             return Ok(None);
         }
         let mut message = if is_large {
@@ -228,6 +269,8 @@ impl Gmail {
     ) -> Result<bool> {
         let mut changed = false;
         for batch in known.chunks(BATCH) {
+            let units = OUTLINE * u32::try_from(batch.len()).unwrap_or(0);
+            self.api.spend(units, Allowance::Background).await;
             let mut requests = Vec::new();
             for (remote, id) in batch {
                 requests.push(async move {
@@ -280,26 +323,47 @@ impl Gmail {
         }
         let labels = self.update_folders(database, account_id).await?;
         let query = format!("newer_than:{}d", self.days);
-        let listed = self.list(&query, &[], true, usize::MAX).await?;
+        // The inbox comes first, spam and trash last.
+        let mut listed = self.list(&query, &["INBOX"], false, usize::MAX).await?;
+        listed.extend(self.list(&query, &[], false, usize::MAX).await?);
+        listed.extend(self.list(&query, &[], true, usize::MAX).await?);
+        let mut seen = HashSet::new();
+        listed.retain(|id| seen.insert(id.clone()));
+        let large = self.large(&query, true).await?;
         let known = database.placed_messages(account_id)?;
         if !is_first {
             let known: Vec<_> = known.clone().into_iter().collect();
             self.compare(database, account_id, &labels, &known).await?;
+            // From here on it goes on like a first sync.
+            database.set_mail_cursor(account_id, &format!("{UNFINISHED}{start}"))?;
             progress();
         }
-        let missing: Vec<_> = listed
-            .into_iter()
-            .filter(|id| !known.contains_key(id))
-            .collect();
-        let added = self
-            .fetch(database, account_id, &labels, &missing, progress)
+        let missing: Vec<_> = {
+            let skipped = self.skipped.lock().unwrap_or_else(PoisonError::into_inner);
+            listed
+                .into_iter()
+                .filter(|id| !known.contains_key(id) && !skipped.contains(id))
+                .collect()
+        };
+        let (added, more) = self
+            .fetch(
+                database,
+                account_id,
+                &labels,
+                (&missing, Some(&large)),
+                Allowance::Background,
+                progress,
+            )
             .await?;
-        database.set_mail_cursor(account_id, &start)?;
+        if more.is_none() {
+            database.set_mail_cursor(account_id, &start)?;
+        }
         Ok(Synced {
             // Nothing that is found this way is news.
             new: Vec::new(),
             added: added.len(),
             changed: true,
+            more,
         })
     }
 
@@ -357,12 +421,20 @@ impl Gmail {
             .into_iter()
             .filter(|id| !known.contains_key(id))
             .collect();
-        synced.new = self
-            .fetch(database, account_id, &labels, &missing, progress)
+        (synced.new, synced.more) = self
+            .fetch(
+                database,
+                account_id,
+                &labels,
+                (&missing, None),
+                Allowance::Background,
+                progress,
+            )
             .await?;
         synced.added = synced.new.len();
         synced.changed |= !missing.is_empty();
-        if !next.is_empty() {
+        // If something is left, the same history is read again next time.
+        if !next.is_empty() && synced.more.is_none() {
             database.set_mail_cursor(account_id, &next)?;
         }
         Ok(Some(synced))
@@ -427,7 +499,13 @@ impl Gmail {
     }
 
     /// Stores what a search has found and is not here yet.
-    async fn bring(&self, database: &Database, account_id: i64, ids: Vec<String>) -> Result<usize> {
+    async fn bring(
+        &self,
+        database: &Database,
+        account_id: i64,
+        ids: Vec<String>,
+        large: HashSet<String>,
+    ) -> Result<usize> {
         let known = database.placed_messages(account_id)?;
         let missing: Vec<_> = ids
             .into_iter()
@@ -437,8 +515,15 @@ impl Gmail {
             return Ok(0);
         }
         let labels = self.labels().await?;
-        let added = self
-            .fetch(database, account_id, &labels, &missing, &|| {})
+        let (added, _) = self
+            .fetch(
+                database,
+                account_id,
+                &labels,
+                (&missing, Some(&large)),
+                Allowance::User,
+                &|| {},
+            )
             .await?;
         Ok(added.len())
     }
@@ -674,7 +759,8 @@ impl MailProvider for Gmail {
         let everywhere = [mailbox::SPAM, mailbox::TRASH].contains(&mailbox);
         let query = format!("{filter}{before}");
         let ids = self.list(&query, &[], everywhere, PAGE as usize).await?;
-        self.bring(database, account_id, ids).await
+        let large = self.large(&query, everywhere).await?;
+        self.bring(database, account_id, ids, large).await
     }
 
     async fn search(&self, database: &Database, account_id: i64, terms: &[Term]) -> Result<usize> {
@@ -683,7 +769,8 @@ impl MailProvider for Gmail {
             return Ok(0);
         }
         let ids = self.list(&query, &[], false, PAGE as usize).await?;
-        self.bring(database, account_id, ids).await
+        let large = self.large(&query, false).await?;
+        self.bring(database, account_id, ids, large).await
     }
 }
 
@@ -787,14 +874,6 @@ fn existing(result: std::result::Result<Value, Failure>) -> Result<Option<Value>
         }) => Ok(None),
         Err(failure) => Err(failure.error),
     }
-}
-
-fn list(value: &Value) -> impl Iterator<Item = &Value> {
-    value.as_array().into_iter().flatten()
-}
-
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or("").to_owned()
 }
 
 fn decode(value: &Value) -> Option<Vec<u8>> {

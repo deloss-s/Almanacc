@@ -9,6 +9,7 @@ use crate::{
     outbox,
     provider::{MailProvider, Services},
     storage::Database,
+    tasks,
 };
 
 pub fn now() -> Timestamp {
@@ -58,6 +59,15 @@ pub async fn sync_once(
         if let Some(provider) = &services.calendar {
             let result = match calendar::push(database, provider.as_ref(), *account_id, now()).await
             {
+                Ok(_) => provider.sync(database, *account_id).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = result {
+                first_error.get_or_insert(error);
+            }
+        }
+        if let Some(provider) = &services.tasks {
+            let result = match tasks::push(database, provider.as_ref(), *account_id, now()).await {
                 Ok(_) => provider.sync(database, *account_id).await,
                 Err(error) => Err(error),
             };

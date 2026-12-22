@@ -98,7 +98,7 @@ Panel widths and collapsed states persist between launches.
 
 ### 4.3 Mail
 
-- **Section panel:** "Compose" button; unified Inbox, Starred, Drafts, Sent, Archive, Spam, Trash; then each account with its own folders or labels and unread counts.
+- **Section panel:** "Compose" button; each account as a collapsible group with its Inbox, Starred, Drafts, Sent, Archive, Spam, Trash, folders or labels and unread counts. Collapsed, only the list of accounts remains.
 - **List:** conversations, virtualized, with sender, subject, snippet, date, attachment mark, star, unread state and account color. Date group headers. Compact and comfortable density.
 - **Reading pane:** right of the list on wide windows, full width on narrow ones. Older messages in a thread are collapsed.
 - **Actions:** archive, trash, spam, read/unread, star, move, label (where supported), reply, reply all, forward. Available through hover buttons, context menu, keyboard and multi-select.
