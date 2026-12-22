@@ -95,6 +95,35 @@ impl Database {
         Ok(changed > 0)
     }
 
+    /// Adds a calendar that was created on the server just now. Returns its id.
+    pub fn add_remote_calendar(&self, account_id: i64, calendar: &NewCalendar) -> Result<i64> {
+        Ok(self.lock().query_row(
+            "INSERT INTO calendars (account_id, remote_id, name, color, visible, read_only)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (account_id, remote_id) DO UPDATE SET name = excluded.name
+             RETURNING id",
+            params![
+                account_id,
+                calendar.remote_id,
+                calendar.name,
+                calendar.color,
+                calendar.visible,
+                calendar.read_only,
+            ],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// The server's names of all events of a calendar that are stored here.
+    pub fn remote_event_ids(&self, calendar_id: i64) -> Result<Vec<String>> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(
+            "SELECT remote_id FROM events WHERE calendar_id = ?1 AND remote_id IS NOT NULL",
+        )?;
+        let rows = statement.query_map([calendar_id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn remote_calendars(&self, account_id: i64) -> Result<Vec<RemoteCalendar>> {
         let connection = self.lock();
         let mut statement = connection.prepare(

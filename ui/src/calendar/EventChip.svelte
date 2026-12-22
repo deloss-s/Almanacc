@@ -62,13 +62,13 @@
   }
 
   .chip.solid {
-    background: color-mix(in srgb, var(--color) 30%, var(--surface-1));
-    color: color-mix(in srgb, var(--color) 30%, var(--text));
+    background: color-mix(in srgb, var(--color) 44%, var(--surface-1));
+    color: color-mix(in srgb, var(--color) 20%, var(--text));
     font-weight: 600;
   }
 
   .chip.solid:hover {
-    background: color-mix(in srgb, var(--color) 40%, var(--surface-1));
+    background: color-mix(in srgb, var(--color) 54%, var(--surface-1));
   }
 
   .before {

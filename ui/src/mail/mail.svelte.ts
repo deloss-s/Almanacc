@@ -153,6 +153,18 @@ export function show(mailbox: string, accountId: number) {
   void attempt(() => refresh());
 }
 
+/** Keeps the folder on the screen when it has a new name, or leaves it when it is deleted. */
+export function followFolder(accountId: number, name: string, to?: string) {
+  const old = FOLDER + name;
+  const isHere =
+    mail.accountId === accountId &&
+    (mail.mailbox === old ||
+      (to !== undefined && mail.mailbox.startsWith(`${old}/`)));
+  if (!isHere) void attempt(() => refresh());
+  else if (to === undefined) show("inbox", accountId);
+  else show(FOLDER + to + mail.mailbox.slice(old.length), accountId);
+}
+
 export function search(query: string) {
   mail.query = query;
   mail.open = undefined;

@@ -1,9 +1,12 @@
 <script lang="ts">
+  import type { Account, TaskList } from '../lib/api'
   import { lacksTasks } from '../lib/accounts'
   import { accountTitle, app } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
+  import Menu, { type MenuState } from '../lib/Menu.svelte'
+  import CollectionDialog, { type CollectionTask } from '../shell/CollectionDialog.svelte'
   import TaskRow from './TaskRow.svelte'
   import { newTask, saveTask, tasks } from './tasks.svelte'
 
@@ -13,6 +16,24 @@
   async function add(listId: number) {
     const title = drafts[listId]?.trim()
     if (title && (await saveTask(newTask(listId, title)))) drafts[listId] = ''
+  }
+
+  let menu = $state<MenuState>()
+  let task = $state<CollectionTask>()
+
+  function openMenu(event: MouseEvent, account: Account, item: TaskList) {
+    event.preventDefault()
+    const open = (kind: CollectionTask['kind']) => () =>
+      (task = { kind, account, of: 'list', item: kind === 'create' ? undefined : item })
+    menu = {
+      x: event.clientX,
+      y: event.clientY,
+      items: [
+        { icon: 'edit', label: t('list.edit'), run: open('edit') },
+        { icon: 'add', label: t('list.create'), run: open('create') },
+        { icon: 'trash', label: t('list.delete'), run: open('delete') },
+      ],
+    }
   }
 </script>
 
@@ -32,12 +53,20 @@
   </header>
   <div class="lists">
     {#each app.accounts as account (account.id)}
-      {#each tasks.lists.filter((list) => list.accountId === account.id) as list (list.id)}
+      {const lists = $derived(tasks.lists.filter((list) => list.accountId === account.id))}
+      {#each lists as list (list.id)}
         {const items = $derived(tasks.items.filter((task) => task.listId === list.id))}
         {const done = $derived(items.filter((task) => task.completed))}
-        <h2 class="panel-title">
+        <h2 class="panel-title" oncontextmenu={(event) => openMenu(event, account, list)}>
           <span class="dot" style:background={account.color}></span>
-          {list.name === accountTitle(account) ? list.name : `${accountTitle(account)} · ${list.name}`}
+          <span class="name">
+            {list.name === accountTitle(account) ? list.name : `${accountTitle(account)} · ${list.name}`}
+          </span>
+          <IconButton
+            icon="more"
+            label={t('list.more', { list: list.name })}
+            onclick={(event) => openMenu(event, account, list)}
+          />
         </h2>
         <form
           onsubmit={(event) => {
@@ -66,6 +95,17 @@
           </details>
         {/if}
       {/each}
+      {#if account.tasks && lists.length === 0}
+        <h2 class="panel-title">
+          <span class="dot" style:background={account.color}></span>
+          {accountTitle(account)}
+        </h2>
+        <button
+          type="button"
+          class="button text"
+          onclick={() => (task = { kind: 'create', account, of: 'list' })}>{t('list.create')}</button
+        >
+      {/if}
       {#if lacksTasks(account)}
         <h2 class="panel-title">
           <span class="dot" style:background={account.color}></span>
@@ -82,7 +122,18 @@
   </div>
 </section>
 
+{#if menu}<Menu {menu} onclose={() => (menu = undefined)} />{/if}
+{#if task}<CollectionDialog {task} onclose={() => (task = undefined)} />{/if}
+
 <style>
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   section {
     display: flex;
     flex-direction: column;

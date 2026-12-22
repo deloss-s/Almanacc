@@ -126,7 +126,7 @@ fingerprint and is valid for one account only.
 
 ## 22. Google came before CalDAV
 
-The owner asked for it. Gmail, Google Calendar and Google Tasks are done, CalDAV follows. The list of
+The owner asked for it. Gmail, Google Calendar and Google Tasks are done, CalDAV followed. The list of
 account kinds already shows Microsoft and self-hosted calendars, as the owner wanted, but they cannot be
 chosen and say so.
 
@@ -160,3 +160,28 @@ because "Work" would then be what recipients see.
 Google chooses the identifier of a task, so a repeated request would create a second one. After a lost answer
 the app looks for an unknown task with the same content. If the user edits the task in that moment, a double
 is possible. Fields that were changed in different places are merged, the same field follows decision 25.
+
+## 29. Folder changes are not queued
+
+Creating, renaming and deleting folders needs a connection and reports the result at once. A queued rename would
+have to be merged with changes from other devices and with waiting moves. *Rejected:* the outbox, as for messages.
+
+## 30. A calendar's own color stays on the device
+
+`calendars.own_color` hides the color of the provider and survives a sync. *Rejected:* writing it to Google,
+which would change the color in every other app of the user.
+
+## 31. iCalendar files are edited in place
+
+`ics.rs` keeps every line that it does not understand, so that alarms, attachments and private fields of other
+programs survive. *Rejected:* writing the file anew from the fields of the app.
+
+## 32. A CalDAV change applies to one date of a series
+
+A changed date becomes an override and a deleted one an exception, as with Google in this app. Choosing "this and
+following" or "all" comes later. A single date cannot move to another calendar.
+
+## 33. No invitations over CalDAV
+
+Radicale sends none, and the calendar account has no mail address to send them from. The editor says so as soon as
+guests are entered.

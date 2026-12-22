@@ -34,6 +34,17 @@ impl GoogleTasks {
         Self { api }
     }
 
+    /// The address of a list, or of all lists if `list` is empty.
+    fn list_url(&self, list: &str) -> String {
+        let lists = format!("{}/users/@me/lists", self.api.endpoints.tasks);
+        match list {
+            "" => lists,
+            // This name must stay as it is.
+            "@default" => format!("{lists}/@default"),
+            list => format!("{lists}/{}", escaped(list)),
+        }
+    }
+
     fn tasks_url(&self, list: &str) -> String {
         format!("{}/lists/{}/tasks", self.api.endpoints.tasks, escaped(list))
     }
@@ -46,8 +57,7 @@ impl GoogleTasks {
         let mut found = Vec::new();
         let mut page = String::new();
         loop {
-            let url = format!("{}/users/@me/lists", self.api.endpoints.tasks);
-            let mut request = Request::get(url).query("maxResults", 100);
+            let mut request = Request::get(self.list_url("")).query("maxResults", 100);
             if !page.is_empty() {
                 request = request.query("pageToken", &page);
             }
@@ -282,6 +292,50 @@ impl TaskProvider for GoogleTasks {
             _ if change.deleted => self.delete(database, change).await,
             Some(base) => self.update(change, base).await,
             None => self.create(database, change).await,
+        }
+    }
+
+    async fn create_list(&self, name: &str) -> Result<NewTaskList> {
+        let request = Request::new(Method::POST, self.list_url(""))
+            .json(&json!({ "title": name }))
+            .once();
+        match self.api.call(request).await {
+            Err(Failure {
+                error: Error::Unconfirmed,
+                ..
+            }) => Err(Error::Provider("Google did not confirm the list".into())),
+            item => Ok(NewTaskList {
+                remote_id: text(&item?["id"]),
+                name: name.into(),
+            }),
+        }
+    }
+
+    async fn rename_list(&self, remote_id: &str, name: &str) -> Result<()> {
+        let request =
+            Request::new(Method::PATCH, self.list_url(remote_id)).json(&json!({ "title": name }));
+        self.api.call(request).await?;
+        Ok(())
+    }
+
+    async fn delete_list(&self, remote_id: &str) -> Result<()> {
+        let main = self
+            .api
+            .call(Request::get(self.list_url("@default")))
+            .await?;
+        if main["id"] == remote_id {
+            return Err(Error::Invalid(
+                "Google does not allow the main list to be deleted",
+            ));
+        }
+        let request = Request::new(Method::DELETE, self.list_url(remote_id));
+        match self.api.call(request).await {
+            Ok(_)
+            | Err(Failure {
+                error: Error::NotFound,
+                ..
+            }) => Ok(()),
+            Err(failure) => Err(failure.error),
         }
     }
 

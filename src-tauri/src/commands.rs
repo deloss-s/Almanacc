@@ -9,9 +9,9 @@ use almanacc_core::{
     APP_NAME, Error,
     files::Files,
     model::{
-        Account, Attachment, Calendar, Contact, Conversation, Draft, Event, Folder, MailChange,
-        MailSettings, Message, MessageState, Notice, SyncRun, Task, TaskList, ThreadRef,
-        UnreadCount,
+        Account, Attachment, Calendar, CollectionChange, Contact, Conversation, Draft, Event,
+        Folder, FolderChange, MailChange, MailSettings, Message, MessageState, Notice, SyncRun,
+        Task, TaskList, ThreadRef, UnreadCount,
     },
     outbox,
     sanitize::{RemoteImages, sanitize},
@@ -180,6 +180,8 @@ database_commands! {
     calendars() -> Vec<Calendar> = |db| db.calendars();
     set_calendar_visible(id: i64, visible: bool) -> () =
         |db, id, visible| db.set_calendar_visible(id, visible);
+    set_calendar_color(id: i64, color: Option<String>) -> () =
+        |db, id, color| db.set_calendar_color(id, color.as_deref());
     set_calendars_visible(id: i64, visible: bool) -> () =
         |db, id, visible| db.set_calendars_visible(id, visible);
     events(from: i64, to: i64, from_date: String, to_date: String) -> Vec<Event> =
@@ -331,6 +333,33 @@ pub async fn load_older(
 #[tauri::command]
 pub async fn search_servers(hub: HubState<'_>, query: String) -> CommandResult<usize> {
     Ok(hub.search(&query).await?)
+}
+
+#[tauri::command]
+pub async fn change_folder(
+    hub: HubState<'_>,
+    account_id: i64,
+    change: FolderChange,
+) -> CommandResult<()> {
+    Ok(hub.change_folder(account_id, change).await?)
+}
+
+#[tauri::command]
+pub async fn change_calendar(
+    hub: HubState<'_>,
+    account_id: i64,
+    change: CollectionChange,
+) -> CommandResult<()> {
+    Ok(hub.change_calendar(account_id, change).await?)
+}
+
+#[tauri::command]
+pub async fn change_task_list(
+    hub: HubState<'_>,
+    account_id: i64,
+    change: CollectionChange,
+) -> CommandResult<()> {
+    Ok(hub.change_task_list(account_id, change).await?)
 }
 
 #[tauri::command(async)]

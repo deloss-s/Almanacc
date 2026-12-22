@@ -3,6 +3,7 @@
 //! Needs Dovecot: `ALMANACC_DOVECOT=/path/to/dovecot cargo test -p almanacc-providers`. Without
 //! the variable, these tests do nothing.
 
+#[allow(dead_code)]
 mod support;
 
 use std::{
@@ -15,7 +16,9 @@ use std::{
 
 use almanacc_core::{
     Error,
-    model::{Attachment, Draft, MailChange, MailSettings, Security, Server, ThreadRef},
+    model::{
+        Attachment, Draft, FolderChange, MailChange, MailSettings, Security, Server, ThreadRef,
+    },
     storage::Database,
 };
 use almanacc_providers::{
@@ -99,6 +102,7 @@ fn settings(network: &Network, user: &str) -> MailSettings {
             certificate: None,
         },
         days: 90,
+        ..MailSettings::default()
     }
 }
 
@@ -436,6 +440,78 @@ async fn sending() {
     .await;
     assert_eq!(network.sink.received.lock().unwrap().len(), before + 1);
     assert_eq!(app.database().message(id).unwrap().mailbox, "drafts");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changing_folders() {
+    let Some((server, network)) = servers().await else {
+        return;
+    };
+    let mut other = Other::connect(server.port, "kim").await;
+    other.0.create("Work").await.unwrap();
+    other.0.create("Work/Old").await.unwrap();
+    other.0.create("Workshop").await.unwrap();
+    other.put("Work", &mail("k1", "Plan", "", "Body")).await;
+    other
+        .put("Work/Old", &mail("k2", "Report", "", "Body"))
+        .await;
+    other.put("INBOX", &mail("k3", "Letter", "", "Body")).await;
+    let app = App::start(&network, "kim").await;
+    eventually("the first sync", || {
+        app.subjects("folder:Work/Old") == ["Report"] && app.subjects("folder:Work") == ["Plan"]
+    })
+    .await;
+    app.hub.sync_now(true).await;
+    let folders = || -> Vec<String> {
+        let folders = app.database().folders().unwrap();
+        folders.into_iter().map(|folder| folder.name).collect()
+    };
+    let change = |change| app.hub.change_folder(app.account, change);
+
+    let create = |name: &str| FolderChange::Create { name: name.into() };
+    change(create("Поездки/Рим & Ко")).await.unwrap();
+    assert!(folders().contains(&"Поездки/Рим & Ко".into()));
+    assert!(change(create("workshop")).await.is_err());
+    app.move_to("inbox", "Letter", "folder:Поездки/Рим & Ко");
+    app.idle().await;
+
+    // Nothing has to be downloaded again, and a move that waits still arrives.
+    let plan = app.id("folder:Work", "Plan");
+    app.move_to("folder:Work/Old", "Report", "folder:Work");
+    let rename = FolderChange::Rename {
+        name: "Work".into(),
+        to: "Работа".into(),
+    };
+    change(rename).await.unwrap();
+    let names = folders();
+    assert!(names.contains(&"Работа".into()) && names.contains(&"Работа/Old".into()));
+    assert!(names.contains(&"Workshop".into()) && !names.contains(&"Work".into()));
+    app.idle().await;
+    app.hub.sync_now(true).await;
+    assert_eq!(app.id("folder:Работа", "Plan"), plan);
+    assert_eq!(app.subjects("folder:Работа"), ["Report", "Plan"]);
+    assert_eq!(other.count("&BCAEMAQxBD4EQgQw-", "ALL").await, 2);
+
+    // The mail of a deleted folder is in the trash, and the folder inside it stays.
+    let delete = FolderChange::Delete {
+        name: "Работа".into(),
+    };
+    change(delete).await.unwrap();
+    app.hub.sync_now(true).await;
+    let names = folders();
+    assert!(
+        !names.contains(&"Работа".into()) && names.contains(&"Работа/Old".into()),
+        "{names:?}"
+    );
+    assert_eq!(app.subjects("trash"), ["Report", "Plan"]);
+    assert_eq!(other.count("Trash", "ALL").await, 2);
+    // An empty one.
+    let delete = FolderChange::Delete {
+        name: "Workshop".into(),
+    };
+    change(delete).await.unwrap();
+    assert!(!folders().contains(&"Workshop".into()));
+    assert_eq!(app.database().accounts().unwrap()[0].problem, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,8 +1,10 @@
 //! Generated data, so that the app can be developed and reviewed without accounts.
 
+use std::sync::{Mutex, PoisonError};
+
 use almanacc_core::{
     Error, Result,
-    model::{Attachment, Event, EventTime, NewMessage, Task, mailbox},
+    model::{Attachment, Event, EventTime, FolderChange, NewMessage, Task, mailbox},
     provider::{MailCapabilities, MailProvider, Synced},
     storage::Database,
     sync,
@@ -340,6 +342,15 @@ impl MailProvider for DemoMail {
         true
     }
 
+    async fn change_folder(
+        &self,
+        database: &Database,
+        account_id: i64,
+        change: &FolderChange,
+    ) -> Result<()> {
+        database.change_local_folder(account_id, change)
+    }
+
     /// Brings one new message.
     async fn sync(
         &self,
@@ -365,6 +376,9 @@ impl MailProvider for DemoMail {
 
 /// Creates the demo accounts, mail, calendars and tasks, unless this version of them already exists.
 pub fn prepare(database: &Database) -> Result<()> {
+    // On Android the app and its background sync can start at the same moment.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     if database.setting(VERSION_KEY)?.as_deref() == Some(DATA_VERSION) {
         return Ok(());
     }
@@ -592,6 +606,40 @@ mod tests {
         let provider = DemoMail::new(&account.address);
         let synced = provider.sync(&database, account.id, &|| {}).await.unwrap();
         assert_eq!((synced.added, synced.new.len()), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn folders_change_without_a_server() {
+        let database = Database::open_in_memory().unwrap();
+        prepare(&database).unwrap();
+        let id = database.accounts().unwrap()[0].id;
+        let provider = DemoMail::new("mia@example.com");
+        let count = |place: &str| {
+            let found = database.conversations(place, Some(id), 200, 0).unwrap();
+            found.len()
+        };
+        let (travel, trash) = (count("folder:Travel"), count("trash"));
+        for change in [
+            FolderChange::Create {
+                name: "Travel/Rome".into(),
+            },
+            FolderChange::Rename {
+                name: "Travel".into(),
+                to: "Trips".into(),
+            },
+        ] {
+            let result = provider.change_folder(&database, id, &change).await;
+            result.unwrap();
+        }
+        let folders = database.folders().unwrap();
+        assert!(folders.iter().any(|folder| folder.name == "Trips/Rome"));
+        assert_eq!((count("folder:Travel"), count("folder:Trips")), (0, travel));
+        let delete = FolderChange::Delete {
+            name: "Trips".into(),
+        };
+        let result = provider.change_folder(&database, id, &delete).await;
+        result.unwrap();
+        assert!(count("folder:Trips") == 0 && count("trash") > trash);
     }
 
     #[test]

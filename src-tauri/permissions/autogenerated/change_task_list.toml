@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-change-task-list"
+description = "Enables the change_task_list command without any pre-configured scope."
+commands.allow = ["change_task_list"]
+
+[[permission]]
+identifier = "deny-change-task-list"
+description = "Denies the change_task_list command without any pre-configured scope."
+commands.deny = ["change_task_list"]

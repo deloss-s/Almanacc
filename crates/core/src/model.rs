@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::{Error, Result};
+
 /// Seconds since the Unix epoch.
 pub type Timestamp = i64;
 
@@ -50,10 +52,12 @@ pub struct Server {
     pub certificate: Option<String>,
 }
 
-/// Everything needed to reach a mail account, except the password.
+/// Everything needed to reach an account, except the password.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct MailSettings {
+    /// The address of a CalDAV server. Its certificate is in `incoming`.
+    pub url: String,
     pub login: String,
     pub incoming: Server,
     pub outgoing: Server,
@@ -208,6 +212,77 @@ pub struct Folder {
     pub name: String,
 }
 
+/// What the user does with a folder. `/` separates the levels of a name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FolderChange {
+    Create {
+        name: String,
+    },
+    /// Folders inside it come along.
+    Rename {
+        name: String,
+        to: String,
+    },
+    /// Folders inside it stay. No mail is lost.
+    Delete {
+        name: String,
+    },
+}
+
+impl FolderChange {
+    /// Brings new names into their usual form and refuses those that no server would take.
+    pub fn checked(mut self) -> Result<Self> {
+        if let Self::Create { name } | Self::Rename { to: name, .. } = &mut self {
+            let levels: Vec<_> = name.split('/').map(str::trim).collect();
+            if levels.iter().any(|level| level.is_empty()) {
+                return Err(Error::Invalid("enter a name for the folder"));
+            }
+            let tidy = levels.join("/");
+            if tidy.chars().any(char::is_control) || tidy.chars().count() > 200 {
+                return Err(Error::Invalid("this name cannot be used for a folder"));
+            }
+            *name = tidy;
+        }
+        Ok(self)
+    }
+}
+
+/// What the user wants to do with a whole calendar or task list.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CollectionChange {
+    Create {
+        name: String,
+        /// Only for calendars.
+        color: Option<String>,
+    },
+    Rename {
+        id: i64,
+        name: String,
+    },
+    /// Everything in it goes, too.
+    Delete {
+        id: i64,
+    },
+}
+
+impl CollectionChange {
+    /// Refuses names that no server would take.
+    pub fn checked(mut self) -> Result<Self> {
+        if let Self::Create { name, .. } | Self::Rename { name, .. } = &mut self {
+            *name = name.trim().to_owned();
+            if name.is_empty() {
+                return Err(Error::Invalid("enter a name"));
+            }
+            if name.chars().any(char::is_control) || name.chars().count() > 200 {
+                return Err(Error::Invalid("this name cannot be used"));
+            }
+        }
+        Ok(self)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Draft {
@@ -236,6 +311,10 @@ pub struct Calendar {
     pub account_id: i64,
     pub name: String,
     pub color: String,
+    /// The user has chosen the color.
+    pub own_color: bool,
+    /// The calendar that belongs to the account itself. It cannot be deleted.
+    pub is_main: bool,
     pub visible: bool,
     pub read_only: bool,
 }

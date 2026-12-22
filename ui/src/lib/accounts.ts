@@ -30,8 +30,8 @@ export const ACCOUNT_KINDS: {
   {
     id: "caldav",
     label: "account.caldav",
-    services: ["calendar"],
-    ready: false,
+    services: ["calendar", "tasks"],
+    ready: true,
   },
 ];
 

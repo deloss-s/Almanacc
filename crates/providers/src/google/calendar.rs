@@ -36,9 +36,19 @@ impl GoogleCalendar {
         Self { api }
     }
 
-    fn events_url(&self, calendar: &str) -> String {
+    fn calendar_url(&self, calendar: &str) -> String {
         let base = &self.api.endpoints.calendar;
-        format!("{base}/calendars/{}/events", escaped(calendar))
+        format!("{base}/calendars/{}", escaped(calendar))
+    }
+
+    /// The calendar in the user's list, with what the user has set for it.
+    fn entry_url(&self, calendar: &str) -> String {
+        let base = &self.api.endpoints.calendar;
+        format!("{base}/users/me/calendarList/{}", escaped(calendar))
+    }
+
+    fn events_url(&self, calendar: &str) -> String {
+        format!("{}/events", self.calendar_url(calendar))
     }
 
     fn event_url(&self, calendar: &str, event: &str) -> String {
@@ -326,6 +336,79 @@ impl CalendarProvider for GoogleCalendar {
         match &change.base {
             Some(base) => self.update(change, base).await,
             None => self.create(change).await,
+        }
+    }
+
+    async fn create_calendar(&self, name: &str, _color: &str) -> Result<NewCalendar> {
+        let url = format!("{}/calendars", self.api.endpoints.calendar);
+        let request = Request::new(Method::POST, url)
+            .json(&json!({ "summary": name }))
+            .once();
+        let item = match self.api.call(request).await {
+            Err(Failure {
+                error: Error::Unconfirmed,
+                ..
+            }) => {
+                return Err(Error::Provider(
+                    "Google did not confirm the calendar".into(),
+                ));
+            }
+            item => item?,
+        };
+        Ok(NewCalendar {
+            remote_id: text(&item["id"]),
+            name: name.into(),
+            color: COLOR.into(),
+            visible: true,
+            read_only: false,
+        })
+    }
+
+    async fn rename_calendar(&self, remote_id: &str, name: &str) -> Result<()> {
+        let entry_url = self.entry_url(remote_id);
+        let entry = self.api.call(Request::get(entry_url.clone())).await?;
+        let is_owner = entry["accessRole"] == "owner";
+        if is_owner {
+            let request = Request::new(Method::PATCH, self.calendar_url(remote_id))
+                .json(&json!({ "summary": name }));
+            self.api.call(request).await?;
+        }
+        // The user's own name for a calendar hides the real one.
+        if !is_owner || !text(&entry["summaryOverride"]).is_empty() {
+            let request =
+                Request::new(Method::PATCH, entry_url).json(&json!({ "summaryOverride": name }));
+            self.api.call(request).await?;
+        }
+        Ok(())
+    }
+
+    async fn delete_calendar(&self, remote_id: &str) -> Result<()> {
+        let entry_url = self.entry_url(remote_id);
+        let entry = match self.api.call(Request::get(entry_url.clone())).await {
+            Err(Failure {
+                error: Error::NotFound,
+                ..
+            }) => return Ok(()),
+            entry => entry?,
+        };
+        if entry["primary"] == true {
+            return Err(Error::Invalid(
+                "Google does not allow the main calendar to be deleted",
+            ));
+        }
+        // The calendar of somebody else only leaves the list.
+        let url = if entry["accessRole"] == "owner" {
+            self.calendar_url(remote_id)
+        } else {
+            entry_url
+        };
+        match self.api.call(Request::new(Method::DELETE, url)).await {
+            Ok(_)
+            | Err(Failure {
+                error: Error::NotFound,
+                ..
+            }) => Ok(()),
+            Err(failure) => Err(failure.error),
         }
     }
 

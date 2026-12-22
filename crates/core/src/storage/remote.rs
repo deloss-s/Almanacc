@@ -351,6 +351,36 @@ impl Database {
         Ok(changed)
     }
 
+    /// Follows a new name on the server, so that nothing has to be downloaded again. `renamed` has
+    /// the old path, the new path and the new mailbox of each folder.
+    pub fn rename_remote_folders(
+        &self,
+        account_id: i64,
+        renamed: &[(String, String, String)],
+    ) -> Result<()> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        for (old, new, place) in renamed {
+            // Messages on their way into the folder are still at another path.
+            transaction.execute(
+                "UPDATE messages SET mailbox = ?3 WHERE account_id = ?1 AND mailbox =
+                     (SELECT mailbox FROM remote_folders WHERE account_id = ?1 AND path = ?2)",
+                params![account_id, old, place],
+            )?;
+            transaction.execute(
+                "UPDATE messages SET remote_folder = ?3 WHERE account_id = ?1 AND remote_folder = ?2",
+                params![account_id, old, new],
+            )?;
+            transaction.execute(
+                "UPDATE remote_folders SET path = ?3, mailbox = ?4
+                 WHERE account_id = ?1 AND path = ?2",
+                params![account_id, old, new, place],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Moves messages along when their folder gets another name.
     pub fn rename_mailbox(&self, account_id: i64, old: &str, new: &str) -> Result<()> {
         self.lock().execute(

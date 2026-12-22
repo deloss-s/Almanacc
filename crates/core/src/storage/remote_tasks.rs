@@ -87,6 +87,16 @@ impl Database {
         Ok(changed > 0)
     }
 
+    /// Adds a list that was created on the server just now.
+    pub fn add_remote_task_list(&self, account_id: i64, list: &NewTaskList) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO task_lists (account_id, remote_id, name) VALUES (?1, ?2, ?3)
+             ON CONFLICT (account_id, remote_id) DO UPDATE SET name = excluded.name",
+            params![account_id, list.remote_id, list.name],
+        )?;
+        Ok(())
+    }
+
     pub fn remote_task_lists(&self, account_id: i64) -> Result<Vec<RemoteTaskList>> {
         let connection = self.lock();
         let mut statement = connection.prepare(
@@ -195,6 +205,20 @@ impl Database {
             [change.id],
         )?;
         Ok(())
+    }
+
+    /// Remembers the identifier under which a task is about to be created, for servers that let the
+    /// app choose it. Another attempt gets the same one.
+    pub fn name_new_task(&self, change: &TaskChange) -> Result<String> {
+        if !change.remote_id.is_empty() {
+            return Ok(change.remote_id.clone());
+        }
+        let name = crate::random_id();
+        self.lock().execute(
+            "UPDATE tasks SET remote_id = ?2 WHERE id = ?1",
+            params![change.id, name],
+        )?;
+        Ok(name)
     }
 
     /// The server has the change, and now has the task as in `result`, or no longer has it. A task

@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0003_real_mail.sql"),
     include_str!("../../migrations/0004_calendars_and_services.sql"),
     include_str!("../../migrations/0005_google_tasks.sql"),
+    include_str!("../../migrations/0006_own_calendar_colors.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.
@@ -174,6 +175,15 @@ impl Database {
         self.lock().execute(
             "UPDATE accounts SET label = ?2, name = ?3, color = ?4, notify = ?5 WHERE id = ?1",
             params![id, label, name, color, notify],
+        )?;
+        Ok(())
+    }
+
+    /// Changes the address of an account whose server has moved.
+    pub fn set_address(&self, id: i64, address: &str) -> Result<()> {
+        self.lock().execute(
+            "UPDATE accounts SET address = ?2 WHERE id = ?1",
+            params![id, address],
         )?;
         Ok(())
     }

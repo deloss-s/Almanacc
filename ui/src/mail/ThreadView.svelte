@@ -17,6 +17,9 @@
   let imagesFor = $state<number>()
   let menu = $state<MenuState>()
 
+  /** The thread that `messages` belong to. */
+  let shown = ''
+
   const threadKey = $derived(`${thread.accountId}/${thread.threadId}`)
 
   $effect(() => {
@@ -26,11 +29,13 @@
       const mailbox = mail.query.trim() ? 'inbox' : mail.mailbox
       const found = await api.thread(thread, mailbox)
       if (!current) return
-      const grown = found.length !== messages.length
+      const isNew = shown !== threadKey || found.length > messages.length
+      shown = threadKey
       messages = found
-      // A background refresh keeps the message that the user is reading.
+      // A background refresh keeps the message that the user is reading, or all of them closed.
       const same = found.find((message) => message.id === mail.message?.id)
-      mail.message = grown || !same ? found.at(-1) : same
+      if (isNew) mail.message = found.at(-1)
+      else if (mail.message) mail.message = same ?? found.at(-1)
     })
     return () => (current = false)
   })
@@ -41,6 +46,8 @@
   const frame = $derived(
     openedId === undefined ? undefined : api.messageFrame(openedId, imagesFor === openedId),
   )
+  /** What the buttons below answer. */
+  const answered = $derived(opened ?? messages.at(-1))
   const files = $derived(
     (opened?.attachments ?? [])
       .map((file, index) => ({ file, index }))
@@ -100,8 +107,8 @@
           type="button"
           class="head"
           aria-expanded={isOpen}
-          disabled={isOpen}
-          onclick={() => (mail.message = message)}
+          title={isOpen ? t('message.collapse') : undefined}
+          onclick={() => (mail.message = isOpen ? undefined : message)}
         >
           <span class="avatar" style:--account={account(message.accountId)?.color}>
             {(message.senderName || message.senderAddress).charAt(0).toUpperCase()}
@@ -119,6 +126,7 @@
           <time title={fullDate(message)}>
             {(isOpen && !app.narrow ? formats.dayAndTime : formatDate)(fromSeconds(message.receivedAt))}
           </time>
+          <span class="arrow"><Icon name="down" size={20} /></span>
         </button>
         {#if isOpen}
           {#await frame then content}
@@ -176,17 +184,17 @@
       </section>
     {/each}
   </div>
-  {#if opened}
+  {#if answered}
     <div class="answer">
-      <button type="button" class="button tonal" onclick={() => answer(opened, 'reply')}>
+      <button type="button" class="button tonal" onclick={() => answer(answered, 'reply')}>
         <Icon name="reply" size={20} />{t('action.reply')}
       </button>
-      {#if answerTo(opened, 'replyAll', account(opened.accountId)?.address ?? '').cc}
-        <button type="button" class="button tonal" onclick={() => answer(opened, 'replyAll')}>
+      {#if answerTo(answered, 'replyAll', account(answered.accountId)?.address ?? '').cc}
+        <button type="button" class="button tonal" onclick={() => answer(answered, 'replyAll')}>
           <Icon name="replyAll" size={20} />{t('action.replyAll')}
         </button>
       {/if}
-      <button type="button" class="button tonal" onclick={() => answer(opened, 'forward')}>
+      <button type="button" class="button tonal" onclick={() => answer(answered, 'forward')}>
         <Icon name="forward" size={20} />{t('action.forward')}
       </button>
     </div>
@@ -222,20 +230,31 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 4px;
+    gap: 10px;
     min-height: 0;
-    padding: 0 16px;
+    padding: 2px 16px;
     overflow-y: auto;
   }
 
   section {
     flex: none;
+    overflow: hidden;
+    border: 1px solid var(--outline-variant);
+    border-radius: 18px;
+    background: var(--surface-2);
   }
 
   section.open {
     display: flex;
-    flex: 1 0 260px;
+    flex: 1 0 300px;
     flex-direction: column;
+    padding: 0 8px 8px;
+    border-color: var(--outline);
+    background: var(--surface-1);
+  }
+
+  section.open .head {
+    padding-inline: 4px;
   }
 
   .head {
@@ -243,21 +262,33 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    padding: 8px 12px;
+    padding: 10px 12px;
     border-radius: 16px;
     text-align: start;
   }
 
-  .head:disabled {
-    opacity: 1;
-  }
-
-  section:not(.open) .head {
-    background: var(--surface-2);
-  }
-
   section:not(.open) .head:hover {
     background: var(--surface-3);
+  }
+
+  .arrow {
+    display: grid;
+    flex: none;
+    color: var(--text-2);
+    transition: transform 0.15s var(--ease);
+  }
+
+  .open .arrow {
+    transform: rotate(180deg);
+  }
+
+  /* A closed message says a little more, so that the thread can be skimmed. */
+  section:not(.open) .second {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
   }
 
   .avatar {

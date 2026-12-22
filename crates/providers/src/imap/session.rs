@@ -272,6 +272,30 @@ pub fn decode_name(name: &str) -> String {
     decoded + rest
 }
 
+/// The opposite of `decode_name`.
+pub fn encode_name(name: &str) -> String {
+    use base64::{Engine, alphabet, engine::general_purpose::*};
+    let engine = GeneralPurpose::new(&alphabet::IMAP_MUTF7, NO_PAD);
+    let mut encoded = String::new();
+    let mut special = String::new();
+    // The space at the end only closes the last part.
+    for character in name.chars().chain([' ']) {
+        let is_plain = matches!(character, ' '..='~');
+        if is_plain && !special.is_empty() {
+            let bytes: Vec<u8> = special.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            encoded += &format!("&{}-", engine.encode(bytes));
+            special.clear();
+        }
+        match character {
+            '&' => encoded.push_str("&-"),
+            _ if is_plain => encoded.push(character),
+            _ => special.push(character),
+        }
+    }
+    encoded.pop();
+    encoded
+}
+
 fn decode_part(encoded: &str) -> Option<String> {
     use base64::{Engine, alphabet, engine::general_purpose::*};
     let engine = GeneralPurpose::new(&alphabet::IMAP_MUTF7, NO_PAD);
@@ -300,6 +324,19 @@ mod tests {
         ] {
             assert_eq!(decode_name(name), decoded);
         }
+        for name in [
+            "Archive",
+            "Tom & Jerry",
+            "Архив/2026",
+            "a 📁",
+            "&",
+            "Ä &- ü",
+        ] {
+            let encoded = encode_name(name);
+            assert!(encoded.is_ascii());
+            assert_eq!(decode_name(&encoded), name);
+        }
+        assert_eq!(encode_name("Архив/2026"), "&BBAEQARFBDgEMg-/2026");
     }
 
     #[test]

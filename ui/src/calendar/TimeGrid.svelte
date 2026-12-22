@@ -377,8 +377,8 @@
     overflow: hidden;
     border: 1px solid var(--surface-1);
     border-radius: 10px;
-    background: color-mix(in srgb, var(--color) 30%, var(--surface-1));
-    color: color-mix(in srgb, var(--color) 30%, var(--text));
+    background: color-mix(in srgb, var(--color) 44%, var(--surface-1));
+    color: color-mix(in srgb, var(--color) 20%, var(--text));
     font-size: 12px;
     line-height: 1.35;
     text-align: start;
@@ -386,7 +386,7 @@
 
   .event:hover {
     z-index: 1;
-    background: color-mix(in srgb, var(--color) 40%, var(--surface-1));
+    background: color-mix(in srgb, var(--color) 54%, var(--surface-1));
   }
 
   .event strong {

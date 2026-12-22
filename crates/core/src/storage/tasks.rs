@@ -24,6 +24,33 @@ impl Database {
         Ok(connection.last_insert_rowid())
     }
 
+    /// The account of a list and the server's name of it, if it is on a server.
+    pub fn task_list_place(&self, id: i64) -> Result<(i64, Option<String>)> {
+        self.lock()
+            .query_row(
+                "SELECT account_id, remote_id FROM task_lists WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)
+    }
+
+    pub fn rename_task_list(&self, id: i64, name: &str) -> Result<()> {
+        self.lock().execute(
+            "UPDATE task_lists SET name = ?2 WHERE id = ?1",
+            params![id, name],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a list from this device, with its tasks.
+    pub fn remove_task_list(&self, id: i64) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM task_lists WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn task_lists(&self) -> Result<Vec<TaskList>> {
         let connection = self.lock();
         let mut statement = connection.prepare(

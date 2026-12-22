@@ -11,7 +11,7 @@ use std::{
 
 use almanacc_core::{
     Error, Result, calendar, mime,
-    model::{Account, AttachmentSource, MailSettings, SyncTrigger},
+    model::{Account, AttachmentSource, CollectionChange, FolderChange, MailSettings, SyncTrigger},
     outbox,
     provider::{CalendarProvider, MailProvider, More, Services, TaskProvider},
     query,
@@ -27,7 +27,7 @@ use tokio::{
 };
 
 use crate::{
-    demo,
+    caldav, demo,
     google::{self, Endpoints, gmail::Gmail},
     imap,
     profile::{Profile, Store},
@@ -162,7 +162,11 @@ impl Hub {
             wake: Notify::new(),
             connected: Notify::new(),
             stuck: AtomicBool::new(false),
+            mail_turn: tokio::sync::Mutex::default(),
+            calendar_turn: tokio::sync::Mutex::default(),
+            tasks_turn: tokio::sync::Mutex::default(),
             sync_wanted: AtomicBool::new(account.kind != demo::KIND),
+            plans_wanted: AtomicBool::new(false),
             rounds: watch::Sender::new(0),
         });
         let tasks = vec![
@@ -223,7 +227,7 @@ impl Hub {
     }
 
     /// Checks an account with its servers and saves it. Returns its id.
-    pub async fn save_account(&self, input: AccountInput) -> Result<i64> {
+    pub async fn save_account(&self, mut input: AccountInput) -> Result<i64> {
         if self.profile.demo_mode()? {
             return Err(Error::Invalid("turn off demo mode to add an account"));
         }
@@ -262,14 +266,28 @@ impl Hub {
                 ..known
             } == input.settings
         });
+        let is_caldav = input.kind == caldav::KIND;
+        if is_caldav {
+            input.address = caldav::address(&input.settings);
+            if input.name.is_empty() {
+                input.name.clone_from(&input.address);
+            }
+        }
         if !same_server || input.password.is_some() {
-            imap::check(&input.settings, &password).await?;
+            if is_caldav {
+                let provider = caldav::CalDav::new(&input.settings, password.clone())?;
+                provider.check().await?;
+            } else {
+                imap::check(&input.settings, &password).await?;
+            }
         }
 
         let is_new = input.id.is_none();
-        if is_new
+        if (is_new || is_caldav)
             && database.accounts()?.iter().any(|account| {
-                account.kind != demo::KIND && account.address.eq_ignore_ascii_case(&input.address)
+                Some(account.id) != input.id
+                    && account.kind != demo::KIND
+                    && account.address.eq_ignore_ascii_case(&input.address)
             })
         {
             return Err(Error::Invalid("this account already exists"));
@@ -293,6 +311,11 @@ impl Hub {
                     ..
                 } = &input;
                 database.update_account(id, label, name, color, *notify)
+            })
+            .and_then(|()| match (is_caldav, is_new) {
+                (true, true) => database.set_services(id, None, Some(true), Some(true)),
+                (true, false) => database.set_address(id, &input.address),
+                _ => Ok(()),
             });
         if let Err(error) = saved {
             if is_new {
@@ -452,6 +475,169 @@ impl Hub {
         Ok(total)
     }
 
+    /// Creates, renames or deletes a folder. Unlike other changes this one needs the server.
+    pub async fn change_folder(&self, account_id: i64, change: FolderChange) -> Result<()> {
+        let change = change.checked()?;
+        let (context, provider) = self
+            .providers(Some(account_id))
+            .pop()
+            .ok_or(Error::Invalid("this account is not connected"))?;
+        let database = &context.store.database;
+        if let FolderChange::Create { name: new } | FolderChange::Rename { to: new, .. } = &change {
+            let is_itself =
+                |other: &str| matches!(&change, FolderChange::Rename { name, .. } if name == other);
+            let taken = database.folders()?.into_iter().any(|folder| {
+                folder.account_id == account_id
+                    && folder.name.to_lowercase() == new.to_lowercase()
+                    && !is_itself(&folder.name)
+            });
+            if taken {
+                return Err(Error::Invalid("there is already a folder with this name"));
+            }
+        }
+        // A sync that is halfway through would look for the old folders.
+        let Ok(_turn) = timeout(FOLDER_PATIENCE, context.mail_turn.lock()).await else {
+            return Err(Error::Invalid(
+                "mail is still being downloaded. Try again in a moment",
+            ));
+        };
+        // Changes that wait may still use the old name.
+        context.push(provider.as_ref()).await?;
+        let result = provider.change_folder(database, account_id, &change).await;
+        context.tell(Event::MailChanged);
+        // The mail of a deleted folder is somewhere else now.
+        if !provider.is_local() {
+            context.sync_wanted.store(true, Ordering::Relaxed);
+            context.wake.notify_one();
+        }
+        result
+    }
+
+    /// The connection to an account, or `None` for an account that exists only on this device.
+    fn connected(&self, account_id: i64) -> Result<Option<(Arc<Context>, Services)>> {
+        let workers = self.workers();
+        let context = &workers.get(&account_id).ok_or(Error::NotFound)?.context;
+        let accounts = context.store.database.accounts()?;
+        if accounts
+            .iter()
+            .any(|a| a.id == account_id && a.kind == demo::KIND)
+        {
+            return Ok(None);
+        }
+        let services = context.services.as_ref().map_err(|_| NOT_CONNECTED)?;
+        Ok(Some((Arc::clone(context), services.clone())))
+    }
+
+    /// Creates, renames or deletes a calendar. Unlike changes of events this one needs the server.
+    pub async fn change_calendar(&self, account_id: i64, change: CollectionChange) -> Result<()> {
+        let change = change.checked()?;
+        let store = self.profile.active()?;
+        let database = &store.database;
+        let place = |id| {
+            let (owner, remote_id) = database.calendar_place(id)?;
+            if owner == account_id {
+                Ok(remote_id)
+            } else {
+                Err(Error::NotFound)
+            }
+        };
+        let connection = self.connected(account_id)?;
+        let _turn;
+        let provider = match &connection {
+            Some((context, services)) => {
+                _turn = turn(&context.calendar_turn).await?;
+                Some(services.calendar.as_ref().ok_or(NOT_CONNECTED)?)
+            }
+            None => None,
+        };
+        match &change {
+            CollectionChange::Create { name, color } => {
+                let color = color.as_deref().unwrap_or("#0b57d0");
+                if let Some(provider) = provider {
+                    let created = provider.create_calendar(name, color).await?;
+                    let id = database.add_remote_calendar(account_id, &created)?;
+                    if created.color != color {
+                        database.set_calendar_color(id, Some(color))?;
+                    }
+                } else {
+                    database.add_calendar(account_id, name, color, false)?;
+                }
+            }
+            CollectionChange::Rename { id, name } => {
+                if let (Some(provider), Some(remote_id)) = (provider, place(*id)?) {
+                    provider.rename_calendar(&remote_id, name).await?;
+                }
+                database.rename_calendar(*id, name)?;
+            }
+            CollectionChange::Delete { id } => {
+                if let (Some(provider), Some(remote_id)) = (provider, place(*id)?) {
+                    provider.delete_calendar(&remote_id).await?;
+                }
+                database.remove_calendar(*id)?;
+            }
+        }
+        self.after_collection(Event::CalendarChanged, &connection);
+        Ok(())
+    }
+
+    /// The same for a task list.
+    pub async fn change_task_list(&self, account_id: i64, change: CollectionChange) -> Result<()> {
+        let change = change.checked()?;
+        let store = self.profile.active()?;
+        let database = &store.database;
+        let place = |id| {
+            let (owner, remote_id) = database.task_list_place(id)?;
+            if owner == account_id {
+                Ok(remote_id)
+            } else {
+                Err(Error::NotFound)
+            }
+        };
+        let connection = self.connected(account_id)?;
+        let _turn;
+        let provider = match &connection {
+            Some((context, services)) => {
+                _turn = turn(&context.tasks_turn).await?;
+                Some(services.tasks.as_ref().ok_or(NOT_CONNECTED)?)
+            }
+            None => None,
+        };
+        match &change {
+            CollectionChange::Create { name, .. } => {
+                if let Some(provider) = provider {
+                    let created = provider.create_list(name).await?;
+                    database.add_remote_task_list(account_id, &created)?;
+                } else {
+                    database.add_task_list(account_id, name)?;
+                }
+            }
+            CollectionChange::Rename { id, name } => {
+                if let (Some(provider), Some(remote_id)) = (provider, place(*id)?) {
+                    provider.rename_list(&remote_id, name).await?;
+                }
+                database.rename_task_list(*id, name)?;
+            }
+            CollectionChange::Delete { id } => {
+                if let (Some(provider), Some(remote_id)) = (provider, place(*id)?) {
+                    provider.delete_list(&remote_id).await?;
+                }
+                database.remove_task_list(*id)?;
+            }
+        }
+        self.after_collection(Event::TasksChanged, &connection);
+        Ok(())
+    }
+
+    /// A calendar can be a task list, too, so both are synced.
+    fn after_collection(&self, event: Event, connection: &Option<(Arc<Context>, Services)>) {
+        (self.listener)(event);
+        if let Some((context, _)) = connection {
+            context.plans_wanted.store(true, Ordering::Relaxed);
+            context.sync_wanted.store(true, Ordering::Relaxed);
+            context.wake.notify_one();
+        }
+    }
+
     /// Looks for messages on the servers. Returns how many came that were not here.
     pub async fn search(&self, text: &str) -> Result<usize> {
         let terms = query::parse(text);
@@ -532,6 +718,14 @@ impl Hub {
             .secrets
             .get(&secrets::of_account(account.id))?
             .ok_or_else(|| Error::SignIn("the password is missing".into()))?;
+        if account.kind == caldav::KIND {
+            let provider = Arc::new(caldav::CalDav::new(&settings, secret)?);
+            return Ok(Services {
+                mail: None,
+                calendar: calendar.then(|| Arc::clone(&provider) as _),
+                tasks: tasks.then_some(provider as _),
+            });
+        }
         if account.kind != google::KIND {
             let provider = Arc::new(imap::ImapMail::new(settings, secret));
             return Ok(Services {
@@ -568,10 +762,29 @@ struct Context {
     connected: Notify,
     /// Only the user can solve the problem of this account.
     stuck: AtomicBool,
+    /// Held while mail is synced, or while its folders are changed.
+    mail_turn: tokio::sync::Mutex<()>,
+    /// The same for the list of calendars.
+    calendar_turn: tokio::sync::Mutex<()>,
+    /// The same for task lists.
+    tasks_turn: tokio::sync::Mutex<()>,
     sync_wanted: AtomicBool,
+    /// Calendar and tasks are due even while mail comes in slices.
+    plans_wanted: AtomicBool,
     /// Counts finished syncs.
     rounds: watch::Sender<u64>,
 }
+
+const NOT_CONNECTED: Error = Error::Invalid("this account is not connected");
+
+async fn turn(lock: &tokio::sync::Mutex<()>) -> Result<tokio::sync::MutexGuard<'_, ()>> {
+    timeout(FOLDER_PATIENCE, lock.lock())
+        .await
+        .map_err(|_| Error::Invalid("the account is still being synced. Try again in a moment"))
+}
+
+/// How long a change of a folder or calendar waits for a sync.
+const FOLDER_PATIENCE: Duration = Duration::from_secs(20);
 
 /// Syncing many accounts at once would only make each of them slower.
 static AT_ONCE: Semaphore = Semaphore::const_new(4);
@@ -610,9 +823,12 @@ impl Context {
         loop {
             let wanted = self.sync_wanted.swap(false, Ordering::Relaxed);
             // While mail comes in slices, calendar and tasks keep their own pace.
+            let plans_wanted = self.plans_wanted.swap(false, Ordering::Relaxed);
             let with_plans = wanted
                 && plans_interval.is_some_and(|interval| {
-                    more.is_none() || plans_at.is_none_or(|at| at.elapsed() >= interval)
+                    plans_wanted
+                        || more.is_none()
+                        || plans_at.is_none_or(|at| at.elapsed() >= interval)
                 });
             let (result, left) = self.round(&services, wanted, with_plans).await;
             if wanted {
@@ -705,6 +921,7 @@ impl Context {
             let Some(mail) = &services.mail else {
                 return Ok(None);
             };
+            let _turn = self.mail_turn.lock().await;
             self.push(mail.as_ref()).await?;
             if !with_mail {
                 return Ok(None);
@@ -736,6 +953,7 @@ impl Context {
 
     async fn round_of_calendar(&self, provider: &dyn CalendarProvider, sync: bool) -> Result<()> {
         let (database, id) = (&self.store.database, self.account_id);
+        let _own_turn = self.calendar_turn.lock().await;
         if calendar::push(database, provider, id, now()).await? {
             self.tell(Event::CalendarChanged);
             self.tell(Event::Notices);
@@ -754,6 +972,7 @@ impl Context {
 
     async fn round_of_tasks(&self, provider: &dyn TaskProvider, sync: bool) -> Result<()> {
         let (database, id) = (&self.store.database, self.account_id);
+        let _own_turn = self.tasks_turn.lock().await;
         if tasks::push(database, provider, id, now()).await? {
             self.tell(Event::TasksChanged);
             self.tell(Event::Notices);

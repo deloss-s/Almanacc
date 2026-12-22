@@ -22,6 +22,11 @@
     return `${part(Math.floor(minutes / 60))}:${part(minutes % 60)}`
   }
 
+  const onOwnServer = $derived.by(() => {
+    const own = calendar.calendars.find((item) => item.id === event.calendarId)
+    return own && account(own.accountId)?.kind === 'caldav'
+  })
+
   let allDay = $state(time.kind === 'allDay')
   let startDate = $state(time.kind === 'allDay' ? time.startDate : toIso(from))
   let endDate = $state(time.kind === 'allDay' ? time.endDate : toIso(to))
@@ -134,6 +139,9 @@
       {t('calendar.guests')}
       <input type="text" inputmode="email" bind:value={event.guests} />
     </label>
+    {#if event.guests.trim() && onOwnServer}
+      <p class="hint">{t('calendar.noInvitations')}</p>
+    {/if}
     <label class="field">
       {t('calendar.description')}<textarea rows="3" bind:value={event.description}></textarea>
     </label>
@@ -155,6 +163,11 @@
 </Dialog>
 
 <style>
+  .hint {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+
   form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

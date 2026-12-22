@@ -43,6 +43,9 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
 - `UIDVALIDITY` and UIDs identify messages. CONDSTORE finds changed flags when the server has it.
 - Threads come from `Message-ID`, `In-Reply-To` and `References`, in any order of arrival.
 - Large messages and older mail load when they are needed.
+- Folders change on the server at once, not through the outbox. Meanwhile no sync of that account runs. A deleted
+  folder is copied to the trash first. Dovecot may go on listing it while folders are inside, so folders with
+  `\HasChildren` are checked with `STATUS`.
 
 ## Google
 
@@ -74,6 +77,22 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
   `If-Match`, so the server's version is read before each change.
 - `tasks.remote_id` is `''` while a new task may already exist on the server. See decision 28.
 
+## CalDAV
+
+- `crates/providers/src/caldav`: `dav.rs` speaks HTTP, `ics.rs` reads and writes iCalendar, `events.rs` and
+  `tasks.rs` implement the traits. The address of the account is `login@host`.
+- Discovery goes from the address to the principal and its calendar home, then tries `/.well-known/caldav`.
+  Redirects are followed only on the same host, because the password goes with every request.
+- Changes come by `sync-collection`. Without it, a changed ctag leads to a full read.
+- A file is changed in place, so that properties which the app does not know survive. Writes use `If-Match`. After
+  a conflict fields are merged, and only the same field follows decision 25.
+- Repeating events are expanded on the device, in the time zone of the event.
+
+## Calendars and lists as a whole
+
+`change_calendar` and `change_task_list` take a `CollectionChange`: create, rename or delete. They run at once and
+not through a queue, as for folders (decision 29). `Calendar::is_main` marks what cannot be deleted.
+
 ## Not built yet
 
-CalDAV and Outlook.
+Outlook, and calendars of iCloud.

@@ -57,6 +57,24 @@ export function threadActions(threads: Conversation[]) {
   return items.filter((item) => !item.hidden);
 }
 
+/** The menu of a thread. `openFolders` shows the places to move it to. */
+export function threadMenu(
+  threads: Conversation[],
+  openFolders: () => void,
+): MenuItem[] {
+  const actions = threadActions(threads);
+  const notSpam = !mail.query.trim() && mail.mailbox === "spam";
+  const order = ["trash", notSpam ? "inbox" : "spam", "star", "read"];
+  return [
+    {
+      icon: "move",
+      label: t("action.moveToFolder"),
+      run: openFolders,
+    },
+    ...order.flatMap((id) => actions.find((item) => item.id === id) ?? []),
+  ];
+}
+
 /** Places to move threads to. Folders belong to one account, so mixed selections have none. */
 export function moveTargets(threads: Conversation[]): MenuItem[] {
   const owner = threads[0]?.accountId;

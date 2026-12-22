@@ -1,4 +1,4 @@
-//! Servers for the test in `server.rs`: a real Dovecot, a network that can be switched off, and an
+//! Servers for the tests in `server.rs` and `radicale.rs`: a real Dovecot, a real Radicale, a network that can be switched off, and an
 //! SMTP server that only remembers what it got.
 
 use std::{
@@ -150,6 +150,54 @@ service stats {{
 }}
 "
     )
+}
+
+pub struct Radicale {
+    process: Child,
+    pub port: u16,
+    _directory: tempfile::TempDir,
+}
+
+impl Radicale {
+    /// Returns `None` when `ALMANACC_RADICALE` does not name the program.
+    pub async fn start() -> Option<Self> {
+        let program = std::env::var_os("ALMANACC_RADICALE")?;
+        let directory = tempfile::tempdir().unwrap();
+        let users = directory.path().join("users");
+        fs::write(&users, format!("me:{PASSWORD}\n")).unwrap();
+        let port = free_port().await;
+        let process = Command::new(program)
+            .args(["--config", "", "--auth-type", "htpasswd"])
+            .args(["--auth-htpasswd-encryption", "plain", "--auth-delay", "0"])
+            .arg("--auth-htpasswd-filename")
+            .arg(&users)
+            .arg("--storage-filesystem-folder")
+            .arg(directory.path().join("data"))
+            .args(["--server-hosts", &format!("127.0.0.1:{port}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let server = Self {
+            process,
+            port,
+            _directory: directory,
+        };
+        for _ in 0..100 {
+            if TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+                return Some(server);
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        panic!("Radicale does not answer");
+    }
+}
+
+impl Drop for Radicale {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
 }
 
 async fn free_port() -> u16 {
