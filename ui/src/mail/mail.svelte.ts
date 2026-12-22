@@ -1,5 +1,11 @@
 import * as api from "../lib/api";
-import { account, app, attempt, showSnackbar, mailAccounts } from "../lib/app.svelte";
+import {
+  account,
+  app,
+  attempt,
+  showSnackbar,
+  mailAccounts,
+} from "../lib/app.svelte";
 import { formats, t, type MessageKey } from "../lib/i18n";
 import { fromSeconds } from "../lib/dates";
 import type { IconName } from "../lib/icons";
@@ -310,14 +316,15 @@ function signature(accountId: number): string {
     : "<p><br></p>";
 }
 
-export function compose() {
+/** Starts a message, to nobody or to an address. */
+export function composeTo(to: string) {
   const accountId = mail.accountId ?? mailAccounts()[0]?.id;
   if (accountId === undefined) return;
   app.drawerOpen = false;
   mail.composer = {
     id: null,
     accountId,
-    to: "",
+    to,
     cc: "",
     bcc: "",
     subject: "",
@@ -326,6 +333,8 @@ export function compose() {
     quotedId: null,
   };
 }
+
+export const compose = () => composeTo("");
 
 /** Answers a message from the account that received it. */
 export function answer(message: api.Message, kind: ReplyKind) {

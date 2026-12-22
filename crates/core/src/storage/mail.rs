@@ -8,8 +8,8 @@ use super::{
 use crate::{
     Error, Result,
     model::{
-        Attachment, AttachmentSource, Contact, Conversation, Draft, Folder, FolderChange,
-        MailChange, Message, MessageState, NewMessage, ThreadRef, Timestamp, UnreadCount, mailbox,
+        Attachment, AttachmentSource, Conversation, Draft, Folder, FolderChange, MailChange,
+        Message, MessageState, NewMessage, Recipient, ThreadRef, Timestamp, UnreadCount, mailbox,
     },
     sanitize::{RemoteImages, plain_text, sanitize},
 };
@@ -547,17 +547,26 @@ impl Database {
         outgoing_html(&self.lock(), id)
     }
 
-    /// People from past mail whose name or address contains `text`, most frequent first.
-    pub fn contacts(&self, text: &str, limit: u32) -> Result<Vec<Contact>> {
+    /// Suggests people for a message: contacts first, then senders of received mail.
+    pub fn recipients(&self, text: &str, limit: u32) -> Result<Vec<Recipient>> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT max(sender_name), sender_address FROM messages
-             WHERE mailbox NOT IN ('spam', 'trash', 'sent', 'drafts', 'outbox')
-               AND (instr(lower(sender_name), lower(?1)) OR instr(lower(sender_address), lower(?1)))
-             GROUP BY lower(sender_address) ORDER BY count(*) DESC LIMIT ?2",
+            "SELECT max(name), address FROM (
+                 SELECT trim(c.card ->> 'givenName' || ' ' || (c.card ->> 'familyName')) AS name,
+                        trim(e.value ->> 'value') AS address, 1000000 AS weight
+                 FROM contacts c JOIN accounts a ON a.id = c.account_id,
+                      json_each(c.card, '$.emails') e
+                 WHERE a.contacts AND c.change IS NOT 'delete'
+                 UNION ALL
+                 SELECT max(sender_name), sender_address, count(*) FROM messages
+                 WHERE mailbox NOT IN ('spam', 'trash', 'sent', 'drafts', 'outbox')
+                 GROUP BY lower(sender_address)
+             )
+             WHERE instr(lower(name), lower(?1)) OR instr(lower(address), lower(?1))
+             GROUP BY lower(address) ORDER BY sum(weight) DESC, name LIMIT ?2",
         )?;
         let rows = statement.query_map(params![text, limit], |row| {
-            Ok(Contact {
+            Ok(Recipient {
                 name: row.get(0)?,
                 address: row.get(1)?,
             })
@@ -1007,10 +1016,10 @@ mod tests {
     }
 
     #[test]
-    fn contacts_come_from_received_mail() {
+    fn recipients_come_from_received_mail() {
         let (database, _) = with(&[new("1", "1", "inbox", 1), new("2", "2", "spam", 1)]);
-        assert_eq!(database.contacts("EXAM", 5).unwrap().len(), 1);
-        assert!(database.contacts("%", 5).unwrap().is_empty());
+        assert_eq!(database.recipients("EXAM", 5).unwrap().len(), 1);
+        assert!(database.recipients("%", 5).unwrap().is_empty());
     }
 
     #[test]

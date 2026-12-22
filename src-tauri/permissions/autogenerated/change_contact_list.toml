@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-change-contact-list"
+description = "Enables the change_contact_list command without any pre-configured scope."
+commands.allow = ["change_contact_list"]
+
+[[permission]]
+identifier = "deny-change-contact-list"
+description = "Denies the change_contact_list command without any pre-configured scope."
+commands.deny = ["change_contact_list"]

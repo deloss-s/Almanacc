@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recipients"
+description = "Enables the recipients command without any pre-configured scope."
+commands.allow = ["recipients"]
+
+[[permission]]
+identifier = "deny-recipients"
+description = "Denies the recipients command without any pre-configured scope."
+commands.deny = ["recipients"]

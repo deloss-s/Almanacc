@@ -7,7 +7,7 @@ use almanacc_core::{
     Error, Result, mime,
     model::{Event, EventTime},
     provider::{CalendarProvider, Pushed},
-    storage::{Database, EventChange, NewCalendar, RemoteCalendar, RemoteEvent},
+    storage::{Database, EventChange, Imported, NewCalendar, RemoteCalendar, RemoteEvent},
     sync::now,
 };
 use async_trait::async_trait;
@@ -15,7 +15,7 @@ use chrono::{Days, NaiveDate};
 
 use super::{
     ATTEMPTS, COLOR, CalDav, Collection, clash, dav::Changes, export, ics, ics::Component,
-    ics::Occurrence, ics::When, is_due, new_file, path_of, stamp, too_busy,
+    ics::Occurrence, ics::When, import, is_due, new_file, path_of, stamp, too_busy,
 };
 
 const POLL: Duration = Duration::from_secs(60);
@@ -272,6 +272,28 @@ impl CalendarProvider for CalDav {
         Ok(export::file(name, parts))
     }
 
+    async fn import_calendar(&self, remote_id: &str, text: &str) -> Result<Imported> {
+        let parts = import::parts(text)?;
+        let there = self.dav.everything(remote_id, KIND).await?;
+        let there: HashSet<_> = there
+            .iter()
+            .flat_map(|file| &file.content.children)
+            .map(|child| child.text("UID"))
+            .collect();
+        let mut tally = import::Tally::default();
+        for mut part in parts {
+            if there.contains(&part.uid) {
+                tally.note(Ok(false))?;
+                continue;
+            }
+            part.file.children.iter_mut().for_each(without_invitations);
+            // The same event always gets the same name, so repeating an import is safe.
+            let path = path_of(remote_id, &import::name_of(&part.uid));
+            tally.note(self.dav.put(&path, None, &part.file).await)?;
+        }
+        tally.finish()
+    }
+
     async fn create_calendar(&self, name: &str, color: &str) -> Result<NewCalendar> {
         Ok(NewCalendar {
             remote_id: self.dav.create(name, Some(color), KIND).await?,
@@ -305,7 +327,11 @@ fn remote(content: &Component, id: &str, etag: String, calendar_id: i64) -> Opti
 }
 
 /// Returns `None` for cancelled events.
-fn read(root: &Component, occurrence: Occurrence<'_>, calendar_id: i64) -> Option<Event> {
+pub(crate) fn read(
+    root: &Component,
+    occurrence: Occurrence<'_>,
+    calendar_id: i64,
+) -> Option<Event> {
     let component = occurrence.component;
     if component.text("STATUS").eq_ignore_ascii_case("CANCELLED") {
         return None;
@@ -342,6 +368,20 @@ fn read(root: &Component, occurrence: Occurrence<'_>, calendar_id: i64) -> Optio
         guests: guests.join(", "),
         reminder_minutes: reminders.max(),
     })
+}
+
+/// Tells the server not to write to the guests (RFC 6638).
+fn without_invitations(event: &mut Component) {
+    for line in event.lines_mut() {
+        let (name, property) = ics::split(line);
+        let is_person = ["ATTENDEE", "ORGANIZER"]
+            .iter()
+            .any(|known| name.eq_ignore_ascii_case(known));
+        if is_person && property.param("SCHEDULE-AGENT").is_none() {
+            let at = name.len();
+            line.insert_str(at, ";SCHEDULE-AGENT=NONE");
+        }
+    }
 }
 
 fn is_thing(guest: ics::Property<'_>) -> bool {

@@ -5,7 +5,7 @@
   let { label, value = $bindable() }: { label: string; value: string } = $props()
 
   const id = $props.id()
-  let suggestions = $state<api.Contact[]>([])
+  let suggestions = $state<api.Recipient[]>([])
   let active = $state(0)
 
   const lastPart = (text: string) => text.slice(text.lastIndexOf(',') + 1).trim()
@@ -17,14 +17,14 @@
       return
     }
     await attempt(async () => {
-      const found = await api.contacts(text, 5)
+      const found = await api.recipients(text, 5)
       if (text !== lastPart(value)) return
       suggestions = found
       active = 0
     })
   }
 
-  function pick(contact: api.Contact) {
+  function pick(contact: api.Recipient) {
     const before = value.slice(0, value.lastIndexOf(',') + 1)
     value = `${before}${before ? ' ' : ''}${contact.address}, `
     suggestions = []

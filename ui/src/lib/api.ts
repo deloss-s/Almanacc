@@ -24,6 +24,8 @@ export interface Account {
   calendar: boolean | null;
   /** The same for tasks. */
   tasks: boolean | null;
+  /** The same for contacts. */
+  contacts: boolean | null;
   /** How the user calls the account. Empty if it has no name of its own. */
   label: string;
   /** Whether the chosen calendars are shown at all. */
@@ -87,6 +89,7 @@ export type HubEvent =
   | { kind: "mailChanged" }
   | { kind: "calendarChanged" }
   | { kind: "tasksChanged" }
+  | { kind: "contactsChanged" }
   | { kind: "accountsChanged" }
   | { kind: "notices" }
   | { kind: "syncing"; active: boolean }
@@ -177,9 +180,52 @@ export interface Draft {
   quotedId: number | null;
 }
 
-export interface Contact {
+/** Somebody to write to, as a suggestion. */
+export interface Recipient {
   name: string;
   address: string;
+}
+
+export interface ContactList {
+  id: number;
+  accountId: number;
+  name: string;
+  /** Holds the contacts that are in no other list. Then a contact can be in several of the others. */
+  isMain: boolean;
+  visible: boolean;
+  readOnly: boolean;
+}
+
+export interface Detail {
+  /** "home", "work", "mobile", another word, or nothing. */
+  label: string;
+  value: string;
+}
+
+export interface PostalAddress {
+  label: string;
+  street: string;
+  city: string;
+  region: string;
+  postalCode: string;
+  country: string;
+}
+
+export interface Contact {
+  id: number | null;
+  accountId: number;
+  lists: number[];
+  givenName: string;
+  middleName: string;
+  familyName: string;
+  company: string;
+  jobTitle: string;
+  emails: Detail[];
+  phones: Detail[];
+  addresses: PostalAddress[];
+  /** "1990-05-01", or "--05-01" without a year. */
+  birthday: string | null;
+  notes: string;
 }
 
 export interface MessageFrame {
@@ -273,7 +319,7 @@ export const saveAccount = (account: AccountInput) =>
   invoke<AccountResult>("save_account", { account });
 /** What is already on this device stays there while a service is off. */
 export const switchServices = (id: number, on: Record<Service, boolean>) =>
-  invoke("switch_services", { id, ...on });
+  invoke("switch_services", { id, wanted: on });
 /** Whether the client file from Google Cloud was imported. */
 export const hasGoogleClient = () => invoke<boolean>("has_google_client");
 export const importGoogleClient = (json: string) =>
@@ -342,8 +388,8 @@ export const openAttachment = (message: number, index: number) =>
   invoke("open_attachment", { message, index });
 export const trustImages = (address: string) =>
   invoke("trust_images", { address });
-export const contacts = (text: string, limit: number) =>
-  invoke<Contact[]>("contacts", { text, limit });
+export const recipients = (text: string, limit: number) =>
+  invoke<Recipient[]>("recipients", { text, limit });
 
 export const calendars = () => invoke<Calendar[]>("calendars");
 export const setCalendarVisible = (id: number, visible: boolean) =>
@@ -351,7 +397,7 @@ export const setCalendarVisible = (id: number, visible: boolean) =>
 /** `null` brings the original color back. */
 export const setCalendarColor = (id: number, color: string | null) =>
   invoke("set_calendar_color", { id, color });
-/** What to do with a whole calendar or task list. The color is only for calendars. */
+/** What to do with a whole calendar, task list or contact list. The color is only for calendars. */
 export type CollectionChange =
   | { kind: "create"; name: string; color: string | null }
   | { kind: "rename"; id: number; name: string }
@@ -363,6 +409,14 @@ export const changeTaskList = (accountId: number, change: CollectionChange) =>
 /** Saves a calendar as an iCalendar file to the downloads and returns its path. */
 export const exportCalendar = (id: number) =>
   invoke<string>("export_calendar", { id });
+export interface Imported {
+  added: number;
+  /** What was there already, or cannot be used. */
+  skipped: number;
+}
+/** Adds the events of an iCalendar file. Those that are there already are skipped. */
+export const importCalendar = (id: number, text: string) =>
+  invoke<Imported>("import_calendar", { id, text });
 export const setTaskListVisible = (id: number, visible: boolean) =>
   invoke("set_task_list_visible", { id, visible });
 /** Shows or hides all calendars of an account at once. */
@@ -382,3 +436,25 @@ export const taskLists = () => invoke<TaskList[]>("task_lists");
 export const tasks = () => invoke<Task[]>("tasks");
 export const saveTask = (task: Task) => invoke<number>("save_task", { task });
 export const deleteTask = (id: number) => invoke("delete_task", { id });
+
+export const contactLists = () => invoke<ContactList[]>("contact_lists");
+/** The contacts of all visible lists. */
+export const contacts = () => invoke<Contact[]>("contacts");
+export const setContactListVisible = (id: number, visible: boolean) =>
+  invoke("set_contact_list_visible", { id, visible });
+export const saveContact = (contact: Contact) =>
+  invoke<number>("save_contact", { contact });
+export const deleteContact = (id: number) => invoke("delete_contact", { id });
+export const changeContactList = (
+  accountId: number,
+  change: CollectionChange,
+) => invoke("change_contact_list", { accountId, change });
+/** Saves a list, or all contacts of an account, as vCards and returns the path of the file. */
+export const exportContacts = (accountId: number, listId: number | null) =>
+  invoke<string>("export_contacts", { accountId, listId });
+/** Adds the contacts of a vCard file. Those that are there already are skipped. */
+export const importContacts = (listId: number, text: string) =>
+  invoke<Imported>("import_contacts", {
+    listId,
+    text,
+  });

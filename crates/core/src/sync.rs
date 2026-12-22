@@ -3,7 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
-    Result, calendar,
+    Result, calendar, contacts,
     files::Files,
     model::{SyncTrigger, Timestamp},
     outbox,
@@ -68,6 +68,16 @@ pub async fn sync_once(
         }
         if let Some(provider) = &services.tasks {
             let result = match tasks::push(database, provider.as_ref(), *account_id, now()).await {
+                Ok(_) => provider.sync(database, *account_id).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = result {
+                first_error.get_or_insert(error);
+            }
+        }
+        if let Some(provider) = &services.contacts {
+            let result = match contacts::push(database, provider.as_ref(), *account_id, now()).await
+            {
                 Ok(_) => provider.sync(database, *account_id).await,
                 Err(error) => Err(error),
             };

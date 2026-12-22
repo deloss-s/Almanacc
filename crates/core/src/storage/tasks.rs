@@ -208,7 +208,7 @@ mod tests {
             .ensure_account("demo", "Me", "me@example.com", "#000000")
             .unwrap();
         database
-            .set_services(account, None, None, Some(true))
+            .set_services(account, None, None, Some(true), None)
             .unwrap();
         let list_id = database.add_task_list(account, "Home").unwrap();
         let task = |title: &str, due: Option<&str>| Task {
@@ -249,7 +249,7 @@ mod tests {
             .ensure_account("demo", "Me", "me@example.com", "#000000")
             .unwrap();
         database
-            .set_services(account, None, None, Some(true))
+            .set_services(account, None, None, Some(true), None)
             .unwrap();
         let list_id = database.add_task_list(account, "Home").unwrap();
         let task = Task {

@@ -135,7 +135,7 @@ chosen and say so.
 It sits above Settings and lists every account with its services. *Rejected:* a section in Settings, because
 the accounts are what a user opens most often there.
 
-## 24. Google scopes are `gmail.modify`, `calendar` and `tasks`
+## 24. Google scopes are `gmail.modify`, `calendar`, `tasks` and `contacts`
 
 *Rejected:* `mail.google.com`, which would also allow deleting mail for good. The app only moves mail to
 the trash.
@@ -195,3 +195,29 @@ be incomplete. *Rejected:* exporting the local copy, although it would work with
 
 `task_lists.visible` applies to the calendar and to the tasks panel, so that one checkbox means one thing. The switch
 of an account still concerns only the calendar.
+
+## 36. A Google label is a contact list
+
+Google's labels and the address books of CardDAV do the same job, so both are lists. A Google contact can be in
+several, and "No label" holds the rest, so that every contact is in some list and can be hidden. *Rejected:* one
+list per Google account, which would leave nothing to hide or export by itself.
+
+## 37. Photos of contacts are neither loaded nor shown
+
+They would need a download for each contact. The app leaves them on the server, and an import into CardDAV and an
+export from there keep them.
+
+## 38. A server without contacts is no problem
+
+Many CalDAV servers have none. Only a clear answer counts as "none": after an error, or if the app already has
+contacts of the account, the problem is shown and nothing is deleted.
+
+## 39. An import invites nobody
+
+CalDAV servers are told so with `SCHEDULE-AGENT=NONE`. In Google the guests move to the description, because as
+guests they would get mail as soon as the user changes the event. *Rejected:* dropping them silently.
+
+## 40. Google gets a time zone of the same clocks
+
+Google wants an official name for series, but Outlook and others write names of their own. The app takes the first
+official zone whose clocks agree for three years after the event begins. *Rejected:* a table of Windows names.

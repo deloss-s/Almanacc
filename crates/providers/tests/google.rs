@@ -11,18 +11,18 @@ use std::{
 use almanacc_core::{
     Error, Result,
     model::{
-        Calendar, CollectionChange, Draft, Event as Appointment, EventTime, FolderChange,
+        Calendar, CollectionChange, Contact, Draft, Event as Appointment, EventTime, FolderChange,
         MailChange, Task, ThreadRef,
     },
     storage::Database,
     sync::now,
 };
 use almanacc_providers::{
-    hub::{Event, Hub},
+    hub::{Event, Hub, WantedServices},
     profile::{Profile, Store},
     secrets::MemorySecrets,
 };
-use fake::{ADDRESS, CLIENT, Google};
+use fake::{ADDRESS, CLIENT, Google, group};
 use serde_json::json;
 use tokio::time::sleep;
 
@@ -41,6 +41,15 @@ fn browse(url: &str) -> Result<()> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     tokio::spawn(async move { reqwest::get(url).await.unwrap() });
     Ok(())
+}
+
+fn services(mail: bool, calendar: bool) -> WantedServices {
+    WantedServices {
+        mail,
+        calendar,
+        tasks: true,
+        contacts: true,
+    }
 }
 
 async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
@@ -623,7 +632,7 @@ async fn the_sign_in_can_expire_and_services_can_be_switched_off() {
 
     // Mail off: it is hidden, and nobody asks Google for it.
     app.hub
-        .switch_services(app.account, false, true, true)
+        .switch_services(app.account, &services(false, true))
         .unwrap();
     google.state().requests.clear();
     app.sync().await;
@@ -631,7 +640,7 @@ async fn the_sign_in_can_expire_and_services_can_be_switched_off() {
     let asked = google.state().requests.clone();
     assert!(!asked.is_empty() && !asked.iter().any(|line| line.contains("/gmail/")));
     app.hub
-        .switch_services(app.account, true, false, true)
+        .switch_services(app.account, &services(true, false))
         .unwrap();
     assert!(app.subjects("inbox") == ["First"] && app.titles().is_empty());
 
@@ -641,7 +650,8 @@ async fn the_sign_in_can_expire_and_services_can_be_switched_off() {
     again.unwrap();
     let account = &app.database().accounts().unwrap()[0];
     assert_eq!((account.mail, account.calendar), (None, Some(false)));
-    assert_eq!(account.tasks, None);
+    assert_eq!((account.tasks, account.contacts), (None, None));
+    assert!(app.database().contact_lists().unwrap().is_empty());
     assert!(app.database().task_lists().unwrap().is_empty());
 
     // A sign-in that nobody finishes can be stopped.
@@ -660,6 +670,13 @@ async fn tasks_go_both_ways() {
         let mut state = google.state();
         let milk = json!({ "title": "Milk", "due": "2026-05-01T00:00:00.000Z" });
         state.put_task("list2", "milk", &milk);
+        for (number, name) in ["Anna", "Ben", "Clara"].iter().enumerate() {
+            let person = json!({
+                "names": [{ "givenName": name, "familyName": "Example" }],
+                "emailAddresses": [{ "value": format!("{name}@example.com"), "type": "home" }],
+            });
+            state.put_person(&format!("people/c{number}"), &person);
+        }
         let old = json!({ "title": "Old", "status": "completed",
                           "completed": "2020-01-01T10:00:00.000Z", "hidden": true });
         state.put_task("list1", "old", &old);
@@ -777,6 +794,215 @@ async fn tasks_go_both_ways() {
     .await;
     app.sync().await;
     assert_eq!(titles(), ["Ten eggs"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contacts_go_both_ways() {
+    let google = Google::start(0).await;
+    let anna = json!({
+        "names": [{ "metadata": {}, "displayName": "Dr. Anna Berg", "honorificPrefix": "Dr.",
+                    "givenName": "Anna", "familyName": "Berg" }],
+        "emailAddresses": [
+            { "metadata": {}, "value": "anna@example.com", "type": "home", "displayName": "A" },
+            { "metadata": {}, "value": "berg@example.com", "type": "work" },
+        ],
+        "birthdays": [{ "date": { "month": 2, "day": 29 } }],
+        "memberships": [group("myContacts"), group("starred"), group("family")],
+    });
+    google.state().put_person("people/c1", &anna);
+    let app = App::start(&google).await;
+    app.sync().await;
+    let contacts = || app.database().contacts().unwrap();
+    let find = |title: &str| {
+        let found = contacts().into_iter().find(|c| c.card.title() == title);
+        found.unwrap_or_else(|| panic!("{title} is missing"))
+    };
+    let list = |name: &str| {
+        let lists = app.database().contact_lists().unwrap();
+        lists.iter().find(|list| list.name == name).unwrap().id
+    };
+    let save = |contact: &Contact| {
+        app.database().save_contact(contact, now()).unwrap();
+        app.hub.push();
+    };
+    let on_google = |id: &str| google.state().people[id].1.clone();
+    let settled = async || {
+        eventually("all changes are sent", || {
+            let next = app.database().next_contact_change_at(app.account);
+            next.unwrap().is_none()
+        })
+        .await;
+    };
+    let mut anna = find("Anna Berg");
+    assert_eq!(anna.lists, [list("Family")]);
+    assert_eq!(anna.card.birthday.as_deref(), Some("--02-29"));
+
+    // Only what was changed is different, and the marks of Google stay.
+    anna.card.emails[1].value = "a.berg@example.com".into();
+    anna.card.family_name = "Holm".into();
+    anna.lists = vec![list("Work")];
+    // Meanwhile somebody else adds a number.
+    let phones = json!([{ "value": "+46 1", "type": "mobile" }]);
+    let phones = json!({ "phoneNumbers": phones });
+    google.state().put_person("people/c1", &phones);
+    save(&anna);
+    settled().await;
+    let there = on_google("people/c1");
+    assert_eq!(
+        there["names"],
+        json!([{ "honorificPrefix": "Dr.", "givenName": "Anna", "familyName": "Holm" }])
+    );
+    assert_eq!(there["emailAddresses"][0]["displayName"], "A");
+    assert_eq!(there["emailAddresses"][1]["value"], "a.berg@example.com");
+    let groups = json!([group("myContacts"), group("starred"), group("work")]);
+    assert_eq!(there["memberships"], groups);
+    let anna = find("Anna Holm");
+    assert_eq!(anna.card.phones[0].label, "mobile");
+    assert_eq!(anna.lists, [list("Work")]);
+
+    // The same field changed in two places: the other version stays.
+    let mut mine = anna.clone();
+    mine.card.phones[0].value = "+46 2".into();
+    let theirs = json!({ "phoneNumbers": [{ "value": "+46 3", "type": "mobile" }] });
+    google.state().put_person("people/c1", &theirs);
+    save(&mine);
+    settled().await;
+    assert_eq!(find("Anna Holm").card.phones[0].value, "+46 3");
+    assert!(app.notices().contains("+46 2"));
+
+    // An import, whose first answer is lost.
+    google.state().lose_answer = true;
+    let file = "BEGIN:VCARD\nVERSION:3.0\nN:Ek;Jonas;;;\nFN:Jonas Ek\nBDAY:1990-05-01\n\
+                ADR;TYPE=HOME:;;Main street 1;Lund;;222;Sweden\nNOTE:Hi\nEND:VCARD\n\
+                BEGIN:VCARD\nVERSION:3.0\nFN:Bakery\nORG:Bakery\nEND:VCARD\n";
+    let imported = app.hub.import_contacts(list("No label"), file).unwrap();
+    assert_eq!((imported.added, imported.skipped), (2, 0));
+    eventually("the second one arrives", || {
+        google.state().people.len() == 3
+    })
+    .await;
+    app.database().hurry_contact_changes(app.account).unwrap();
+    app.hub.push();
+    settled().await;
+    app.sync().await;
+    assert_eq!((google.state().people.len(), contacts().len()), (3, 3));
+    let again = app.hub.import_contacts(list("No label"), file).unwrap();
+    assert_eq!((again.added, again.skipped), (0, 2));
+    let jonas = find("Jonas Ek");
+    assert_eq!(jonas.card.birthday.as_deref(), Some("1990-05-01"));
+    assert_eq!(jonas.card.addresses[0].city, "Lund");
+
+    let file = app.hub.export_contacts(app.account, None).await.unwrap();
+    assert_eq!(file.name, format!("{ADDRESS}.vcf"));
+    let file = String::from_utf8(file.content).unwrap();
+    assert_eq!(file.matches("BEGIN:VCARD").count(), 3);
+    let file = app.hub.export_contacts(app.account, Some(list("Work")));
+    let file = String::from_utf8(file.await.unwrap().content).unwrap();
+    assert!(file.contains("FN:Anna Holm") && !file.contains("Jonas"));
+
+    // Labels. The contacts of a deleted one stay.
+    let change = |change| app.hub.change_contact_list(app.account, change);
+    let create = |name: &str| CollectionChange::Create {
+        name: name.into(),
+        color: None,
+    };
+    change(create("Club")).await.unwrap();
+    assert!(change(create("Club")).await.is_err());
+    let id = list("Work");
+    let name = "Job".to_owned();
+    change(CollectionChange::Rename { id, name }).await.unwrap();
+    let id = list("Job");
+    change(CollectionChange::Delete { id }).await.unwrap();
+    let id = list("No label");
+    assert!(change(CollectionChange::Delete { id }).await.is_err());
+    app.sync().await;
+    assert_eq!(find("Anna Holm").lists, [list("No label")]);
+
+    // Deleted here, deleted there, and a version that Google has forgotten.
+    let id = jonas.id.unwrap();
+    app.database().delete_contact(id, now() - 60).unwrap();
+    app.hub.push();
+    settled().await;
+    {
+        let mut state = google.state();
+        let deleted = json!({ "metadata": { "deleted": true } });
+        state.put_person("people/c1", &deleted);
+        state.tokens_from = u64::MAX;
+    }
+    app.sync().await;
+    let left: Vec<_> = contacts().iter().map(|c| c.card.title()).collect();
+    assert_eq!(left, ["Bakery"]);
+    assert_eq!((app.problem(), app.notices()), (None, String::new()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_calendar_file_is_imported() {
+    let google = Google::start(0).await;
+    let app = App::start(&google).await;
+    app.sync().await;
+    let day = |days: i64| {
+        let day = chrono::Utc::now() + chrono::TimeDelta::days(days);
+        day.format("%Y%m%d").to_string()
+    };
+    let (first, second, third) = (day(3), day(4), day(5));
+    let file = format!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTIMEZONE\r\nTZID:My clock\r\n\
+         BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0530\r\n\
+         TZOFFSETTO:+0530\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n\
+         BEGIN:VEVENT\r\nUID:yoga\r\nSUMMARY:Yoga\r\nDTSTART;TZID=My clock:{first}T090000\r\n\
+         DURATION:PT1H\r\nRRULE:FREQ=DAILY;COUNT=4\r\nEXDATE;TZID=My clock:{third}T090000\r\n\
+         ATTENDEE:mailto:zoe@example.com\r\nEND:VEVENT\r\n\
+         BEGIN:VEVENT\r\nUID:yoga\r\nSUMMARY:Late yoga\r\n\
+         RECURRENCE-ID;TZID=My clock:{second}T090000\r\nDTSTART;TZID=My clock:{second}T110000\r\n\
+         DTEND;TZID=My clock:{second}T120000\r\nEND:VEVENT\r\n\
+         BEGIN:VEVENT\r\nUID:trip\r\nSUMMARY:Trip\r\nDTSTART;VALUE=DATE:{first}\r\n\
+         DTEND;VALUE=DATE:{third}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    );
+    let id = app.calendar("Mia").id;
+    let imported = app.hub.import_calendar(id, &file).await.unwrap();
+    assert_eq!((imported.added, imported.skipped), (2, 0));
+    let items: Vec<_> = {
+        let state = google.state();
+        state
+            .events
+            .values()
+            .map(|(_, item)| item.clone())
+            .collect()
+    };
+    let find = |title: &str| items.iter().find(|item| item["summary"] == title).unwrap();
+    let series = items.iter().find(|item| item["iCalUID"] == "yoga").unwrap();
+    // A zone that only the file knows gets the name of one with the same clocks.
+    let zone = series["start"]["timeZone"].as_str().unwrap();
+    assert!(zone.starts_with("Asia/"), "{zone}");
+    let rules = json!([
+        "RRULE:FREQ=DAILY;COUNT=4",
+        format!("EXDATE;TZID={zone}:{third}T090000")
+    ]);
+    assert_eq!(series["recurrence"], rules);
+    // Nobody is invited, now or later.
+    assert_eq!(series["attendees"], serde_json::Value::Null);
+    assert_eq!(series["description"], "Guests: zoe@example.com");
+    let late = find("Late yoga");
+    assert_eq!(late["recurringEventId"], series["id"]);
+    assert_ne!(
+        late["start"]["dateTime"],
+        late["originalStartTime"]["dateTime"]
+    );
+    assert_eq!(
+        find("Trip")["start"]["date"]
+            .as_str()
+            .unwrap()
+            .replace('-', ""),
+        first
+    );
+    app.sync().await;
+    assert!(app.titles().contains(&"Late yoga".to_owned()));
+
+    let again = app.hub.import_calendar(id, &file).await.unwrap();
+    assert_eq!((again.added, again.skipped), (0, 2));
+    assert!(app.hub.import_calendar(id, "nothing").await.is_err());
+    let holidays = app.calendar("Holidays").id;
+    assert!(app.hub.import_calendar(holidays, &file).await.is_err());
 }
 
 /// Not a test: keeps the server running, to try the app by hand. See the README.

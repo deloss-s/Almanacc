@@ -3,13 +3,17 @@
 //! Google expands repeating events itself, so every occurrence is an event here. A change of one
 //! concerns only this occurrence.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use almanacc_core::{
     Error, Result, mime,
     model::{Event, EventTime},
     provider::{CalendarProvider, Pushed},
-    storage::{Database, EventChange, NewCalendar, RemoteCalendar, RemoteEvent},
+    storage::{Database, EventChange, Imported, NewCalendar, RemoteCalendar, RemoteEvent},
     sync::now,
 };
 use async_trait::async_trait;
@@ -19,8 +23,9 @@ use reqwest::Method;
 use serde_json::{Map, Value, json};
 
 use crate::caldav::{
-    export,
-    ics::{self, Component},
+    events, export,
+    ics::{self, Component, When},
+    import,
 };
 
 use super::api::{Api, Failure, Request, escaped, list, text};
@@ -174,6 +179,83 @@ impl GoogleCalendar {
             }) => Ok(None),
             Err(failure) => Err(failure.error),
         }
+    }
+
+    /// Returns false if everything was there already.
+    async fn import(
+        &self,
+        calendar: &str,
+        copies: Vec<Copied>,
+        there: &HashSet<String>,
+    ) -> Result<bool> {
+        let mut any = false;
+        for copy in copies {
+            if there.contains(&copy.uid) {
+                continue;
+            }
+            // This makes a private copy, and nobody gets mail about it.
+            let url = format!("{}/import", self.events_url(calendar));
+            let request = Request::new(Method::POST, url).json(&Value::Object(copy.body));
+            let created = match self.api.call(request).await {
+                Err(Failure { status: 409, .. }) => continue,
+                created => created?,
+            };
+            any = true;
+            let id = text(&created["id"]);
+            if let Err(error) = self.import_exceptions(calendar, &id, copy.exceptions).await {
+                // Without them the series is wrong, and the next import would leave it so.
+                let request = Request::new(Method::DELETE, self.event_url(calendar, &id))
+                    .query("sendUpdates", "none");
+                let _ = self.api.call(request).await;
+                return Err(error);
+            }
+        }
+        Ok(any)
+    }
+
+    async fn import_exceptions(
+        &self,
+        calendar: &str,
+        series: &str,
+        exceptions: Vec<(When, Map<String, Value>)>,
+    ) -> Result<()> {
+        let times = || exceptions.iter().map(|(planned, _)| planned.seconds());
+        let (Some(first), Some(last)) = (times().min(), times().max()) else {
+            return Ok(());
+        };
+        let mut instances = HashMap::new();
+        let mut page = String::new();
+        loop {
+            let url = format!("{}/instances", self.event_url(calendar, series));
+            let mut request = Request::get(url)
+                .query("maxResults", 2500)
+                .query("timeMin", date_time(first - 2 * 86_400))
+                .query("timeMax", date_time(last + 2 * 86_400));
+            if !page.is_empty() {
+                request = request.query("pageToken", &page);
+            }
+            let answer = self.api.call(request).await?;
+            for item in list(&answer["items"]) {
+                if let Some(planned) = planned(&item["originalStartTime"]) {
+                    instances.insert(planned.key(), text(&item["id"]));
+                }
+            }
+            page = text(&answer["nextPageToken"]);
+            if page.is_empty() {
+                break;
+            }
+        }
+        for (planned, body) in exceptions {
+            // An exception to a day that the series does not have means nothing.
+            let Some(id) = instances.get(&planned.key()) else {
+                continue;
+            };
+            let request = Request::new(Method::PATCH, self.event_url(calendar, id))
+                .query("sendUpdates", "none")
+                .json(&Value::Object(body));
+            self.api.call(request).await?;
+        }
+        Ok(())
     }
 
     async fn delete(&self, change: &EventChange) -> Result<Pushed> {
@@ -448,6 +530,24 @@ impl CalendarProvider for GoogleCalendar {
         Ok(export::file(name, components(&items, reminder)?))
     }
 
+    async fn import_calendar(&self, remote_id: &str, text: &str) -> Result<Imported> {
+        let parts = import::parts(text)?;
+        let there = self.everything(remote_id).await?;
+        let there: HashSet<_> = there
+            .iter()
+            .map(|item| self::text(&item["iCalUID"]))
+            .collect();
+        let mut tally = import::Tally::default();
+        for part in &parts {
+            let result = match copies(part) {
+                Ok(copies) => self.import(remote_id, copies, &there).await,
+                Err(error) => Err(error),
+            };
+            tally.note(result)?;
+        }
+        tally.finish()
+    }
+
     fn poll_interval(&self) -> Duration {
         POLL
     }
@@ -487,6 +587,132 @@ fn components(items: &[Value], reminder: Option<i64>) -> Result<Vec<Component>> 
         found.push(component);
     }
     Ok(found)
+}
+
+/// An event of a file in the words of Google.
+struct Copied {
+    uid: String,
+    body: Map<String, Value>,
+    /// Changed parts of a series, by the time at which they were planned.
+    exceptions: Vec<(When, Map<String, Value>)>,
+}
+
+fn copies(part: &import::Part) -> Result<Vec<Copied>> {
+    let root = &part.file;
+    let (changed, whole): (Vec<_>, Vec<_>) = root
+        .children
+        .iter()
+        .filter(|child| child.name == "VEVENT")
+        .partition(|child| child.get("RECURRENCE-ID").is_some());
+    let copied = |event: &Component, uid: String| -> Result<Option<Copied>> {
+        let Some(mut body) = copy(root, event)? else {
+            return Ok(None);
+        };
+        body.insert("iCalUID".into(), json!(uid));
+        Ok(Some(Copied {
+            uid,
+            body,
+            exceptions: Vec::new(),
+        }))
+    };
+    let Some(event) = whole.first() else {
+        // Single days of a series that is not in the file.
+        let single = changed.iter().filter_map(|event| {
+            let planned = ics::written(root, event)?.planned?;
+            copied(event, format!("{}-{}", part.uid, planned.key())).transpose()
+        });
+        return single.collect();
+    };
+    let Some(mut found) = copied(event, part.uid.clone())? else {
+        return Ok(Vec::new());
+    };
+    if ics::is_series(event) {
+        let recurrence = recurrence(root, event)?;
+        found.body.insert("recurrence".into(), json!(recurrence));
+        for event in changed {
+            let Some(planned) = ics::written(root, event).and_then(|written| written.planned)
+            else {
+                continue;
+            };
+            let gone = || Map::from_iter([("status".to_owned(), json!("cancelled"))]);
+            let body = copy(root, event)?.unwrap_or_else(gone);
+            found.exceptions.push((planned, body));
+        }
+    }
+    Ok(vec![found])
+}
+
+fn unknown_zone() -> Error {
+    Error::Refused("the file has an event in an unknown time zone".into())
+}
+
+/// The fields of an event, or `None` if it is cancelled.
+fn copy(root: &Component, component: &Component) -> Result<Option<Map<String, Value>>> {
+    let written = ics::written(root, component);
+    let written = written.ok_or(Error::Invalid("the file has an event without a date"))?;
+    let Some(mut event) = events::read(root, written, 0) else {
+        return Ok(None);
+    };
+    // As guests they would get mail when the user changes the event.
+    if !event.guests.is_empty() {
+        let guests = std::mem::take(&mut event.guests);
+        let space = if event.description.is_empty() {
+            ""
+        } else {
+            "\n\n"
+        };
+        event.description += &format!("{space}Guests: {guests}");
+    }
+    // Google allows no more than four weeks.
+    event.reminder_minutes = event.reminder_minutes.map(|minutes| minutes.min(40_320));
+    let mut body = differences(None, &event, &Value::Null);
+    if matches!(event.time, EventTime::Timed { .. }) {
+        let zone = ics::zone_of(root, component).ok_or_else(unknown_zone)?;
+        for name in ["start", "end"] {
+            body[name]["timeZone"] = json!(zone.name());
+        }
+    }
+    if component.text("TRANSP").eq_ignore_ascii_case("TRANSPARENT") {
+        body.insert("transparency".into(), json!("transparent"));
+    }
+    if ["PRIVATE", "CONFIDENTIAL"].contains(&component.text("CLASS").to_uppercase().as_str()) {
+        body.insert("visibility".into(), json!("private"));
+    }
+    Ok(Some(body))
+}
+
+/// The rules of a series, with all time zones by their official names.
+fn recurrence(root: &Component, component: &Component) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for name in ["RRULE", "EXRULE"] {
+        let rules = component.all(name);
+        lines.extend(rules.map(|rule| format!("{name}:{}", rule.value)));
+    }
+    for name in ["RDATE", "EXDATE"] {
+        for when in ics::times(root, component, name) {
+            lines.push(match when {
+                When::Day(_) => format!("{name};VALUE=DATE:{}", when.key()),
+                When::At(at) => {
+                    let zone = ics::zone_of(root, component).ok_or_else(unknown_zone)?;
+                    let time = DateTime::from_timestamp(at, 0).unwrap_or_default();
+                    let time = time.with_timezone(&zone).format("%Y%m%dT%H%M%S");
+                    format!("{name};TZID={}:{time}", zone.name())
+                }
+            });
+        }
+    }
+    Ok(lines)
+}
+
+/// When a part of a series was planned.
+fn planned(time: &Value) -> Option<When> {
+    if let Some(day) = time["date"].as_str() {
+        return NaiveDate::parse_from_str(day, "%Y-%m-%d")
+            .ok()
+            .map(When::Day);
+    }
+    let at = DateTime::parse_from_rfc3339(time["dateTime"].as_str()?).ok()?;
+    Some(When::At(at.timestamp()))
 }
 
 /// Parameters and value of a date or a time, in the time zone that Google names.

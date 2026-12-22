@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-calendar"
+description = "Enables the import_calendar command without any pre-configured scope."
+commands.allow = ["import_calendar"]
+
+[[permission]]
+identifier = "deny-import-calendar"
+description = "Denies the import_calendar command without any pre-configured scope."
+commands.deny = ["import_calendar"]

@@ -1,17 +1,18 @@
-//! Requests to a CalDAV server (RFC 4791) and the search for its calendars.
+//! Requests to a CalDAV (RFC 4791) or CardDAV (RFC 6352) server and the search for its
+//! collections.
 
 use std::{sync::Arc, time::Duration};
 
 use almanacc_core::{Error, Result, model::MailSettings};
 use reqwest::{Method, Url, header};
 use roxmltree::{Document, Node};
-use tokio::sync::OnceCell;
+use tokio::{sync::OnceCell, time::sleep};
 
 use super::ics::Component;
 use crate::tls::{Verifier, client_config};
 
 const DAV: &str = "DAV:";
-const SPACES: &str = r#"xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:S="http://calendarserver.org/ns/" xmlns:A="http://apple.com/ns/ical/""#;
+const SPACES: &str = r#"xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:S="http://calendarserver.org/ns/" xmlns:A="http://apple.com/ns/ical/" xmlns:V="urn:ietf:params:xml:ns:carddav""#;
 /// How many files to ask for at once.
 const AT_ONCE: usize = 100;
 
@@ -22,13 +23,24 @@ pub struct Dav {
     login: String,
     password: String,
     home: OnceCell<Home>,
+    books: OnceCell<Home>,
 }
 
-/// Where the calendars are.
+/// What a server can have, each in a place of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Service {
+    Calendars,
+    Books,
+}
+
+/// The kind of the files in address books.
+pub const CARD: &str = "VCARD";
+
+/// Where the calendars or address books are.
 #[derive(Debug, Clone)]
 struct Home {
     url: Url,
-    /// The address is that of one calendar.
+    /// The address is that of one collection.
     is_single: bool,
 }
 
@@ -62,7 +74,7 @@ fn refused(status: u16) -> Error {
     })
 }
 
-/// A calendar, a task list, or both.
+/// A calendar, a task list, or both, or an address book.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Collection {
     pub path: String,
@@ -75,7 +87,7 @@ pub struct Collection {
     pub version: Option<String>,
 }
 
-/// A file with events or tasks.
+/// A file with events, tasks or a contact.
 pub struct Resource {
     pub id: String,
     pub etag: String,
@@ -98,6 +110,7 @@ struct Entry {
     path: String,
     is_gone: bool,
     is_calendar: bool,
+    is_book: bool,
     is_collection: bool,
     name: String,
     color: String,
@@ -109,6 +122,7 @@ struct Entry {
     rights: Option<Vec<String>>,
     principal: Option<String>,
     home: Option<String>,
+    books: Option<String>,
 }
 
 impl Entry {
@@ -140,16 +154,18 @@ impl Entry {
             match property.tag_name().name() {
                 "resourcetype" => {
                     entry.is_calendar = names().any(|name| name == "calendar");
+                    entry.is_book = names().any(|name| name == "addressbook");
                     entry.is_collection = names().any(|name| name == "collection");
                 }
                 "displayname" => entry.name = text(property),
                 "calendar-color" => entry.color = text(property),
                 "getetag" => entry.etag = text(property),
-                "calendar-data" => entry.data = property.text().map(str::to_owned),
+                "calendar-data" | "address-data" => entry.data = property.text().map(str::to_owned),
                 "sync-token" => entry.token = text(property),
                 "getctag" => entry.tag = text(property),
                 "current-user-principal" => entry.principal = href(property),
                 "calendar-home-set" => entry.home = href(property),
+                "addressbook-home-set" => entry.books = href(property),
                 "current-user-privilege-set" => entry.rights = Some(names().collect()),
                 "supported-calendar-component-set" => {
                     let components = property
@@ -219,6 +235,7 @@ impl Dav {
             login: settings.login.clone(),
             password,
             home: OnceCell::new(),
+            books: OnceCell::new(),
         })
     }
 
@@ -306,10 +323,18 @@ impl Dav {
             ("Depth", depth),
             ("Content-Type", "application/xml; charset=utf-8"),
         ];
-        let answer = self.send(method, url, &headers, body).await?.done()?;
+        let mut answer = self.send(method, url, &headers, body.clone()).await;
+        if matches!(answer, Err(Error::Provider(_))) {
+            // Radicale stumbles when a collection comes or goes while it reads them.
+            sleep(Duration::from_millis(500)).await;
+            answer = self.send(method, url, &headers, body).await;
+        }
+        let answer = answer?.done()?;
         let unusable = || Error::Provider("the server sent an unusable answer".into());
         if answer.status != 207 {
-            return Err(Error::Refused("this is not a CalDAV server".into()));
+            return Err(Error::Refused(
+                "this is not a CalDAV or CardDAV server".into(),
+            ));
         }
         let document = Document::parse(&answer.body).map_err(|_| unusable())?;
         let root = document.root_element();
@@ -329,52 +354,80 @@ impl Dav {
         let body = format!(
             "<D:propfind {SPACES}><D:prop><D:resourcetype/><D:displayname/>\
              <D:current-user-principal/><D:current-user-privilege-set/><D:sync-token/>\
-             <C:calendar-home-set/><C:supported-calendar-component-set/><S:getctag/>\
+             <C:calendar-home-set/><V:addressbook-home-set/><C:supported-calendar-component-set/><S:getctag/>\
              <A:calendar-color/></D:prop></D:propfind>"
         );
         Ok(self.ask("PROPFIND", url, depth, body).await?.0)
     }
 
     async fn home(&self) -> Result<&Home> {
-        self.home.get_or_try_init(|| self.find_home()).await
+        let find = || self.find_home(Service::Calendars);
+        self.home.get_or_try_init(find).await
     }
 
-    async fn find_home(&self) -> Result<Home> {
+    /// `NotFound` if the server has no contacts for this user.
+    async fn book_home(&self) -> Result<&Home> {
+        let find = || self.find_home(Service::Books);
+        self.books.get_or_try_init(find).await
+    }
+
+    async fn find_home(&self, service: Service) -> Result<Home> {
         let home = |url: Url, is_single| Ok(Home { url, is_single });
-        for start in [
-            self.base.clone(),
-            self.url(&self.base, "/.well-known/caldav")?,
-        ] {
+        let is_wanted = |entry: &Entry| match service {
+            Service::Calendars => entry.is_calendar,
+            Service::Books => entry.is_book,
+        };
+        let home_of = |entry: &Entry| match service {
+            Service::Calendars => entry.home.clone(),
+            Service::Books => entry.books.clone(),
+        };
+        let well_known = match service {
+            Service::Calendars => "/.well-known/caldav",
+            Service::Books => "/.well-known/carddav",
+        };
+        let mut trouble = None;
+        for start in [self.base.clone(), self.url(&self.base, well_known)?] {
             let entries = match self.list(&start, "0").await {
                 Ok(entries) => entries,
-                Err(Error::Refused(_) | Error::NotFound | Error::Provider(_)) => continue,
+                Err(Error::Refused(_) | Error::NotFound) => continue,
+                Err(error @ Error::Provider(_)) => {
+                    trouble = Some(error);
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             let Some(entry) = entries.into_iter().next() else {
                 continue;
             };
             let here = self.url(&start, &entry.path)?;
-            if entry.is_calendar {
+            if is_wanted(&entry) {
                 return home(here, true);
             }
-            if let Some(found) = &entry.home {
-                return home(self.url(&here, found)?, false);
+            if let Some(found) = home_of(&entry) {
+                return home(self.url(&here, &found)?, false);
             }
             if let Some(principal) = &entry.principal {
                 let principal = self.url(&here, principal)?;
                 let entries = self.list(&principal, "0").await?;
-                if let Some(found) = entries.first().and_then(|entry| entry.home.as_ref()) {
-                    return home(self.url(&principal, found)?, false);
+                if let Some(found) = entries.first().and_then(home_of) {
+                    return home(self.url(&principal, &found)?, false);
                 }
             }
             if entry.is_collection
                 && let Ok(entries) = self.list(&here, "1").await
-                && entries.iter().any(|entry| entry.is_calendar)
+                && entries.iter().any(is_wanted)
             {
                 return home(here, false);
             }
         }
-        Err(Error::Invalid("no calendars were found at this address"))
+        match (service, trouble) {
+            // The server may have contacts after all, so none may be thought to be gone.
+            (Service::Books, Some(trouble)) => Err(trouble),
+            (Service::Books, None) => Err(Error::NotFound),
+            (Service::Calendars, _) => {
+                Err(Error::Invalid("no calendars were found at this address"))
+            }
+        }
     }
 
     pub async fn collections(&self) -> Result<Vec<Collection>> {
@@ -383,6 +436,37 @@ impl Dav {
         let entries = self.list(&home.url, depth).await?;
         let calendars = entries.into_iter().filter(|entry| entry.is_calendar);
         Ok(calendars.map(collection).collect())
+    }
+
+    /// The address books. `NotFound` if the server has none for this user.
+    pub async fn books(&self) -> Result<Vec<Collection>> {
+        let home = self.book_home().await?;
+        let depth = if home.is_single { "0" } else { "1" };
+        let entries = self.list(&home.url, depth).await?;
+        let books = entries.into_iter().filter(|entry| entry.is_book);
+        Ok(books.map(collection).collect())
+    }
+
+    pub async fn create_book(&self, name: &str) -> Result<String> {
+        let home = match self.book_home().await {
+            Err(Error::NotFound) => Err(Error::Refused("this server has no contacts".into())),
+            home => home,
+        }?;
+        if home.is_single {
+            return Err(Error::Invalid(
+                "this account has the address of a single list. Enter the address of the server \
+                 to have several",
+            ));
+        }
+        let folder = home.url.path().trim_end_matches('/');
+        let path = format!("{folder}/{}/", almanacc_core::random_id());
+        let body = format!(
+            "<D:mkcol {SPACES}><D:set><D:prop><D:resourcetype><D:collection/><V:addressbook/>\
+             </D:resourcetype><D:displayname>{}</D:displayname></D:prop></D:set></D:mkcol>",
+            escaped(name)
+        );
+        self.xml("MKCOL", &path, body).await?.done()?;
+        Ok(path)
     }
 
     /// Creates a calendar for events or a list for tasks.
@@ -464,7 +548,12 @@ impl Dav {
     /// Writes a file, a new one if there is no `etag`. False if somebody was faster.
     pub async fn put(&self, path: &str, etag: Option<&str>, content: &Component) -> Result<bool> {
         let url = self.url(&self.base, path)?;
-        let mut headers = vec![("Content-Type", "text/calendar; charset=utf-8")];
+        let kind = if content.name == CARD {
+            "text/vcard; charset=utf-8"
+        } else {
+            "text/calendar; charset=utf-8"
+        };
+        let mut headers = vec![("Content-Type", kind)];
         match etag {
             Some("") => {}
             Some(etag) => headers.push(("If-Match", etag)),
@@ -487,7 +576,7 @@ impl Dav {
     ) -> Result<Changes> {
         let url = self.url(&self.base, &collection.path)?;
         if let Some(token) = known.and_then(|known| known.strip_prefix("token:")) {
-            match self.changes_since(&url, token).await {
+            match self.changes_since(&url, token, kind).await {
                 Ok(Some(changes)) => return Ok(changes),
                 // The version is too old, or the server cannot do that.
                 Ok(None) | Err(Error::Refused(_) | Error::NotFound) => {}
@@ -510,6 +599,14 @@ impl Dav {
     }
 
     async fn query(&self, url: &Url, kind: &str) -> Result<(Vec<Resource>, Vec<String>)> {
+        if kind == CARD {
+            let body = format!(
+                "<V:addressbook-query {SPACES}><D:prop><D:getetag/><V:address-data/></D:prop>\
+                 <V:filter/></V:addressbook-query>"
+            );
+            let (entries, _) = self.ask("REPORT", url, "1", body).await?;
+            return Ok(resources(entries));
+        }
         let body = format!(
             "<C:calendar-query {SPACES}><D:prop><D:getetag/><C:calendar-data/></D:prop>\
              <C:filter><C:comp-filter name=\"VCALENDAR\"><C:comp-filter name=\"{kind}\"/>\
@@ -519,7 +616,7 @@ impl Dav {
         Ok(resources(entries))
     }
 
-    async fn changes_since(&self, url: &Url, token: &str) -> Result<Option<Changes>> {
+    async fn changes_since(&self, url: &Url, token: &str, kind: &str) -> Result<Option<Changes>> {
         let body = format!(
             "<D:sync-collection {SPACES}><D:sync-token>{}</D:sync-token>\
              <D:sync-level>1</D:sync-level><D:prop><D:getetag/></D:prop></D:sync-collection>",
@@ -543,9 +640,13 @@ impl Dav {
                 .iter()
                 .map(|entry| format!("<D:href>{}</D:href>", escaped(&entry.path)))
                 .collect();
+            let (report, data) = if kind == CARD {
+                ("V:addressbook-multiget", "V:address-data")
+            } else {
+                ("C:calendar-multiget", "C:calendar-data")
+            };
             let body = format!(
-                "<C:calendar-multiget {SPACES}><D:prop><D:getetag/><C:calendar-data/></D:prop>\
-                 {paths}</C:calendar-multiget>"
+                "<{report} {SPACES}><D:prop><D:getetag/><{data}/></D:prop>{paths}</{report}>"
             );
             let (entries, _) = self.ask("REPORT", url, "1", body).await?;
             let (found, gone) = resources(entries);

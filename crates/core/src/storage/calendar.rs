@@ -333,7 +333,7 @@ mod tests {
             .ensure_account("demo", "Me", "me@example.com", "#000000")
             .unwrap();
         database
-            .set_services(account, Some(true), Some(true), None)
+            .set_services(account, Some(true), Some(true), None, None)
             .unwrap();
         let own = database
             .add_calendar(account, "Own", "#0b57d0", false)
@@ -416,7 +416,7 @@ mod tests {
         for on in [false, true] {
             let mail = Some(true);
             database
-                .set_services(account, mail, Some(on), None)
+                .set_services(account, mail, Some(on), None, None)
                 .unwrap();
             assert_eq!(database.calendars().unwrap().is_empty(), !on);
             assert_eq!(database.events((0, 0), DATES).unwrap().is_empty(), !on);

@@ -9,18 +9,18 @@ use almanacc_core::{
     APP_NAME, Error,
     files::Files,
     model::{
-        Account, Attachment, Calendar, CollectionChange, Contact, Conversation, Draft, Event,
-        Folder, FolderChange, MailChange, MailSettings, Message, MessageState, Notice, SyncRun,
-        Task, TaskList, ThreadRef, UnreadCount,
+        Account, Attachment, Calendar, CollectionChange, Contact, ContactList, Conversation, Draft,
+        Event, Folder, FolderChange, MailChange, MailSettings, Message, MessageState, Notice,
+        Recipient, SyncRun, Task, TaskList, ThreadRef, UnreadCount,
     },
     outbox,
     sanitize::{RemoteImages, sanitize},
-    storage::Database,
+    storage::{Database, Imported},
     sync::now,
 };
 use almanacc_providers::{
     discover,
-    hub::{AccountInput, Event as HubEvent, Hub},
+    hub::{AccountInput, Event as HubEvent, Hub, WantedServices},
     profile::{AppSettings, Profile},
 };
 use percent_encoding::percent_decode_str;
@@ -174,7 +174,12 @@ database_commands! {
     thread(thread: ThreadRef, mailbox: String) -> Vec<Message> =
         |db, thread, mailbox| db.thread(&thread, &mailbox);
     draft(id: i64) -> Draft = |db, id| db.draft(id);
-    contacts(text: String, limit: u32) -> Vec<Contact> = |db, text, limit| db.contacts(&text, limit);
+    recipients(text: String, limit: u32) -> Vec<Recipient> =
+        |db, text, limit| db.recipients(&text, limit);
+    contact_lists() -> Vec<ContactList> = |db| db.contact_lists();
+    set_contact_list_visible(id: i64, visible: bool) -> () =
+        |db, id, visible| db.set_contact_list_visible(id, visible);
+    contacts() -> Vec<Contact> = |db| db.contacts();
     notices() -> Vec<Notice> = |db| db.take_notices();
     trust_images(address: String) -> () = |db, address| db.trust_images_from(&address);
     calendars() -> Vec<Calendar> = |db| db.calendars();
@@ -198,6 +203,8 @@ server_commands! {
     delete_event(id: i64) -> () = |db, id| db.delete_event(id, now());
     save_task(task: Task) -> i64 = |db, task| db.save_task(&task, now());
     delete_task(id: i64) -> () = |db, id| db.delete_task(id, now());
+    save_contact(contact: Contact) -> i64 = |db, contact| db.save_contact(&contact, now());
+    delete_contact(id: i64) -> () = |db, id| db.delete_contact(id, now());
     change_threads(threads: Vec<ThreadRef>, mailbox: String, change: MailChange)
         -> Vec<MessageState> = |db, threads, mailbox, change| {
             db.change_threads(&threads, &mailbox, &change)
@@ -271,11 +278,9 @@ pub fn remove_account(hub: HubState<'_>, id: i64) -> CommandResult<()> {
 pub async fn switch_services(
     hub: HubState<'_>,
     id: i64,
-    mail: bool,
-    calendar: bool,
-    tasks: bool,
+    wanted: WantedServices,
 ) -> CommandResult<()> {
-    Ok(hub.switch_services(id, mail, calendar, tasks)?)
+    Ok(hub.switch_services(id, &wanted)?)
 }
 
 #[tauri::command(async)]
@@ -369,6 +374,39 @@ pub async fn change_task_list(
     change: CollectionChange,
 ) -> CommandResult<()> {
     Ok(hub.change_task_list(account_id, change).await?)
+}
+
+/// Adds the events of an iCalendar file to a calendar.
+#[tauri::command]
+pub async fn import_calendar(hub: HubState<'_>, id: i64, text: String) -> CommandResult<Imported> {
+    Ok(hub.import_calendar(id, &text).await?)
+}
+
+#[tauri::command]
+pub async fn change_contact_list(
+    hub: HubState<'_>,
+    account_id: i64,
+    change: CollectionChange,
+) -> CommandResult<()> {
+    Ok(hub.change_contact_list(account_id, change).await?)
+}
+
+/// Saves a contact list, or all contacts of an account, to the downloads and returns the path.
+#[tauri::command]
+pub async fn export_contacts(
+    app: AppHandle,
+    hub: HubState<'_>,
+    account_id: i64,
+    list_id: Option<i64>,
+) -> CommandResult<PathBuf> {
+    let file = hub.export_contacts(account_id, list_id).await?;
+    Ok(attachments::save(&app, &file)?)
+}
+
+/// Adds the contacts of a vCard file to a list.
+#[tauri::command(async)]
+pub fn import_contacts(hub: HubState<'_>, list_id: i64, text: &str) -> CommandResult<Imported> {
+    Ok(hub.import_contacts(list_id, text)?)
 }
 
 #[tauri::command(async)]

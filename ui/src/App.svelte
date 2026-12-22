@@ -2,6 +2,9 @@
   import { onMount, untrack } from 'svelte'
   import CalendarSection from './calendar/CalendarSection.svelte'
   import { calendar, edit, goToday, move, newEvent } from './calendar/calendar.svelte'
+  import { contacts, editContact, newContact, refreshContacts, stepContact } from './contacts/contacts.svelte'
+  import ContactEditor from './contacts/ContactEditor.svelte'
+  import ContactsSection from './contacts/ContactsSection.svelte'
   import * as api from './lib/api'
   import { app, attempt, currentSection, loadApp, onHubEvent, openSection, reload, sections, type CalendarView } from './lib/app.svelte'
   import { t } from './lib/i18n'
@@ -51,13 +54,15 @@
     return () => clearTimeout(timer)
   })
 
-  // Mail and tasks also show outside their own screens: in the rail and in the calendar.
+  // Mail and tasks also show outside their own screens: in the rail and in the calendar. Contacts
+  // are loaded once for all.
   $effect(() => {
     void app.revision
     if (!ready) return
     untrack(() => {
       void attempt(() => refresh())
       void attempt(refreshTasks)
+      void attempt(refreshContacts)
     })
   })
 
@@ -88,7 +93,8 @@
   const anywhere: Record<string, () => unknown> = {
     '1': () => sections().mail && openSection('mail'),
     '2': () => sections().calendar && openSection('calendar'),
-    '3': () => openSection('accounts'),
+    '3': () => sections().contacts && openSection('contacts'),
+    '4': () => openSection('accounts'),
     '/': () => document.querySelector<HTMLInputElement>('[data-search]')?.focus(),
     '[': () => (app.prefs.panelOpen = !app.prefs.panelOpen),
     ',': () => (app.settingsOpen = true),
@@ -122,11 +128,19 @@
     Escape: () => (calendar.query = ''),
   }
 
+  const inContacts: Record<string, () => unknown> = {
+    n: () => editContact(newContact()),
+    j: () => stepContact(1),
+    k: () => stepContact(-1),
+    Escape: () => (contacts.open = undefined),
+  }
+
   function onkeydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement
     if (event.metaKey || event.ctrlKey || event.altKey || !ready) return
     if (target.closest('input, textarea, select, [contenteditable], [role=separator], dialog')) return
-    const here = section === 'mail' ? inMail : section === 'calendar' ? inCalendar : {}
+    const here =
+      { mail: inMail, calendar: inCalendar, contacts: inContacts }[section as string] ?? {}
     const action = anywhere[event.key] ?? here[event.key]
     if (!action) return
     event.preventDefault()
@@ -174,6 +188,8 @@
       <MailSection />
     {:else if section === 'calendar'}
       <CalendarSection />
+    {:else if section === 'contacts'}
+      <ContactsSection />
     {:else if section === 'accounts'}
       <Accounts />
     {:else}
@@ -185,6 +201,9 @@
     {#key mail.composer}<Composer draft={mail.composer} />{/key}
   {/if}
   {#if tasks.editing}<TaskEditor task={tasks.editing} />{/if}
+  {#if contacts.editing}
+    {#key contacts.editing}<ContactEditor contact={contacts.editing} />{/key}
+  {/if}
   {#if app.settingsOpen}<Settings />{/if}
   {#if app.shortcutsOpen}<Shortcuts />{/if}
 {/if}

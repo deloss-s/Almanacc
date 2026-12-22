@@ -1,4 +1,4 @@
-//! Ordinary use of calendars and tasks with a real Radicale.
+//! Ordinary use of calendars, tasks and contacts with a real Radicale.
 //!
 //! Needs Radicale: `ALMANACC_RADICALE=/path/to/radicale cargo test -p almanacc-providers`. Without
 //! the variable, these tests do nothing.
@@ -10,7 +10,7 @@ use std::{sync::Arc, time::Duration};
 
 use almanacc_core::{
     Error,
-    model::{CollectionChange, Event, EventTime, MailSettings, Task},
+    model::{CollectionChange, Contact, Detail, Event, EventTime, MailSettings, Task},
     storage::Database,
     sync::now,
 };
@@ -176,7 +176,11 @@ impl App {
         for _ in 0..200 {
             let events = self.database().next_event_change_at(self.account).unwrap();
             let tasks = self.database().next_task_change_at(self.account).unwrap();
-            if events.is_none() && tasks.is_none() {
+            let contacts = self
+                .database()
+                .next_contact_change_at(self.account)
+                .unwrap();
+            if events.is_none() && tasks.is_none() && contacts.is_none() {
                 return;
             }
             sleep(Duration::from_millis(50)).await;
@@ -316,6 +320,36 @@ async fn events_go_both_ways_without_losses() {
     ] {
         assert_eq!(file.matches(line).count(), count, "{line}\n{file}");
     }
+
+    // The same file goes into another calendar with everything, and only once.
+    let calendars = |change| app.hub.change_calendar(app.account, change);
+    calendars(create("Copy")).await.unwrap();
+    let copy = app.calendar("Copy");
+    let guest = "X-MINE:yes\r\nATTENDEE;CN=Zoe:mailto:zoe@example.com";
+    let with_guest = file.replacen("X-MINE:yes", guest, 1);
+    let series = file.matches("BEGIN:VEVENT").count();
+    let imported = app.hub.import_calendar(copy, &with_guest).await.unwrap();
+    assert_eq!((imported.added, imported.skipped), (series, 0));
+    app.sync().await;
+    let in_calendar = |id| app.events().iter().filter(|e| e.calendar_id == id).count();
+    assert_eq!(
+        in_calendar(copy),
+        in_calendar(app.event("Lunch").calendar_id)
+    );
+    let path = app.database().calendar_place(copy).unwrap().1.unwrap();
+    let there = other.all(&path).await;
+    for line in [
+        "X-MINE:yes",
+        "RRULE:FREQ=DAILY;COUNT=4",
+        "SCHEDULE-AGENT=NONE",
+    ] {
+        assert!(there.contains(line), "{line}\n{there}");
+    }
+    let again = app.hub.import_calendar(copy, &file).await.unwrap();
+    assert_eq!((again.added, again.skipped), (0, series));
+    calendars(CollectionChange::Delete { id: copy })
+        .await
+        .unwrap();
 
     // Only what was changed is different on the server.
     let mut event = app.event("Lunch");
@@ -493,5 +527,132 @@ async fn tasks_go_both_ways() {
     other.send("DELETE", "/me/a/plants.ics", "").await;
     app.sync().await;
     assert!(app.database().tasks().unwrap().is_empty());
+    assert_eq!(app.notices(), [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contacts_go_both_ways_without_losses() {
+    let Some(server) = Radicale::start().await else {
+        return;
+    };
+    let network = Network::start(server.port).await;
+    let other = Other::new(&server);
+    let app = App::start(&network).await;
+    app.sync().await;
+    assert!(app.database().contact_lists().unwrap().is_empty());
+    let lists = |change| app.hub.change_contact_list(app.account, change);
+    lists(create("Friends & <family>")).await.unwrap();
+    lists(create("Work")).await.unwrap();
+    app.sync().await;
+    let found = app.database().contact_lists().unwrap();
+    let names: Vec<_> = found.iter().map(|list| list.name.as_str()).collect();
+    assert_eq!(names, ["Friends & <family>", "Work"]);
+    let (friends, work) = (found[0].id, found[1].id);
+    // An address book is no calendar and no task list.
+    assert!(app.database().calendars().unwrap().is_empty());
+    assert!(app.database().task_lists().unwrap().is_empty());
+    let id = friends;
+    let name = "Friends".to_owned();
+    lists(CollectionChange::Rename { id, name }).await.unwrap();
+
+    let path = |id| app.database().contact_list_place(id).unwrap().1.unwrap();
+    let (friends_path, work_path) = (path(friends), path(work));
+    let anna = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:anna\r\nN:Berg;Anna;;Dr.;\r\n\
+        FN:Dr. Anna Berg\r\nX-MINE:yes\r\nTEL;TYPE=CELL:+46 1\r\nEND:VCARD\r\n";
+    let anna_path = format!("{friends_path}Anna%20B.vcf");
+    let (status, text) = other.send("PUT", &anna_path, anna).await;
+    assert!(status.is_success(), "{status} {text}");
+    app.sync().await;
+    let contacts = || app.database().contacts().unwrap();
+    let find = |title: &str| {
+        let found = contacts().into_iter().find(|c| c.card.title() == title);
+        found.unwrap_or_else(|| panic!("{title} is missing"))
+    };
+    let save = async |contact: &Contact| {
+        app.database().save_contact(contact, now()).unwrap();
+        app.pushed().await;
+    };
+
+    // Only what was changed is different on the server.
+    let mut contact = find("Anna Berg");
+    contact.card.emails.push(Detail {
+        label: "Boat".into(),
+        value: "anna@example.com".into(),
+    });
+    save(&contact).await;
+    let there = other.all(&friends_path).await;
+    for line in ["X-MINE:yes", "N:Berg;Anna;;Dr.;", "X-ABLABEL:Boat", "+46 1"] {
+        assert!(there.contains(line), "{line}\n{there}");
+    }
+
+    // It moves to the other list.
+    let mut contact = find("Anna Berg");
+    contact.lists = vec![work];
+    save(&contact).await;
+    app.sync().await;
+    app.sync().await;
+    assert_eq!(contacts().len(), 1);
+    assert_eq!(find("Anna Berg").lists, [work]);
+    assert!(!other.all(&friends_path).await.contains("Anna"));
+
+    // Different fields go together, equal ones do not.
+    let anna_path = format!("{work_path}Anna%20B.vcf");
+    let theirs = anna.replace("END:", "TITLE:Pilot\r\nEND:");
+    other.send("PUT", &anna_path, &theirs).await;
+    let mut contact = find("Anna Berg");
+    contact.card.notes = "Likes boats".into();
+    save(&contact).await;
+    let mut contact = find("Anna Berg");
+    assert_eq!(contact.card.job_title, "Pilot");
+    let theirs = theirs.replace("Pilot", "Captain");
+    other.send("PUT", &anna_path, &theirs).await;
+    contact.card.job_title = "Sailor".into();
+    save(&contact).await;
+    assert_eq!(find("Anna Berg").card.job_title, "Captain");
+    let notices = app.notices();
+    assert!(notices.len() == 1 && notices[0].contains("Sailor"));
+
+    // An import keeps what the app does not know, and starts without a connection.
+    let file = "BEGIN:VCARD\nVERSION:2.1\nN:Ek;Jonas\nTEL;CELL:+46 2\nX-HOBBY:chess\n\
+        PHOTO;ENCODING=BASE64;JPEG:AAAA\nEND:VCARD\n\
+        BEGIN:VCARD\nVERSION:3.0\nFN:Bakery\nN:;;;;\nORG:Bakery\nEND:VCARD\n";
+    network.set_online(false);
+    let imported = app.hub.import_contacts(friends, file).unwrap();
+    assert_eq!((imported.added, imported.skipped), (2, 0));
+    sleep(Duration::from_millis(500)).await;
+    network.set_online(true);
+    app.sync().await;
+    app.pushed().await;
+    app.sync().await;
+    let there = other.all(&friends_path).await;
+    assert_eq!(there.matches("BEGIN:VCARD").count(), 2, "{there}");
+    assert!(there.contains("X-HOBBY:chess") && there.contains("PHOTO"));
+    assert_eq!(contacts().len(), 3);
+    let again = app.hub.import_contacts(friends, file).unwrap();
+    assert_eq!((again.added, again.skipped), (0, 2));
+    assert!(app.hub.import_contacts(friends, "nothing").is_err());
+
+    // The file comes from the server.
+    let file = app.hub.export_contacts(app.account, Some(friends));
+    let file = file.await.unwrap();
+    assert_eq!(file.name, "Friends.vcf");
+    let file = String::from_utf8(file.content).unwrap();
+    assert!(file.contains("X-HOBBY:chess") && !file.contains("Berg"));
+    let file = app.hub.export_contacts(app.account, None).await.unwrap();
+    let file = String::from_utf8(file.content).unwrap();
+    assert_eq!(file.matches("BEGIN:VCARD").count(), 3);
+
+    let id = find("Jonas Ek").id.unwrap();
+    app.database().delete_contact(id, now() - 60).unwrap();
+    app.pushed().await;
+    assert!(!other.all(&friends_path).await.contains("Jonas"));
+    other.send("DELETE", &anna_path, "").await;
+    app.sync().await;
+    assert_eq!(contacts().len(), 1);
+    lists(CollectionChange::Delete { id: friends })
+        .await
+        .unwrap();
+    app.sync().await;
+    assert!(contacts().is_empty());
     assert_eq!(app.notices(), [""; 0]);
 }

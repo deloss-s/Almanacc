@@ -4,19 +4,19 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
 
 use almanacc_core::{
-    Error, Result, calendar,
+    Error, Result, calendar, contacts,
     mime::{self, File},
     model::{Account, AttachmentSource, CollectionChange, FolderChange, MailSettings, SyncTrigger},
     outbox,
-    provider::{CalendarProvider, MailProvider, More, Services, TaskProvider},
+    provider::{CalendarProvider, ContactProvider, MailProvider, More, Services, TaskProvider},
     query, random_id,
-    storage::{Operation, OperationKind},
+    storage::{Database, Imported, Operation, OperationKind},
     sync::now,
     tasks,
 };
@@ -28,7 +28,7 @@ use tokio::{
 };
 
 use crate::{
-    caldav::{self, export},
+    caldav::{self, export, import, vcard},
     demo,
     google::{self, Endpoints, gmail::Gmail},
     imap,
@@ -57,6 +57,8 @@ pub enum Event {
     CalendarChanged,
     /// Task lists or tasks are different now.
     TasksChanged,
+    /// Contacts or their lists are different now.
+    ContactsChanged,
     /// Accounts or their problems are different now.
     AccountsChanged,
     /// There are notices to show.
@@ -120,6 +122,33 @@ pub struct AccountInput {
     pub password: Option<String>,
 }
 
+/// Adds the events of a file to a calendar that is only on this device.
+fn import_here(database: &Database, calendar_id: i64, text: &str) -> Result<Imported> {
+    const DAY: i64 = 86_400;
+    let now = now();
+    let mut there = database.events_of(calendar_id)?;
+    there.iter_mut().for_each(|event| event.id = None);
+    let mut tally = import::Tally::default();
+    for part in import::parts(text)? {
+        let mut events = import::events(&part, calendar_id, now - 365 * DAY, now + 730 * DAY);
+        events.retain(|event| !there.contains(event));
+        for event in &events {
+            database.save_event(event, now)?;
+        }
+        tally.note(Ok(!events.is_empty()))?;
+    }
+    tally.finish()
+}
+
+/// Which services of an account should be on.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct WantedServices {
+    pub mail: bool,
+    pub calendar: bool,
+    pub tasks: bool,
+    pub contacts: bool,
+}
+
 impl Hub {
     pub fn new(profile: Arc<Profile>, secrets: Arc<dyn Secrets>, listener: Listener) -> Self {
         Self {
@@ -167,8 +196,10 @@ impl Hub {
             mail_turn: tokio::sync::Mutex::default(),
             calendar_turn: tokio::sync::Mutex::default(),
             tasks_turn: tokio::sync::Mutex::default(),
+            contacts_turn: tokio::sync::Mutex::default(),
             sync_wanted: AtomicBool::new(account.kind != demo::KIND),
             plans_wanted: AtomicBool::new(false),
+            begun: AtomicU64::new(0),
             rounds: watch::Sender::new(0),
         });
         let tasks = vec![
@@ -196,14 +227,16 @@ impl Hub {
             .filter(|worker| by_user || !worker.context.stuck.load(Ordering::Relaxed))
             .map(|worker| {
                 let rounds = worker.context.rounds.subscribe();
+                let begun = worker.context.begun.load(Ordering::Relaxed);
                 worker.context.sync_wanted.store(true, Ordering::Relaxed);
                 worker.context.wake.notify_one();
-                rounds
+                (rounds, begun)
             })
             .collect();
         let all = async {
-            for mut rounds in rounds {
-                let _ = rounds.changed().await;
+            for (mut rounds, begun) in rounds {
+                // A round that was on its way already may have missed the latest changes.
+                let _ = rounds.wait_for(|done| *done > begun).await;
             }
         };
         let _ = timeout(Duration::from_secs(30), all).await;
@@ -315,7 +348,7 @@ impl Hub {
                 database.update_account(id, label, name, color, *notify)
             })
             .and_then(|()| match (is_caldav, is_new) {
-                (true, true) => database.set_services(id, None, Some(true), Some(true)),
+                (true, true) => database.set_services(id, None, Some(true), Some(true), Some(true)),
                 (true, false) => database.set_address(id, &input.address),
                 _ => Ok(()),
             });
@@ -341,20 +374,19 @@ impl Hub {
     }
 
     /// Switches the services of an account on or off. What is on this device stays here.
-    pub fn switch_services(&self, id: i64, mail: bool, calendar: bool, tasks: bool) -> Result<()> {
+    pub fn switch_services(&self, id: i64, wanted: &WantedServices) -> Result<()> {
         let store = Arc::clone(self.profile.active()?);
         let database = &store.database;
         let accounts = database.accounts()?;
         let account = accounts.iter().find(|account| account.id == id);
         let account = account.ok_or(Error::NotFound)?;
         // Nothing can be switched on that the account does not have.
-        let (mail, calendar, tasks) = (
-            account.mail.map(|_| mail),
-            account.calendar.map(|_| calendar),
-            account.tasks.map(|_| tasks),
-        );
-        database.set_services(id, mail, calendar, tasks)?;
-        if ![mail, calendar, tasks].contains(&Some(true)) {
+        let mail = account.mail.map(|_| wanted.mail);
+        let calendar = account.calendar.map(|_| wanted.calendar);
+        let tasks = account.tasks.map(|_| wanted.tasks);
+        let contacts = account.contacts.map(|_| wanted.contacts);
+        database.set_services(id, mail, calendar, tasks, contacts)?;
+        if ![mail, calendar, tasks, contacts].contains(&Some(true)) {
             // Nobody works on it, so nobody would take the message away.
             database.set_account_problem(id, None)?;
         }
@@ -424,10 +456,11 @@ impl Hub {
         let mail = service(grant.mail, known.and_then(|account| account.mail));
         let calendar = service(grant.calendar, known.and_then(|account| account.calendar));
         let tasks = service(grant.tasks, known.and_then(|account| account.tasks));
+        let contacts = service(grant.contacts, known.and_then(|account| account.contacts));
         let saved = self
             .secrets
             .set(&secrets::of_account(id), &grant.refresh_token)
-            .and_then(|()| database.set_services(id, mail, calendar, tasks));
+            .and_then(|()| database.set_services(id, mail, calendar, tasks, contacts));
         if let Err(error) = saved {
             if known.is_none() {
                 database.remove_account(id)?;
@@ -614,6 +647,30 @@ impl Hub {
         })
     }
 
+    /// Adds the events of an iCalendar file to a calendar. This needs a connection, because this
+    /// device does not know series.
+    pub async fn import_calendar(&self, id: i64, text: &str) -> Result<Imported> {
+        let store = self.profile.active()?;
+        let database = &store.database;
+        let calendars = database.calendars()?;
+        let calendar = calendars.iter().find(|calendar| calendar.id == id);
+        if calendar.ok_or(Error::NotFound)?.read_only {
+            return Err(Error::Invalid("this calendar is read-only"));
+        }
+        let (account_id, remote_id) = database.calendar_place(id)?;
+        let connection = self.connected(account_id)?;
+        let result = match (&connection, remote_id) {
+            (Some((_, services)), Some(remote_id)) => {
+                let provider = services.calendar.as_ref().ok_or(NOT_CONNECTED)?;
+                provider.import_calendar(&remote_id, text).await
+            }
+            _ => import_here(database, id, text),
+        };
+        // Even an import that failed may have brought something.
+        self.after_collection(Event::CalendarChanged, &connection);
+        result
+    }
+
     /// Creates, renames or deletes a task list, like a calendar.
     pub async fn change_task_list(&self, account_id: i64, change: CollectionChange) -> Result<()> {
         let change = change.checked()?;
@@ -660,6 +717,126 @@ impl Hub {
         }
         self.after_collection(Event::TasksChanged, &connection);
         Ok(())
+    }
+
+    /// Creates, renames or deletes a contact list, like a calendar.
+    pub async fn change_contact_list(
+        &self,
+        account_id: i64,
+        change: CollectionChange,
+    ) -> Result<()> {
+        let change = change.checked()?;
+        let store = self.profile.active()?;
+        let database = &store.database;
+        let place = |id| {
+            let lists = database.contact_lists()?;
+            if lists.iter().any(|list| list.id == id && list.is_main) {
+                return Err(Error::Invalid("this list belongs to the account"));
+            }
+            let (owner, remote_id) = database.contact_list_place(id)?;
+            if owner == account_id {
+                Ok(remote_id)
+            } else {
+                Err(Error::NotFound)
+            }
+        };
+        let connection = self.connected(account_id)?;
+        let _turn;
+        let provider = match &connection {
+            Some((context, services)) => {
+                _turn = turn(&context.contacts_turn).await?;
+                Some(services.contacts.as_ref().ok_or(NOT_CONNECTED)?)
+            }
+            None => None,
+        };
+        match &change {
+            CollectionChange::Create { name, .. } => {
+                if let Some(provider) = provider {
+                    let created = provider.create_list(name).await?;
+                    database.add_remote_contact_list(account_id, &created)?;
+                } else {
+                    database.add_contact_list(account_id, name, false)?;
+                }
+            }
+            CollectionChange::Rename { id, name } => {
+                let remote_id = place(*id)?;
+                if let (Some(provider), Some(remote_id)) = (provider, remote_id) {
+                    provider.rename_list(&remote_id, name).await?;
+                }
+                database.rename_contact_list(*id, name)?;
+            }
+            CollectionChange::Delete { id } => {
+                let remote_id = place(*id)?;
+                if let (Some(provider), Some(remote_id)) = (provider, remote_id) {
+                    provider.delete_list(&remote_id).await?;
+                }
+                database.remove_contact_list(*id)?;
+            }
+        }
+        self.after_collection(Event::ContactsChanged, &connection);
+        Ok(())
+    }
+
+    /// A contact list, or all contacts of an account, as a file of vCards.
+    pub async fn export_contacts(&self, account_id: i64, list_id: Option<i64>) -> Result<File> {
+        let store = self.profile.active()?;
+        let database = &store.database;
+        let accounts = database.accounts()?;
+        let account = accounts.iter().find(|account| account.id == account_id);
+        let account = account.ok_or(Error::NotFound)?;
+        let mut lists = database.contact_lists()?;
+        lists.retain(|list| list.account_id == account_id);
+        let name = match list_id {
+            Some(id) => {
+                let list = lists.iter().find(|list| list.id == id);
+                list.ok_or(Error::NotFound)?.name.clone()
+            }
+            None if account.label.is_empty() => account.address.clone(),
+            None => account.label.clone(),
+        };
+        let mut content = None;
+        if let Some((context, services)) = self.connected(account_id)? {
+            let provider = services.contacts.as_ref().ok_or(NOT_CONNECTED)?;
+            // Changes that still wait belong into the file, too.
+            context.round_of_contacts(&**provider, false).await?;
+            let remote_ids = lists
+                .iter()
+                .filter(|list| list_id.is_none_or(|id| id == list.id))
+                .filter_map(|list| database.contact_list_place(list.id).ok()?.1)
+                .collect::<Vec<_>>();
+            content = provider.export(&remote_ids).await?;
+        }
+        let content = match content {
+            Some(content) => content,
+            None => database
+                .cards_of(account_id, list_id)?
+                .iter()
+                .map(|card| vcard::create(&random_id(), card).write())
+                .collect(),
+        };
+        if content.is_empty() {
+            return Err(Error::Invalid("there are no contacts to export"));
+        }
+        Ok(File {
+            name: format!("{name}.vcf"),
+            kind: "text/vcard".into(),
+            content: content.into_bytes(),
+        })
+    }
+
+    /// Adds the contacts of a vCard file to a list. They go to the server one after another.
+    pub fn import_contacts(&self, list_id: i64, text: &str) -> Result<Imported> {
+        let cards: Vec<_> = vcard::parse_all(text)
+            .iter()
+            .filter_map(|content| Some((vcard::read(content)?, content.write())))
+            .collect();
+        if cards.is_empty() {
+            return Err(Error::Invalid("there are no contacts in this file"));
+        }
+        let store = self.profile.active()?;
+        let imported = store.database.import_contacts(list_id, cards, now())?;
+        self.push();
+        Ok(imported)
     }
 
     /// A calendar can be a task list, too, so both are synced.
@@ -737,6 +914,7 @@ impl Hub {
     fn services(&self, store: &Store, account: &Account) -> Result<Services> {
         let (mail, calendar) = (account.mail == Some(true), account.calendar == Some(true));
         let tasks = account.tasks == Some(true);
+        let contacts = account.contacts == Some(true);
         if account.kind == demo::KIND {
             let provider = Arc::new(demo::DemoMail::new(&account.address));
             return Ok(Services {
@@ -744,7 +922,7 @@ impl Hub {
                 ..Services::default()
             });
         }
-        if !mail && !calendar && !tasks {
+        if !mail && !calendar && !tasks && !contacts {
             return Ok(Services::default());
         }
         let settings = store.database.mail_settings(account.id)?;
@@ -757,7 +935,8 @@ impl Hub {
             return Ok(Services {
                 mail: None,
                 calendar: calendar.then(|| Arc::clone(&provider) as _),
-                tasks: tasks.then_some(provider as _),
+                tasks: tasks.then(|| Arc::clone(&provider) as _),
+                contacts: contacts.then_some(provider as _),
             });
         }
         if account.kind != google::KIND {
@@ -775,7 +954,8 @@ impl Hub {
             mail: mail.then(|| Arc::new(Gmail::new(Arc::clone(&api), settings.days)) as _),
             calendar: calendar
                 .then(|| Arc::new(google::calendar::GoogleCalendar::new(Arc::clone(&api))) as _),
-            tasks: tasks.then(|| Arc::new(google::tasks::GoogleTasks::new(api)) as _),
+            tasks: tasks.then(|| Arc::new(google::tasks::GoogleTasks::new(Arc::clone(&api))) as _),
+            contacts: contacts.then(|| Arc::new(google::contacts::GoogleContacts::new(api)) as _),
         })
     }
 
@@ -802,11 +982,15 @@ struct Context {
     calendar_turn: tokio::sync::Mutex<()>,
     /// The same for task lists.
     tasks_turn: tokio::sync::Mutex<()>,
+    /// The same for contact lists.
+    contacts_turn: tokio::sync::Mutex<()>,
     sync_wanted: AtomicBool,
-    /// Calendar and tasks are due even while mail comes in slices.
+    /// Calendar, tasks and contacts are due even while mail comes in slices.
     plans_wanted: AtomicBool,
-    /// Counts finished syncs.
+    /// The number of the sync that has finished last.
     rounds: watch::Sender<u64>,
+    /// The number of the sync that has begun last.
+    begun: AtomicU64,
 }
 
 const NOT_CONNECTED: Error = Error::Invalid("this account is not connected");
@@ -837,7 +1021,8 @@ impl Context {
                 self.note(Some(error));
                 loop {
                     self.wake.notified().await;
-                    self.rounds.send_modify(|rounds| *rounds += 1);
+                    let round = self.begun.fetch_add(1, Ordering::Relaxed) + 1;
+                    self.rounds.send_replace(round);
                 }
             }
         };
@@ -846,16 +1031,21 @@ impl Context {
         let _ = database.hurry_operations(self.account_id);
         let _ = database.hurry_event_changes(self.account_id);
         let _ = database.hurry_task_changes(self.account_id);
+        let _ = database.hurry_contact_changes(self.account_id);
         let mut failures = 0;
         let mut next_sync = Instant::now();
         let mut more: Option<More> = None;
         let mut plans_at: Option<Instant> = None;
         let calendar = services.calendar.as_ref().map(|c| c.poll_interval());
         let tasks = services.tasks.as_ref().map(|t| t.poll_interval());
-        // Calendar and tasks are synced together.
-        let plans_interval = calendar.into_iter().chain(tasks).min();
+        let contacts = services.contacts.as_ref().map(|c| c.poll_interval());
+        // Calendar, tasks and contacts are synced together.
+        let plans_interval = [calendar, tasks, contacts].into_iter().flatten().min();
         loop {
             let wanted = self.sync_wanted.swap(false, Ordering::Relaxed);
+            if wanted {
+                self.begun.fetch_add(1, Ordering::Relaxed);
+            }
             // While mail comes in slices, calendar and tasks keep their own pace.
             let plans_wanted = self.plans_wanted.swap(false, Ordering::Relaxed);
             let with_plans = wanted
@@ -890,7 +1080,8 @@ impl Context {
                         .unwrap_or(Duration::from_secs(100 * 365 * 24 * 3600));
             }
             if wanted {
-                self.rounds.send_modify(|rounds| *rounds += 1);
+                let round = self.begun.load(Ordering::Relaxed);
+                self.rounds.send_replace(round);
             }
             let mut wake_at = next_sync;
             match &result {
@@ -901,6 +1092,7 @@ impl Context {
                         let _ = database.hurry_operations(self.account_id);
                         let _ = database.hurry_event_changes(self.account_id);
                         let _ = database.hurry_task_changes(self.account_id);
+                        let _ = database.hurry_contact_changes(self.account_id);
                     }
                     // A problem of the calendar or the tasks stays until they were tried again.
                     if wanted && (with_plans || plans_interval.is_none()) {
@@ -909,10 +1101,12 @@ impl Context {
                     let mail = services.mail.is_some();
                     let calendar = services.calendar.is_some();
                     let tasks = services.tasks.is_some();
+                    let contacts = services.contacts.is_some();
                     let due = [
                         mail.then(|| database.next_operation_at(self.account_id)),
                         calendar.then(|| database.next_event_change_at(self.account_id)),
                         tasks.then(|| database.next_task_change_at(self.account_id)),
+                        contacts.then(|| database.next_contact_change_at(self.account_id)),
                     ];
                     if let Some(due) = due.into_iter().flatten().flatten().flatten().min() {
                         let seconds = u64::try_from(due - now()).unwrap_or(0);
@@ -974,8 +1168,14 @@ impl Context {
                 None => Ok(()),
             }
         };
-        let (mail, calendar, tasks) = tokio::join!(mail, calendar, tasks);
-        let plans = calendar.and(tasks);
+        let contacts = async {
+            match &services.contacts {
+                Some(contacts) => self.round_of_contacts(contacts.as_ref(), with_plans).await,
+                None => Ok(()),
+            }
+        };
+        let (mail, calendar, tasks, contacts) = tokio::join!(mail, calendar, tasks, contacts);
+        let plans = calendar.and(tasks).and(contacts);
         if with_mail {
             self.tell(Event::Syncing { active: false });
         }
@@ -1018,6 +1218,24 @@ impl Context {
         let result = provider.sync(database, id).await;
         if !matches!(result, Ok(false)) {
             self.tell(Event::TasksChanged);
+        }
+        result.map(|_| ())
+    }
+
+    async fn round_of_contacts(&self, provider: &dyn ContactProvider, sync: bool) -> Result<()> {
+        let (database, id) = (&self.store.database, self.account_id);
+        let _own_turn = self.contacts_turn.lock().await;
+        if contacts::push(database, provider, id, now()).await? {
+            self.tell(Event::ContactsChanged);
+            self.tell(Event::Notices);
+        }
+        if !sync {
+            return Ok(());
+        }
+        let _turn = AT_ONCE.acquire().await;
+        let result = provider.sync(database, id).await;
+        if !matches!(result, Ok(false)) {
+            self.tell(Event::ContactsChanged);
         }
         result.map(|_| ())
     }

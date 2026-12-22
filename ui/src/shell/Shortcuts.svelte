@@ -10,7 +10,8 @@
       keys: [
         ['1', 'section.mail'],
         ['2', 'section.calendar'],
-        ['3', 'settings.accounts'],
+        ['3', 'section.contacts'],
+        ['4', 'settings.accounts'],
         ['/', 'keys.search'],
         ['[', 'panel.toggle'],
         [',', 'settings.title'],
@@ -41,17 +42,30 @@
         ['K', 'section.tasks'],
       ],
     },
+    {
+      title: 'section.contacts',
+      keys: [
+        ['N', 'contacts.new'],
+        ['J  K', 'keys.nextPrevious'],
+        ['Esc', 'action.close'],
+      ],
+    },
   ]
 
   const available = $derived(sections())
   const shown = $derived(
     groups
-      .filter(({ title }) => title !== 'section.calendar' || available.calendar)
+      .filter(
+        ({ title }) =>
+          (title !== 'section.calendar' || available.calendar) &&
+          (title !== 'section.contacts' || available.contacts),
+      )
       .map(({ title, keys }) => ({
         title,
         keys: keys.filter(
           ([, label]) =>
             (label !== 'section.calendar' || available.calendar) &&
+            (label !== 'section.contacts' || available.contacts) &&
             (label !== 'section.tasks' || available.tasks),
         ),
       })),

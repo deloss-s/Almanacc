@@ -1,7 +1,7 @@
 import type { Account } from "./api";
 import type { MessageKey } from "./i18n";
 
-export const SERVICES = ["mail", "calendar", "tasks"] as const;
+export const SERVICES = ["mail", "calendar", "tasks", "contacts"] as const;
 export type Service = (typeof SERVICES)[number];
 export type AccountKind = "google" | "icloud" | "outlook" | "imap" | "caldav";
 
@@ -16,7 +16,7 @@ export const ACCOUNT_KINDS: {
   {
     id: "google",
     label: "account.google",
-    services: ["mail", "calendar", "tasks"],
+    services: ["mail", "calendar", "tasks", "contacts"],
     ready: true,
   },
   { id: "icloud", label: "account.icloud", services: ["mail"], ready: true },
@@ -30,7 +30,7 @@ export const ACCOUNT_KINDS: {
   {
     id: "caldav",
     label: "account.caldav",
-    services: ["calendar", "tasks"],
+    services: ["calendar", "tasks", "contacts"],
     ready: true,
   },
 ];
@@ -51,17 +51,20 @@ export const titleOf = (account: Account, accounts: Account[]) =>
     ? account.address
     : account.name);
 
-/** A Google account that was added before the app knew tasks has to sign in again. */
-export const lacksTasks = (account: Account) =>
-  account.kind === "google" && account.tasks === null;
+/** A Google account that was added before the app knew a service has to sign in again. */
+export const lacks = (account: Account, service: Service) =>
+  account.kind === "google" && account[service] === null;
 
 /** Which sections there is something to show for. */
 export function sectionsFor(accounts: Account[]) {
+  const hasOrLacks = (service: Service) =>
+    accounts.some(
+      (account) => account[service] === true || lacks(account, service),
+    );
   return {
     mail: accountsWith(accounts, "mail").length > 0,
     calendar: accountsWith(accounts, "calendar").length > 0,
-    tasks: accounts.some(
-      (account) => account.tasks === true || lacksTasks(account),
-    ),
+    tasks: hasOrLacks("tasks"),
+    contacts: hasOrLacks("contacts"),
   };
 }

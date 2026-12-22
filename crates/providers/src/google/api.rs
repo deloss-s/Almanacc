@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::{
     sync::Mutex,
-    time::{Instant, sleep},
+    time::{Instant, sleep, sleep_until},
 };
 
 use super::{Client, Endpoints};
@@ -23,6 +23,9 @@ const ATTEMPTS: u32 = 6;
 const LONGEST_PAUSE: u64 = 60;
 /// Google counts the units of Gmail per minute.
 const WINDOW: Duration = Duration::from_secs(60);
+
+/// Between two changes of contacts. An import can have thousands.
+const WRITE_PAUSE: Duration = Duration::from_millis(800);
 
 /// Units of Gmail that may be spent in a minute. Google's limit is 6000 for a user. The rest is for
 /// small requests, which are not counted here.
@@ -65,6 +68,8 @@ pub struct Api {
     /// Valid until the given moment.
     access: Mutex<Option<(String, Instant)>>,
     budget: SyncMutex<Budget>,
+    /// When the next contact may be written.
+    next_write: Mutex<Instant>,
 }
 
 /// An answer other than success.
@@ -220,6 +225,7 @@ impl Api {
             refresh_token,
             access: Mutex::default(),
             budget: SyncMutex::default(),
+            next_write: Mutex::new(Instant::now()),
         }
     }
 
@@ -244,6 +250,13 @@ impl Api {
             };
             sleep(wait).await;
         }
+    }
+
+    /// Spreads changes of contacts, which Google wants one after another and not too many a minute.
+    pub async fn pace(&self) {
+        let mut next = self.next_write.lock().await;
+        sleep_until(*next).await;
+        *next = Instant::now() + WRITE_PAUSE;
     }
 
     async fn access_token(&self) -> Result<String> {
@@ -374,7 +387,7 @@ fn failure(status: StatusCode, answer: &Value) -> Failure {
         401 => Error::SignIn("Google no longer accepts the access. Sign in again".into()),
         403 if is_disabled(answer) => Error::Provider(
             "a Google API is switched off in your Google Cloud project. Enable Gmail API, Google \
-             Calendar API and Google Tasks API there"
+             Calendar API, Google Tasks API and People API there"
                 .into(),
         ),
         403 if has(&["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"]) => {

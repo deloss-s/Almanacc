@@ -1,13 +1,16 @@
-//! Calendars and tasks of CalDAV servers such as Radicale.
+//! Calendars, tasks and contacts of CalDAV and CardDAV servers such as Radicale.
 //!
 //! A collection can hold events and tasks at the same time. It is a calendar and a list here then.
 //! Files are read again before each change, and only what the user has changed is replaced.
 
+mod contacts;
 mod dav;
-mod events;
+pub(crate) mod events;
 pub(crate) mod export;
 pub(crate) mod ics;
+pub(crate) mod import;
 mod tasks;
+pub(crate) mod vcard;
 
 use almanacc_core::{Error, Result, model::MailSettings};
 use dav::{Collection, Dav, path_of};
