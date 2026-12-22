@@ -49,8 +49,34 @@ to a party that is not the mail provider, so the manifest turns both off.
 
 `typescript-eslint` 8.77 does not support TypeScript 7. Revisit when it does.
 
-## Open: font for Cyrillic text
+## 8. The font is Roboto Flex
 
-The specification prefers Google Sans Flex, and the app bundles it. The packaged font has no Cyrillic
-letters, so Russian subjects and senders fall back to the system font. Roboto Flex has them. The owner
-decides in milestone 1, when the design is reviewed.
+The specification prefers Google Sans Flex, but its package has no Cyrillic letters, so Russian text
+fell back to the system font. Roboto Flex has them. The owner left the choice to us.
+
+## 9. The core keeps the interface settings as text
+
+Theme, density, panel sizes and signatures are one JSON value in the main database. Rust stores it
+without reading it, so a new interface setting needs no migration.
+
+## 10. Undo for sending is a delay in the app
+
+Until the delay ends, the message is an ordinary saved draft. If the app closes in that time, nothing is
+sent and the draft stays. The outbox in milestone 2 replaces the demo's sending.
+
+## 11. Android Back and system bars are handled in `MainActivity.kt`
+
+Back first asks the interface to close its top layer and leaves the app only when there is none. The
+sizes of the system bars come from Android too, because the WebView did not report them reliably.
+
+*Rejected:* browser history entries for open layers. Back closed the app instead of the message.
+
+## 12. Icons are paths from Material Icons
+
+They are copied into `ui/src/lib/icons.ts` and use the Apache License 2.0. Nothing is loaded from the
+network.
+
+## Open: app icon
+
+Three variants and a one-colour version are in `src-tauri/icons/variants`. The interface uses variant 1
+for now, and the installed app keeps a placeholder until the owner chooses.

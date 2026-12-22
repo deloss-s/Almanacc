@@ -1,0 +1,274 @@
+import * as api from "../lib/api";
+import {
+  app,
+  attempt,
+  showSnackbar,
+  type CalendarView,
+} from "../lib/app.svelte";
+import {
+  addDays,
+  addMonths,
+  atMinutes,
+  days,
+  firstDayOfWeek,
+  fromIso,
+  fromSeconds,
+  MINUTES_PER_DAY,
+  minutesOfDay,
+  monthDays,
+  startOfDay,
+  startOfWeek,
+  toIso,
+  toSeconds,
+} from "../lib/dates";
+import { formats, t } from "../lib/i18n";
+
+export const weekStart = firstDayOfWeek();
+const AGENDA_DAYS = 30;
+
+export interface Popover {
+  x: number;
+  y: number;
+  event: api.CalendarEvent;
+}
+
+export const calendar = $state({
+  date: startOfDay(new Date()),
+  now: new Date(),
+  calendars: [] as api.Calendar[],
+  events: [] as api.CalendarEvent[],
+  query: "",
+  popover: undefined as Popover | undefined,
+  editing: undefined as api.CalendarEvent | undefined,
+});
+
+setInterval(() => (calendar.now = new Date()), 30_000);
+
+/** A phone shows three days instead of a week. */
+export function visibleDays(): Date[] {
+  if (calendar.query.trim())
+    return days(addDays(startOfDay(calendar.now), -365), 730);
+  switch (app.prefs.calendarView) {
+    case "day":
+      return [calendar.date];
+    case "week":
+      return app.narrow
+        ? days(calendar.date, 3)
+        : days(startOfWeek(calendar.date, weekStart), 7);
+    case "month":
+      return monthDays(calendar.date, weekStart);
+    case "agenda":
+      return days(calendar.date, AGENDA_DAYS);
+  }
+}
+
+export function title(): string {
+  if (calendar.query.trim()) return t("mail.results");
+  if (app.prefs.calendarView === "day") return formats.fullDay(calendar.date);
+  return formats.month(calendar.date);
+}
+
+let request = 0;
+
+export async function refreshCalendar() {
+  const current = ++request;
+  const shown = visibleDays();
+  const from = shown[0] ?? calendar.date;
+  const to = addDays(shown.at(-1) ?? from, 1);
+  const [calendars, events] = await Promise.all([
+    api.calendars(),
+    api.events(toSeconds(from), toSeconds(to), toIso(from), toIso(to)),
+  ]);
+  if (current !== request) return;
+  calendar.calendars = calendars;
+  const query = calendar.query.trim().toLowerCase();
+  calendar.events = events.filter((event) =>
+    `${event.title} ${event.location} ${event.guests}`
+      .toLowerCase()
+      .includes(query),
+  );
+}
+
+export function move(direction: 1 | -1) {
+  const { calendarView: view } = app.prefs;
+  const steps = { day: 1, week: app.narrow ? 3 : 7, agenda: AGENDA_DAYS };
+  calendar.date =
+    view === "month"
+      ? addMonths(calendar.date, direction)
+      : addDays(calendar.date, steps[view] * direction);
+}
+
+export const goToday = () => (calendar.date = startOfDay(new Date()));
+
+export function openDay(day: Date, view: CalendarView = "day") {
+  calendar.date = startOfDay(day);
+  app.prefs.calendarView = view;
+}
+
+export const calendarOf = (event: api.CalendarEvent) =>
+  calendar.calendars.find((item) => item.id === event.calendarId);
+
+export const canEdit = (event: api.CalendarEvent) =>
+  !calendarOf(event)?.readOnly;
+
+/** Whether an event touches a day. */
+export function isOn(event: api.CalendarEvent, day: Date): boolean {
+  if (event.time.kind === "allDay") {
+    const iso = toIso(day);
+    return event.time.startDate <= iso && iso <= event.time.endDate;
+  }
+  const from = toSeconds(day);
+  const { startsAt, endsAt } = event.time;
+  return (
+    startsAt < toSeconds(addDays(day, 1)) && (endsAt > from || startsAt >= from)
+  );
+}
+
+/** The part of a timed event on a day, in minutes. */
+export function minutesOn(
+  time: { startsAt: number; endsAt: number },
+  day: Date,
+) {
+  const start = fromSeconds(time.startsAt);
+  const end = fromSeconds(time.endsAt);
+  return {
+    start: start < day ? 0 : minutesOfDay(start),
+    end: end >= addDays(day, 1) ? MINUTES_PER_DAY : minutesOfDay(end),
+  };
+}
+
+export function timeText(event: api.CalendarEvent, long = false): string {
+  if (event.time.kind === "allDay") {
+    const { startDate, endDate } = event.time;
+    if (!long) return t("calendar.allDay");
+    const start = formats.fullDay(fromIso(startDate));
+    return startDate === endDate
+      ? start
+      : `${start} – ${formats.fullDay(fromIso(endDate))}`;
+  }
+  const start = fromSeconds(event.time.startsAt);
+  const end = fromSeconds(event.time.endsAt);
+  const times = `${formats.time(start)} – ${formats.time(end)}`;
+  return long ? `${formats.fullDay(start)}, ${times}` : times;
+}
+
+export function shiftDays(
+  event: api.CalendarEvent,
+  count: number,
+): api.CalendarEvent {
+  const { time } = event;
+  if (time.kind === "allDay") {
+    const shift = (iso: string) => toIso(addDays(fromIso(iso), count));
+    return {
+      ...event,
+      time: {
+        ...time,
+        startDate: shift(time.startDate),
+        endDate: shift(time.endDate),
+      },
+    };
+  }
+  const start = fromSeconds(time.startsAt);
+  const startsAt = toSeconds(
+    atMinutes(addDays(startOfDay(start), count), minutesOfDay(start)),
+  );
+  return {
+    ...event,
+    time: { ...time, startsAt, endsAt: startsAt + time.endsAt - time.startsAt },
+  };
+}
+
+export function newEvent(time?: api.EventTime): api.CalendarEvent | undefined {
+  const target = calendar.calendars.find(
+    (item) => !item.readOnly && item.visible,
+  );
+  const writable = target ?? calendar.calendars.find((item) => !item.readOnly);
+  if (!writable) return;
+  // The next full hour, on the day that is open.
+  const start = atMinutes(calendar.date, (new Date().getHours() + 1) * 60);
+  return {
+    id: null,
+    calendarId: writable.id,
+    title: "",
+    time: time ?? {
+      kind: "timed",
+      startsAt: toSeconds(start),
+      endsAt: toSeconds(start) + 3600,
+    },
+    location: "",
+    description: "",
+    guests: "",
+    reminderMinutes: 10,
+  };
+}
+
+export function edit(event: api.CalendarEvent | undefined) {
+  calendar.popover = undefined;
+  app.drawerOpen = false;
+  calendar.editing = event && structuredClone($state.snapshot(event));
+}
+
+export function save(event: api.CalendarEvent) {
+  const plain = $state.snapshot(event);
+  return attempt(async () => {
+    await api.saveEvent({
+      ...plain,
+      title: plain.title.trim() || t("calendar.noTitle"),
+    });
+    calendar.popover = undefined;
+    calendar.editing = undefined;
+    await refreshCalendar();
+  });
+}
+
+/** Saves a moved or resized event and offers to undo it. */
+export async function reschedule(
+  before: api.CalendarEvent,
+  after: api.CalendarEvent,
+) {
+  // Show the new place at once. A failure loads the old state again.
+  calendar.events = calendar.events.map((event) =>
+    event.id === after.id ? after : event,
+  );
+  if (!(await save(after))) return refreshCalendar();
+  showSnackbar({
+    text: t("calendar.moved", { time: timeText(after, true) }),
+    action: { label: t("action.undo"), run: () => save(before) },
+  });
+}
+
+export async function remove(event: api.CalendarEvent) {
+  const { id } = event;
+  if (id === null) return;
+  const copy = $state.snapshot(event);
+  await attempt(async () => {
+    await api.deleteEvent(id);
+    calendar.popover = undefined;
+    calendar.editing = undefined;
+    await refreshCalendar();
+    showSnackbar({
+      text: t("calendar.deleted"),
+      action: { label: t("action.undo"), run: () => save(copy) },
+    });
+  });
+}
+
+export function openPopover(
+  event: api.CalendarEvent,
+  at: { clientX: number; clientY: number },
+) {
+  calendar.popover = {
+    x: at.clientX,
+    y: at.clientY,
+    event: $state.snapshot(event),
+  };
+}
+
+/** Opens an event from its button. The keyboard gives no position, so take the button's. */
+export function openFrom(event: api.CalendarEvent, click: MouseEvent) {
+  const box = (click.currentTarget as HTMLElement).getBoundingClientRect();
+  openPopover(
+    event,
+    click.detail === 0 ? { clientX: box.right, clientY: box.top } : click,
+  );
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-restore-messages"
+description = "Enables the restore_messages command without any pre-configured scope."
+commands.allow = ["restore_messages"]
+
+[[permission]]
+identifier = "deny-restore-messages"
+description = "Denies the restore_messages command without any pre-configured scope."
+commands.deny = ["restore_messages"]

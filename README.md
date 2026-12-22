@@ -3,8 +3,14 @@
 A personal mail, calendar and tasks app for macOS, Windows and Android. It talks directly to your
 mail and calendar providers. There is no server in between, no telemetry and no app account.
 
-**Status: milestone 0 of 7.** The app starts on macOS and Android and shows generated demo mail. It
-cannot sign in to real accounts yet.
+**Status: milestone 1 of 7.** Mail, Calendar and Tasks work on macOS and Android with generated demo
+data. The app cannot sign in to real accounts yet, so nothing leaves your device.
+
+| Light | Dark |
+|---|---|
+| ![Inbox with an open message](notes/images/mail-light.jpg) | ![The same inbox in the dark theme](notes/images/mail-dark.jpg) |
+| ![Week with the tasks panel](notes/images/calendar-light.jpg) | ![The same week in the dark theme](notes/images/calendar-dark.jpg) |
+| <img src="notes/images/phone-light.jpg" width="260" alt="Inbox on Android"> | <img src="notes/images/phone-dark.jpg" width="260" alt="Calendar on Android"> |
 
 ## 1. Supported accounts
 
@@ -16,8 +22,6 @@ cannot sign in to real accounts yet.
 | Google | planned | planned | planned | milestone 4 |
 | Outlook | planned | planned | planned | milestone 5 |
 
-Screenshots are added in milestone 1, once the design is approved.
-
 ## 2. Install and first launch
 
 There are no ready installers yet. Build the app as described in [Development](#11-development).
@@ -25,7 +29,19 @@ There are no ready installers yet. Build the app as described in [Development](#
 1. Open the app.
 2. Press **Try the demo**. The app fills with generated mail from two invented accounts.
 3. Open **Hostile message (demo)** to see how the app treats dangerous mail.
-4. To go back, press **Leave demo** at the bottom.
+4. To go back, open **Settings** and press **Leave demo**.
+
+What you can try in the demo:
+
+- **Mail:** read, search, archive, star, move, write, reply and forward. You can undo a move, and undo
+  sending for a few seconds. Messages are "sent" only inside the demo.
+- **Calendar:** day, week, month and agenda. Click an empty time to add an event, and drag an event to
+  move it or to change its length.
+- **Tasks:** lists beside the calendar. Tasks with a date also appear in the calendar.
+- **On a phone:** swipe a message to archive or delete it. You can change both swipes in **Settings**.
+- **Keyboard:** press `?` to see all shortcuts.
+
+Not there yet: repeating events, reminders that ring, and opening attachments.
 
 ## 3. Google setup
 

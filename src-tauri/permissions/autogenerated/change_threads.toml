@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-change-threads"
+description = "Enables the change_threads command without any pre-configured scope."
+commands.allow = ["change_threads"]
+
+[[permission]]
+identifier = "deny-change-threads"
+description = "Denies the change_threads command without any pre-configured scope."
+commands.deny = ["change_threads"]

@@ -27,5 +27,5 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
 
 ## Not built yet
 
-The outbox, calendar and task storage, and the `CalendarProvider` and `TaskProvider` traits arrive with
+The outbox, and the `CalendarProvider` and `TaskProvider` traits arrive with
 the first milestone that uses them.
