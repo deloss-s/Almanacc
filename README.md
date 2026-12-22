@@ -6,7 +6,7 @@ providers. There is no server in between, no telemetry and no app account.
 **Status: in development.** On macOS the app works with mail over IMAP and SMTP, with calendars,
 tasks and contacts over CalDAV and CardDAV, and with Gmail, Google Calendar, Google Tasks and Google Contacts. The sign-in and the download of mail and events were tried with one real Google account. Sending and changing were
 tested with a local mail server and a stand-in for Google, and iCloud not at all. Google Tasks
-and Google Contacts were tested only with the stand-in, and CalDAV and CardDAV with a local Radicale. Android has only the demo so far.
+and Google Contacts were tested only with the stand-in, and CalDAV and CardDAV with a local Radicale. On Android, accounts were tried only on an emulator with a local Radicale.
 
 | Light | Dark |
 |---|---|
@@ -32,7 +32,7 @@ Download the file for your system from [Releases](https://github.com/deloss-s/Al
 |---|---|---|
 | `Almanacc-macOS.dmg` | Macs with an Apple chip | works |
 | `Almanacc-Windows-setup.exe` | 64-bit Windows | builds, but has never been started on Windows |
-| `Almanacc-Android.apk` | 64-bit phones | only the demo, no accounts yet |
+| `Almanacc-Android.apk` | 64-bit phones | new: accounts work, but were tried only on an emulator. No notifications yet |
 
 The files are not signed by a registered developer, so the system warns when you open them. On macOS, try to open
 the app once, then choose **System Settings → Privacy & Security → Open Anyway**. On Windows choose **More info →
@@ -196,7 +196,12 @@ showing the warning about an unverified app, which is expected.
 
 ### Part C: Android
 
-Google accounts do not work on Android yet. They arrive with milestone 6.
+Android uses the same client file as your computer. The easiest way is to
+[bring your accounts from there](#move-to-another-device), so that you need no new sign-in. You can also copy the
+client file to the phone and sign in as in part D. When the browser says that Almanacc has the answer, go back to
+the app.
+
+> The sign-in on Android was not tested with the real Google yet.
 
 ### Part D: add an account
 
@@ -319,7 +324,8 @@ system decides the exact moment and can wait longer to save battery. If you stop
 - `almanacc.sqlite` holds your mail, calendars and settings, and `files` holds attachments. `demo.sqlite` and
   `demo-files` hold demo data.
 - Passwords, the Google sign-in and the Google client file are only in the system's keychain (and in a file that you [export](#move-to-another-device)): Keychain on macOS, Credential Manager on Windows. The entries
-  are called `io.github.deloss-s.almanacc`.
+  are called `io.github.deloss-s.almanacc`. On Android they are in the app's private storage, encrypted with a key
+  that never leaves the Android Keystore.
 - **The database is not encrypted by the app.** Turn on disk encryption: FileVault on macOS, BitLocker
   or Device encryption on Windows. Android encrypts its storage by itself.
 - Android backup is off, so mail is not copied to Google Drive or to a new phone.

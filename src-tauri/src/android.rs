@@ -1,18 +1,23 @@
-//! Native side of `NativeSync.kt`. WorkManager calls it, with or without a running UI.
+//! Native side of the Kotlin plugin: background checks, which WorkManager starts with or without a
+//! running UI, and passwords.
 
 use std::{
     path::Path,
-    sync::{Arc, atomic::Ordering},
+    sync::{Arc, OnceLock, atomic::Ordering},
 };
 
-use almanacc_core::{Error, model::SyncTrigger};
-use almanacc_providers::{hub::Hub, profile::Profile, secrets::NoSecrets};
+use almanacc_core::{Error, Result, model::SyncTrigger};
+use almanacc_providers::{hub::Hub, profile::Profile, secrets::Secrets};
 use jni::{
-    EnvUnowned,
+    Env, EnvUnowned, JavaVM,
     errors::ThrowRuntimeExAndDefault,
-    objects::{JClass, JString},
+    jni_sig, jni_str,
+    objects::{JClass, JObject, JString, JValue},
+    refs::Global,
+    strings::JNIStr,
     sys::jlong,
 };
+use tokio::sync::{Mutex, MutexGuard};
 
 use crate::UI_STARTED;
 
@@ -26,6 +31,108 @@ enum SyncError {
     Io(#[from] std::io::Error),
 }
 
+/// `SecretStore.kt`, and the machine that runs it.
+static STORE: OnceLock<(JavaVM, Global<JObject<'static>>)> = OnceLock::new();
+
+/// Held while a background check runs, and while the window starts its own work.
+static TURN: Mutex<()> = Mutex::const_new(());
+
+/// What the window works with. It keeps on running after the window has gone to the back.
+static WINDOW: OnceLock<Arc<Hub>> = OnceLock::new();
+
+/// Waits for a background check. Later ones leave the work to `hub`: two at a time could send the
+/// same message twice.
+pub async fn take_over(hub: &Arc<Hub>) -> MutexGuard<'static, ()> {
+    let turn = TURN.lock().await;
+    let _ = WINDOW.set(Arc::clone(hub));
+    turn
+}
+
+/// Passwords, encrypted with a key in the Android Keystore.
+pub struct KeystoreSecrets;
+
+impl KeystoreSecrets {
+    /// Calls a method of `SecretStore`. All of them take texts and return a text or null.
+    fn call(method: &'static JNIStr, arguments: &[&str]) -> Result<Option<String>> {
+        let failed =
+            |reason: &str| Error::Provider(format!("the system's password storage: {reason}"));
+        let (machine, store) = STORE.get().ok_or_else(|| failed("it is not ready"))?;
+        machine
+            .attach_current_thread(|env: &mut Env| -> jni::errors::Result<Option<String>> {
+                let texts = arguments
+                    .iter()
+                    .map(|text| JString::new(env, text))
+                    .collect::<jni::errors::Result<Vec<_>>>()?;
+                let values: Vec<_> = texts.iter().map(|text| JValue::Object(text)).collect();
+                let signature = if values.len() == 2 {
+                    jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;")
+                } else {
+                    jni_sig!("(Ljava/lang/String;)Ljava/lang/String;")
+                };
+                let answer = env.call_method(store, method, signature, &values)?.l()?;
+                if answer.is_null() {
+                    return Ok(None);
+                }
+                let answer = env.cast_local::<JString>(answer)?;
+                Ok(Some(answer.try_to_string(env)?))
+            })
+            .map_err(|error| failed(&error.to_string()))
+    }
+
+    fn change(method: &'static JNIStr, arguments: &[&str]) -> Result<()> {
+        match Self::call(method, arguments)? {
+            None => Ok(()),
+            Some(reason) => Err(Error::Provider(format!(
+                "the system's password storage: {reason}"
+            ))),
+        }
+    }
+}
+
+impl Secrets for KeystoreSecrets {
+    fn available(&self) -> bool {
+        STORE.get().is_some()
+    }
+
+    fn get(&self, name: &str) -> Result<Option<String>> {
+        let Some(answer) = Self::call(jni_str!("get"), &[name])? else {
+            return Ok(None);
+        };
+        match answer.strip_prefix('=') {
+            Some(secret) => Ok(Some(secret.to_owned())),
+            None => Err(Error::Provider(format!(
+                "the system's password storage: {}",
+                answer.trim_start_matches('!')
+            ))),
+        }
+    }
+
+    fn set(&self, name: &str, secret: &str) -> Result<()> {
+        Self::change(jni_str!("set"), &[name, secret])
+    }
+
+    fn delete(&self, name: &str) -> Result<()> {
+        Self::change(jni_str!("delete"), &[name])
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_provideSecrets<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    store: JObject<'local>,
+) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        if STORE.get().is_none() {
+            let _ = STORE.set((env.get_java_vm()?, env.new_global_ref(&store)?));
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 // JNI writes the underscore of `deloss_s` as `_1`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_run<'local>(
@@ -33,15 +140,22 @@ pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_r
     _class: JClass<'local>,
     data_directory: JString<'local>,
 ) -> jlong {
-    env.with_env(|env| -> Result<jlong, SyncError> {
+    env.with_env(|env| -> std::result::Result<jlong, SyncError> {
         let directory = data_directory.try_to_string(env)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        let profile = Arc::new(Profile::open(Path::new(&directory))?);
-        let hub = Hub::new(profile, Arc::new(NoSecrets), Arc::new(|_| {}));
-        let ui_started = UI_STARTED.load(Ordering::Relaxed);
-        Ok(runtime.block_on(hub.sync_once(SyncTrigger::Background, ui_started))?)
+        runtime.block_on(async {
+            let _turn = TURN.lock().await;
+            if let Some(hub) = WINDOW.get() {
+                hub.sync_now(false).await;
+                return Ok(0);
+            }
+            let profile = Arc::new(Profile::open(Path::new(&directory))?);
+            let hub = Hub::new(profile, Arc::new(KeystoreSecrets), Arc::new(|_| {}));
+            let ui_started = UI_STARTED.load(Ordering::Relaxed);
+            Ok(hub.sync_once(SyncTrigger::Background, ui_started).await?)
+        })
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

@@ -14,6 +14,10 @@ internal class ScheduleSyncArgs {
 
 @TauriPlugin
 class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
+    init {
+        NativeSync.provideSecrets(SecretStore(activity.applicationContext))
+    }
+
     @Command
     fun scheduleSync(invoke: Invoke) {
         val args = invoke.parseArgs(ScheduleSyncArgs::class.java)

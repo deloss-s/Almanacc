@@ -309,7 +309,7 @@ State clearly at the end of Part A: "This is enough to use the app. Google will 
 
 **Part C: Android**
 
-- Create a second client of type **Android** in the same project.
+- Not needed as built: Android uses the desktop client, see decision 42 in `/notes`. The plan was: create a second client of type **Android** in the same project.
 - Give the package name and the exact command that prints the SHA-1 of the signing certificate, for both debug and release builds.
 - Describe any extra console setting that the chosen sign-in method needs.
 
