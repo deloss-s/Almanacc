@@ -260,3 +260,20 @@ too, so `MainActivity` handles that itself. Otherwise Android would start the wi
 
 Every export opens the save dialog of the system: `tauri-plugin-dialog` on computers, `ACTION_CREATE_DOCUMENT` on
 Android. Attachments still go to the downloads with one click.
+
+## 47. Collections are managed in the account
+
+Calendars, task lists and contact lists are created, changed, exported, imported and deleted in the settings of their
+account, under the switch of the service. The side panels only show, hide or filter. Before, the same menus were
+spread over three panels, and a phone reached them only by a long press.
+
+## 48. Tasks have a section, and look different from events
+
+Each list is a card of its own. In the calendar a task is an outlined chip with a round box, an event is a filled one.
+A click on a task opens a card with the box, the date, the list and the notes, not the form. The colors, the header
+and the grid of the calendar follow Google Calendar on the web.
+
+## 49. A message can take the whole window
+
+On an open foldable phone the search field stands only above the list, and the buttons for replies are in the toolbar,
+so the message has the full height. A button hides everything else, and Back brings it back.

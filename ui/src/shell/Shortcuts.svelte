@@ -10,8 +10,9 @@
       keys: [
         ['1', 'section.mail'],
         ['2', 'section.calendar'],
-        ['3', 'section.contacts'],
-        ['4', 'settings.accounts'],
+        ['3', 'section.tasks'],
+        ['4', 'section.contacts'],
+        ['5', 'settings.accounts'],
         ['/', 'keys.search'],
         ['[', 'panel.toggle'],
         [',', 'settings.title'],
@@ -42,6 +43,7 @@
         ['K', 'section.tasks'],
       ],
     },
+    { title: 'section.tasks', keys: [['N', 'tasks.new']] },
     {
       title: 'section.contacts',
       keys: [
@@ -58,6 +60,7 @@
       .filter(
         ({ title }) =>
           (title !== 'section.calendar' || available.calendar) &&
+          (title !== 'section.tasks' || available.tasks) &&
           (title !== 'section.contacts' || available.contacts),
       )
       .map(({ title, keys }) => ({

@@ -20,14 +20,13 @@
   import Rail from './shell/Rail.svelte'
   import Settings from './shell/Settings.svelte'
   import Shortcuts from './shell/Shortcuts.svelte'
-  import SidePanel from './shell/SidePanel.svelte'
   import Snackbar from './shell/Snackbar.svelte'
   import Dialog from './lib/Dialog.svelte'
   import { chooseFiles } from './lib/files'
   import Transfer from './shell/Transfer.svelte'
   import TaskEditor from './tasks/TaskEditor.svelte'
-  import { refreshTasks, tasks } from './tasks/tasks.svelte'
-  import TasksPanel from './tasks/TasksPanel.svelte'
+  import { createTask, refreshTasks, tasks } from './tasks/tasks.svelte'
+  import TasksSection from './tasks/TasksSection.svelte'
 
   const section = $derived(currentSection())
   const ready = $derived(app.info && (app.info.demoMode || app.accounts.length > 0))
@@ -99,9 +98,13 @@
   const anywhere: Record<string, () => unknown> = {
     '1': () => sections().mail && openSection('mail'),
     '2': () => sections().calendar && openSection('calendar'),
-    '3': () => sections().contacts && openSection('contacts'),
-    '4': () => openSection('accounts'),
-    '/': () => document.querySelector<HTMLInputElement>('[data-search]')?.focus(),
+    '3': () => sections().tasks && openSection('tasks'),
+    '4': () => sections().contacts && openSection('contacts'),
+    '5': () => openSection('accounts'),
+    '/': () => {
+      if (section === 'calendar') calendar.searching = true
+      document.querySelector<HTMLInputElement>('[data-search]')?.focus()
+    },
     '[': () => (app.prefs.panelOpen = !app.prefs.panelOpen),
     ',': () => (app.settingsOpen = true),
     '?': () => (app.shortcutsOpen = true),
@@ -119,7 +122,11 @@
     Backspace: act('trash'),
     s: act('star'),
     u: act('read'),
-    Escape: () => (mail.checked.length > 0 ? (mail.checked = []) : void open(undefined)),
+    Escape: () => {
+      if (mail.full) mail.full = false
+      else if (mail.checked.length > 0) mail.checked = []
+      else void open(undefined)
+    },
   }
   const inCalendar: Record<string, () => unknown> = {
     n: () => edit(newEvent()),
@@ -134,6 +141,10 @@
     Escape: () => (calendar.query = ''),
   }
 
+  const inTasks: Record<string, () => unknown> = {
+    n: () => createTask(),
+  }
+
   const inContacts: Record<string, () => unknown> = {
     n: () => editContact(newContact()),
     j: () => stepContact(1),
@@ -146,7 +157,7 @@
     if (event.metaKey || event.ctrlKey || event.altKey || !ready) return
     if (target.closest('input, textarea, select, [contenteditable], [role=separator], dialog')) return
     const here =
-      { mail: inMail, calendar: inCalendar, contacts: inContacts }[section as string] ?? {}
+      { mail: inMail, calendar: inCalendar, tasks: inTasks, contacts: inContacts }[section as string] ?? {}
     const action = anywhere[event.key] ?? here[event.key]
     if (!action) return
     event.preventDefault()
@@ -205,8 +216,7 @@
     {:else if section === 'accounts'}
       <Accounts />
     {:else}
-      <SidePanel label={t('panel.toggle')}><span></span></SidePanel>
-      <main class="section tasks"><TasksPanel /></main>
+      <TasksSection />
     {/if}
   </div>
   {#if mail.composer}

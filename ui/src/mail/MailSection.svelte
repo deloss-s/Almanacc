@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, listWidth } from '../lib/app.svelte'
+  import { app, hasDrawer, listWidth } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
@@ -19,26 +19,40 @@
     () => (mail.open = undefined),
   )
 
+  backCloses(
+    () => mail.full && mail.open !== undefined,
+    () => (mail.full = false),
+  )
+  $effect(() => {
+    if (!mail.open) mail.full = false
+  })
+
+  const full = $derived(mail.full && mail.open !== undefined)
   /** Reading takes the whole width when the list and the message do not fit together. */
-  const reading = $derived(app.medium && mail.open !== undefined)
+  const reading = $derived((app.medium || full) && mail.open !== undefined)
+  /** On a touch screen the message uses the height beside the search field, too. */
+  const tall = $derived(hasDrawer() && !app.medium)
 </script>
 
-<MailPanel />
-<main class="section">
-  {#if !(app.narrow && reading)}
-    <div class="topbar">
-      <SearchBar label={t('mail.search')} hint={t('mail.searchHint')} value={mail.query} oninput={search} />
-    </div>
-  {/if}
+{#snippet searchBar()}
+  <div class="topbar">
+    <SearchBar label={t('mail.search')} hint={t('mail.searchHint')} value={mail.query} oninput={search} />
+  </div>
+{/snippet}
+
+{#if !full}<MailPanel />{/if}
+<main class={['section', { full }]}>
+  {#if !tall && !(reading && (full || hasDrawer()))}{@render searchBar()}{/if}
   <div class="content">
     <!-- The list stays in the page while a message covers it, so that its position is kept. -->
     <div
       class={['list', { hidden: reading }]}
       style:width={listWidth()}
     >
-      <MessageList />
+      {#if tall}{@render searchBar()}{/if}
+      <div class="messages"><MessageList /></div>
     </div>
-    {#if !app.medium}
+    {#if !app.medium && !full}
       <Resizer label={t('panel.resize')} bind:value={app.prefs.listWidth} min={320} max={640} />
     {/if}
     {#if mail.open}
@@ -56,9 +70,20 @@
 </main>
 
 <style>
+  .full {
+    padding-left: 10px;
+  }
+
   .list {
+    display: flex;
     flex: none;
+    flex-direction: column;
     min-width: 0;
+  }
+
+  .messages {
+    flex: 1;
+    min-height: 0;
   }
 
   .hidden {

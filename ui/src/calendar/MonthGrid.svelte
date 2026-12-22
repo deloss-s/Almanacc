@@ -19,16 +19,19 @@
 
   let { days }: { days: Date[] } = $props()
 
-  /** Chips are 21 px high with a gap of 2 px; the day number and the padding take 34 px. */
+  /** Chips are 22 px high with a gap of 2 px; the day number and the padding take 34 px. */
   let height = $state(0)
-  const room = $derived(Math.max(0, Math.floor((height / 6 - 34) / 23)))
+  const room = $derived(Math.max(0, Math.floor((height / 6 - 34) / 24)))
 
   let grid = $state<HTMLDivElement>()
   let drag = $state<{ event: CalendarEvent; from: number; to: number }>()
 
   const cells = $derived(
     days.map((day) => {
-      const events = calendar.events.filter((event) => isOn(event, day))
+      // Events of whole days first, so that a long one stays in one line.
+      const events = calendar.events
+        .filter((event) => isOn(event, day))
+        .sort((a, b) => a.time.kind.localeCompare(b.time.kind))
       const tasks = app.prefs.tasksInCalendar ? tasksOn(toIso(day)) : []
       const total = events.length + tasks.length
       // The line "more" takes the place of one chip.
@@ -148,10 +151,12 @@
   }
 
   .weekdays {
-    padding-bottom: 6px;
+    padding: 10px 0 6px;
     color: var(--text-2);
-    font-size: 12px;
+    font-weight: 550;
+    font-size: 11px;
     text-align: center;
+    text-transform: uppercase;
   }
 
   .grid {
@@ -221,7 +226,8 @@
       padding: 4px 1px;
     }
 
-    .cell :global(.chip .dot) {
+    .cell :global(.chip .dot),
+    .cell :global(.chip .time) {
       display: none;
     }
 

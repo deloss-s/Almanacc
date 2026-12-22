@@ -8,6 +8,8 @@ export const contacts = $state({
   lists: [] as api.ContactList[],
   items: [] as api.Contact[],
   query: "",
+  /** The list that is shown alone. */
+  only: undefined as number | undefined,
   /** The contact on the screen. */
   open: undefined as number | undefined,
   editing: undefined as api.Contact | undefined,
@@ -20,6 +22,8 @@ export async function refreshContacts() {
   ]);
   contacts.lists = lists;
   contacts.items = items;
+  if (!lists.some((list) => list.id === contacts.only && list.visible))
+    contacts.only = undefined;
   if (!items.some((item) => item.id === contacts.open))
     contacts.open = undefined;
 }
@@ -27,7 +31,11 @@ export async function refreshContacts() {
 /** What the list shows, by letter. */
 export const shownContacts = () =>
   byLetter(
-    contacts.items.filter((item) => matches(item, contacts.query.trim())),
+    contacts.items.filter(
+      (item) =>
+        (contacts.only === undefined || item.lists.includes(contacts.only)) &&
+        matches(item, contacts.query.trim()),
+    ),
   );
 
 /** Opens the next or previous contact. */
@@ -42,7 +50,9 @@ const editable = () => contacts.lists.filter((list) => !list.readOnly);
 
 /** An empty contact, or `undefined` if there is no list for it. */
 export function newContact(
-  list = editable().find((item) => item.visible) ?? editable()[0],
+  list = editable().find((item) => item.id === contacts.only) ??
+    editable().find((item) => item.visible) ??
+    editable()[0],
 ): api.Contact | undefined {
   if (!list) return undefined;
   return {

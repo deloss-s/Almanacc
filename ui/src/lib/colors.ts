@@ -17,6 +17,17 @@ export const COLORS = [
   "#546e7a",
 ];
 
+/** White or black, whichever is easier to read on a color. White wins when both are fine. */
+export function textOn(color: string): string {
+  const value = parseInt(color.slice(1), 16);
+  const [red, green, blue] = [value >> 16, value >> 8, value].map((part) => {
+    const share = (part & 255) / 255;
+    return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  return 1.05 / (luminance + 0.05) >= 3 ? "#ffffff" : "#1f1f1f";
+}
+
 /** Hue in degrees, the others in percent. */
 export interface Hsv {
   hue: number;

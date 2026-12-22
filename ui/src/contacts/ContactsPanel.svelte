@@ -1,82 +1,22 @@
 <script lang="ts">
-  import * as api from '../lib/api'
+  import type * as api from '../lib/api'
   import { lacks } from '../lib/accounts'
-  import { accountTitle, app, attempt, hasDrawer } from '../lib/app.svelte'
+  import { app, hasDrawer } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
-  import Menu, { type MenuItem, type MenuState } from '../lib/Menu.svelte'
   import AccountGroup from '../shell/AccountGroup.svelte'
-  import CollectionDialog, { type CollectionTask } from '../shell/CollectionDialog.svelte'
+  import ManageButton from '../shell/ManageButton.svelte'
   import SidePanel from '../shell/SidePanel.svelte'
-  import {
-    contacts,
-    editContact,
-    exportContacts,
-    importContacts,
-    newContact,
-    refreshContacts,
-  } from './contacts.svelte'
+  import { contacts, editContact, newContact } from './contacts.svelte'
 
-  let menu = $state<MenuState>()
-  let task = $state<CollectionTask>()
-
-  const toggle = (id: number, visible: boolean) =>
-    attempt(async () => {
-      await api.setContactListVisible(id, visible)
-      await refreshContacts()
-    })
+  function show(listId?: number) {
+    contacts.only = listId
+    app.drawerOpen = false
+  }
 
   const listsOf = (account: api.Account) =>
-    contacts.lists.filter((list) => list.accountId === account.id)
+    contacts.lists.filter((list) => list.accountId === account.id && list.visible)
 
-  function openMenu(event: MouseEvent, account: api.Account, item?: api.ContactList) {
-    event.preventDefault()
-    const start = (kind: CollectionTask['kind'], list?: api.ContactList) => () =>
-      (task = { kind, account, of: 'contactList', item: list })
-    const items: MenuItem[] = []
-    if (item && !item.isMain && !item.readOnly)
-      items.push({ icon: 'edit', label: t('contactList.edit'), run: start('edit', item) })
-    if (account.contacts === true)
-      items.push({ icon: 'add', label: t('contactList.create'), run: start('create') })
-    const { clientX: x, clientY: y } = event
-    // Without a label, contacts of an account go to its main list. Address books have none.
-    const own = (item ? [item] : listsOf(account)).filter((list) => !list.readOnly)
-    const main = own.find((list) => list.isMain)
-    const targets = main ? [main] : own
-    const [first] = targets
-    if (first)
-      items.push({
-        icon: 'upload',
-        label: t('contacts.import'),
-        run: () => {
-          if (targets.length === 1) return importContacts(first)
-          menu = {
-            x,
-            y,
-            items: targets.map((list) => ({
-              icon: 'contacts',
-              label: t('contacts.importTo', { name: list.name }),
-              run: () => importContacts(list),
-            })),
-          }
-        },
-      })
-    if (item || listsOf(account).length > 0)
-      items.push({
-        icon: 'download',
-        label: t(item ? 'contacts.export' : 'contacts.exportAll'),
-        run: () => exportContacts(account.id, item, item?.name ?? accountTitle(account)),
-      })
-    if (!item)
-      items.push({
-        icon: 'settings',
-        label: t('account.settings'),
-        run: () => (app.accountOpen = { account }),
-      })
-    else if (!item.isMain && !item.readOnly)
-      items.push({ icon: 'trash', label: t('contactList.delete'), run: start('delete', item) })
-    menu = { x: event.clientX, y: event.clientY, items }
-  }
 </script>
 
 <SidePanel label={t('contacts.lists')}>
@@ -87,62 +27,46 @@
     </button>
   {/if}
   <div class="accounts">
+    <button
+      type="button"
+      class="nav-item"
+      aria-current={contacts.only === undefined ? 'true' : undefined}
+      onclick={() => show()}
+    >
+      <Icon name="contacts" size={20} />
+      <span class="label">{t('contacts.all')}</span>
+    </button>
     {#each app.accounts.filter((item) => item.contacts === true || lacks(item, 'contacts')) as account (account.id)}
       <AccountGroup
         {account}
         bind:closed={app.prefs.closedInContacts}
-        oncontextmenu={(event) => openMenu(event, account)}
       >
         {#each listsOf(account) as list (list.id)}
-          <label class="nav-item" oncontextmenu={(event) => openMenu(event, account, list)}>
-            <input
-              type="checkbox"
-              class="checkbox"
-              style:--color={account.color}
-              checked={list.visible}
-              onchange={(event) => toggle(list.id, event.currentTarget.checked)}
-            />
+          <button
+            type="button"
+            class="nav-item"
+            aria-current={contacts.only === list.id ? 'true' : undefined}
+            onclick={() => show(list.id)}
+          >
+            <Icon name="people" size={20} />
             <span class="label">{list.name}</span>
-            {#if list.readOnly}
-              <span class="lock" role="img" aria-label={t('calendar.readOnly')} title={t('calendar.readOnly')}>
-                <Icon name="lock" size={16} />
-              </span>
-            {/if}
-          </label>
+          </button>
         {/each}
         {#if account.contacts === null}
           <p>{t('contacts.notAllowed')}</p>
           <button type="button" class="button text" onclick={() => (app.accountOpen = { account })}
             >{t('tasks.allow')}</button
           >
-        {:else if listsOf(account).length === 0}
-          <button
-            type="button"
-            class="button text"
-            onclick={() => (task = { kind: 'create', account, of: 'contactList' })}
-            >{t('contactList.create')}</button
-          >
         {/if}
       </AccountGroup>
     {/each}
   </div>
+  <ManageButton />
 </SidePanel>
-
-{#if menu}<Menu {menu} onclose={() => (menu = undefined)} />{/if}
-{#if task}<CollectionDialog {task} onclose={() => (task = undefined)} />{/if}
 
 <style>
   .accounts {
     margin-top: 16px;
-  }
-
-  label {
-    flex: none;
-    cursor: pointer;
-  }
-
-  .lock {
-    color: var(--text-3);
   }
 
   p {

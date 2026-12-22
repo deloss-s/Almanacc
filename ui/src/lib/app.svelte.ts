@@ -31,6 +31,9 @@ const defaults = {
   closedInMail: [] as string[],
   closedInCalendar: [] as string[],
   closedInContacts: [] as string[],
+  closedInTasks: [] as string[],
+  /** Task lists whose cards are folded up. */
+  closedLists: [] as number[],
 };
 
 interface Snackbar {
@@ -82,7 +85,7 @@ dark.addEventListener("change", (event) => (app.systemDark = event.matches));
 
 /** The side panel opens over the content instead of beside it. */
 export const hasDrawer = () => app.narrow || app.touch;
-/** The tasks have a screen of their own instead of a place beside the calendar. */
+/** There is no room for the tasks beside the calendar. */
 export const tasksApart = () => app.narrow || (app.touch && app.medium);
 /** The width of a list beside what is open. It leaves room on a foldable phone. */
 export const listWidth = () =>
@@ -195,9 +198,7 @@ export function problemText(problem: string, kind: string): string {
 }
 
 export const mailAccounts = () => accountsWith(app.accounts, "mail");
-/** The accounts with something for the calendar, be it only tasks. */
-export const calendarAccounts = () =>
-  app.accounts.filter((item) => item.calendar === true || item.tasks === true);
+export const calendarAccounts = () => accountsWith(app.accounts, "calendar");
 
 export const sections = () => sectionsFor(app.accounts);
 
@@ -206,13 +207,11 @@ export function currentSection(): Section {
   const { section } = app.prefs;
   const available = sections();
   if (section === "accounts") return section;
-  // The tasks have a screen of their own only on a phone.
-  if (section === "tasks" && available.tasks)
-    return tasksApart() ? section : "calendar";
-  if (section !== "tasks" && available[section]) return section;
+  if (available[section]) return section;
   if (available.mail) return "mail";
   if (available.calendar) return "calendar";
-  return available.contacts ? "contacts" : "accounts";
+  if (available.contacts) return "contacts";
+  return available.tasks ? "tasks" : "accounts";
 }
 
 export const account = (id: number) =>

@@ -6,6 +6,8 @@ export const tasks = $state({
   lists: [] as api.TaskList[],
   items: [] as api.Task[],
   editing: undefined as api.Task | undefined,
+  /** The list that the tasks screen shows alone. */
+  only: undefined as number | undefined,
 });
 
 export async function refreshTasks() {
@@ -41,6 +43,17 @@ export function newTask(listId: number, title: string): api.Task {
     dueDate: null,
     completed: false,
   };
+}
+
+/** Opens the editor with an empty task. */
+export function createTask(dueDate: string | null = null) {
+  const visible = tasks.lists.filter((list) => list.visible);
+  const list =
+    visible.find((item) => item.id === tasks.only) ??
+    visible[0] ??
+    tasks.lists[0];
+  if (list) tasks.editing = { ...newTask(list.id, ""), dueDate };
+  else showSnackbar({ text: t("tasks.noLists") });
 }
 
 export async function removeTask(task: api.Task) {

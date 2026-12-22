@@ -42,6 +42,8 @@ export const mail = $state({
   loading: true,
   checked: [] as string[],
   open: undefined as api.Conversation | undefined,
+  /** The open thread hides everything around it. */
+  full: false,
   /** The expanded message of the open thread. */
   message: undefined as api.Message | undefined,
   unread: [] as api.UnreadCount[],
