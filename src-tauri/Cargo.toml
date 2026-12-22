@@ -10,7 +10,7 @@ name = "almanacc_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
-# Replaces the app with the hostile mail test. See docs/html-mail.md.
+# Replaces the app with the hostile mail test. See notes/html-mail.md.
 mail-probe = []
 
 [dependencies]

@@ -24,7 +24,7 @@
         <button onclick={() => (showImages = true)}>{t('message.showImages')}</button>
       </p>
     {/if}
-    <!-- No scripts, forms or same-origin access. See docs/html-mail.md. -->
+    <!-- No scripts, forms or same-origin access. See notes/html-mail.md. -->
     <iframe
       title={t('message.body')}
       src={url}
