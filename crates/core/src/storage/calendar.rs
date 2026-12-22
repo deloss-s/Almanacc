@@ -36,10 +36,40 @@ impl Database {
         Ok(connection.last_insert_rowid())
     }
 
+    /// The account of a calendar and the server's name of it, if it is on a server.
+    pub fn calendar_place(&self, id: i64) -> Result<(i64, Option<String>)> {
+        self.lock()
+            .query_row(
+                "SELECT account_id, remote_id FROM calendars WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)
+    }
+
+    pub fn rename_calendar(&self, id: i64, name: &str) -> Result<()> {
+        self.lock().execute(
+            "UPDATE calendars SET name = ?2 WHERE id = ?1",
+            params![id, name],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a calendar from this device, with its events.
+    pub fn remove_calendar(&self, id: i64) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM calendars WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn calendars(&self) -> Result<Vec<Calendar>> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT id, account_id, name, color, visible, read_only FROM calendars
+            "SELECT id, account_id, name, coalesce(own_color, color), visible, read_only,
+                    own_color IS NOT NULL,
+                    coalesce(remote_id = (SELECT address FROM accounts WHERE id = account_id), 0)
+             FROM calendars
              WHERE account_id IN (SELECT id FROM accounts WHERE calendar)
              ORDER BY account_id, id",
         )?;
@@ -51,9 +81,28 @@ impl Database {
                 color: row.get(3)?,
                 visible: row.get(4)?,
                 read_only: row.get(5)?,
+                own_color: row.get(6)?,
+                is_main: row.get(7)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Gives a calendar a color of its own on this device, or `None` for the original one.
+    pub fn set_calendar_color(&self, id: i64, color: Option<&str>) -> Result<()> {
+        let is_color = |color: &str| {
+            color.len() == 7
+                && color.starts_with('#')
+                && color[1..].bytes().all(|digit| digit.is_ascii_hexdigit())
+        };
+        if color.is_some_and(|color| !is_color(color)) {
+            return Err(Error::Invalid("this is not a color"));
+        }
+        self.lock().execute(
+            "UPDATE calendars SET own_color = ?2 WHERE id = ?1",
+            params![id, color],
+        )?;
+        Ok(())
     }
 
     pub fn set_calendar_visible(&self, id: i64, visible: bool) -> Result<()> {
@@ -297,6 +346,24 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(database.events((100, 200), DATES).unwrap().len(), 3);
+        let color = |database: &Database| {
+            let found = database.calendars().unwrap();
+            let found = found
+                .into_iter()
+                .find(|found| found.id == calendar)
+                .unwrap();
+            (found.color, found.own_color)
+        };
+        let original = color(&database);
+        assert!(!original.1);
+        database
+            .set_calendar_color(calendar, Some("#12ab34"))
+            .unwrap();
+        assert_eq!(color(&database), ("#12ab34".into(), true));
+        assert!(database.set_calendar_color(calendar, Some("red")).is_err());
+        database.set_calendar_color(calendar, None).unwrap();
+        assert_eq!(color(&database), original);
+
         database.set_calendar_visible(calendar, false).unwrap();
         assert!(database.events((100, 200), DATES).unwrap().is_empty());
     }

@@ -8,7 +8,7 @@
   import { dateGroup, t } from '../lib/i18n'
   import { rowAt, rowOffsets } from '../lib/layout'
   import Menu, { type MenuState } from '../lib/Menu.svelte'
-  import { moveTargets, threadActions } from './actions'
+  import { moveTargets, threadActions, threadMenu } from './actions'
   import { key, loadMore, mail, placeName, refresh } from './mail.svelte'
   import MessageRow from './MessageRow.svelte'
 
@@ -77,7 +77,11 @@
       return
     }
     const threads = mail.checked.includes(id) ? checked : [thread]
-    menu = { x: event.clientX, y: event.clientY, items: threadActions(threads) }
+    const at = { x: event.clientX, y: event.clientY }
+    menu = {
+      ...at,
+      items: threadMenu(threads, () => (menu = { ...at, items: moveTargets(threads) })),
+    }
   }
 
   function openMove(event: MouseEvent) {
@@ -196,7 +200,9 @@
   </div>
 </section>
 
-{#if menu}<Menu {menu} onclose={() => (menu = undefined)} />{/if}
+{#key menu}
+  {#if menu}<Menu {menu} onclose={() => (menu = undefined)} />{/if}
+{/key}
 
 <style>
   .list {

@@ -10,7 +10,10 @@ use std::{
 
 use almanacc_core::{
     Error, Result,
-    model::{Calendar, Draft, Event as Appointment, EventTime, MailChange, Task, ThreadRef},
+    model::{
+        Calendar, CollectionChange, Draft, Event as Appointment, EventTime, FolderChange,
+        MailChange, Task, ThreadRef,
+    },
     storage::Database,
     sync::now,
 };
@@ -260,6 +263,105 @@ async fn mail_goes_both_ways() {
         app.subjects("inbox"),
         ["Ancient", "First", "Missed", "News"]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folders_are_labels() {
+    let google = Google::start(0).await;
+    {
+        let mut state = google.state();
+        state.labels.insert("Label_1".into(), "Work".into());
+        state.labels.insert("Label_2".into(), "Work/Old".into());
+        state.labels.insert("Label_3".into(), "Workshop".into());
+        state.put_letter(&["Label_1"], &letter(1, "Plan"), now() - 300);
+        state.put_letter(&["Label_2"], &letter(2, "Report"), now() - 200);
+    }
+    let app = App::start(&google).await;
+    let folders = || -> Vec<String> {
+        let folders = app.database().folders().unwrap();
+        folders.into_iter().map(|folder| folder.name).collect()
+    };
+    let change = |change| app.hub.change_folder(app.account, change);
+    let create = |name: &str| FolderChange::Create { name: name.into() };
+
+    change(create(" Trips / Rome ")).await.unwrap();
+    assert_eq!(folders(), ["Trips/Rome", "Work", "Work/Old", "Workshop"]);
+    assert!(change(create("work")).await.is_err());
+    assert!(change(create("Trips//Paris")).await.is_err());
+
+    let rename = FolderChange::Rename {
+        name: "Work".into(),
+        to: "Job".into(),
+    };
+    change(rename).await.unwrap();
+    assert_eq!(folders(), ["Job", "Job/Old", "Trips/Rome", "Workshop"]);
+    assert_eq!(app.subjects("folder:Job"), ["Plan"]);
+    assert_eq!(app.subjects("folder:Job/Old"), ["Report"]);
+
+    let delete = FolderChange::Delete { name: "Job".into() };
+    change(delete.clone()).await.unwrap();
+    assert_eq!(folders(), ["Job/Old", "Trips/Rome", "Workshop"]);
+    app.sync().await;
+    assert_eq!(app.subjects("archive"), ["Plan"]);
+    assert_eq!(google.state().letters.len(), 2);
+    assert!(change(delete).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn calendars_and_lists_are_managed() {
+    let google = Google::start(0).await;
+    let app = App::start(&google).await;
+    let calendars = || app.database().calendars().unwrap();
+    let find = |name: &str| calendars().into_iter().find(|c| c.name == name);
+    let change = |change| app.hub.change_calendar(app.account, change);
+    let create = |name: &str| CollectionChange::Create {
+        name: name.into(),
+        color: Some("#d93025".into()),
+    };
+    let rename = |id, name: &str| CollectionChange::Rename {
+        id,
+        name: name.into(),
+    };
+    change(create("Trips")).await.unwrap();
+    app.sync().await;
+    let trips = find("Trips").unwrap();
+    // The chosen color stays, whatever Google picks.
+    assert_eq!((trips.color.as_str(), trips.own_color), ("#d93025", true));
+    change(rename(trips.id, "Travel")).await.unwrap();
+    // A calendar of somebody else gets another name only for the user.
+    change(rename(find("Work").unwrap().id, "Job"))
+        .await
+        .unwrap();
+    app.sync().await;
+    assert!(find("Travel").is_some() && find("Job").is_some());
+    let on_google = |id: &str| {
+        let state = google.state();
+        state.calendars.iter().find(|c| c["id"] == id).cloned()
+    };
+    assert_eq!(on_google("work@example.com").unwrap()["summary"], "Work");
+
+    let main = find("Mia").unwrap();
+    assert!(main.is_main);
+    let delete = |id| CollectionChange::Delete { id };
+    assert!(change(delete(main.id)).await.is_err());
+    change(delete(trips.id)).await.unwrap();
+    change(delete(find("Job").unwrap().id)).await.unwrap();
+    app.sync().await;
+    assert_eq!(calendars().len(), 2);
+    assert_eq!(google.state().calendars.len(), 2);
+
+    let lists = || app.database().task_lists().unwrap();
+    let change = |change| app.hub.change_task_list(app.account, change);
+    change(create("Books")).await.unwrap();
+    change(rename(lists()[1].id, "Food")).await.unwrap();
+    app.sync().await;
+    let names: Vec<_> = lists().into_iter().map(|list| list.name).collect();
+    assert_eq!(names, ["My Tasks", "Food", "Books"]);
+    assert!(change(delete(lists()[0].id)).await.is_err());
+    change(delete(lists()[1].id)).await.unwrap();
+    app.sync().await;
+    assert_eq!(lists().len(), 2);
+    assert_eq!(google.state().task_lists.len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

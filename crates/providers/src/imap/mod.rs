@@ -11,7 +11,7 @@ use std::{
 
 use almanacc_core::{
     Error, Result, mime,
-    model::{MailSettings, Message, NewMessage, mailbox},
+    model::{FolderChange, MailSettings, Message, NewMessage, mailbox},
     outbox::Outgoing,
     provider::{MailCapabilities, MailProvider, Place, Synced},
     query::Term,
@@ -30,7 +30,7 @@ use tokio::{
     time::timeout,
 };
 
-use self::session::{Connection, decode_name, is_usable, quote};
+use self::session::{Connection, decode_name, encode_name, is_usable, quote};
 use crate::{smtp, tls::ANSWER_TIMEOUT};
 
 /// How much of each message is downloaded at first. This is enough for almost every text.
@@ -389,6 +389,125 @@ impl ImapMail {
             .ok_or_else(|| Error::Refused(format!("the server has no folder “{name}”")))
     }
 
+    /// Runs a command that changes the list of folders. No folder that it may concern is open then.
+    async fn with_folders<T>(
+        &self,
+        action: impl AsyncFnOnce(&mut Connection) -> async_imap::error::Result<T>,
+    ) -> Result<T> {
+        let mut borrowed = self.borrow().await?;
+        let result = async {
+            borrowed.connection.select("INBOX").await?;
+            let result = action(&mut borrowed.connection).await;
+            result.map_err(|error| borrowed.connection.failure(error))
+        }
+        .await;
+        borrowed.finish(result)
+    }
+
+    /// What the server puts between the levels of a name.
+    async fn delimiter(&self) -> Result<Option<String>> {
+        self.with_folders(async |connection| {
+            let stream = connection.session.list(Some(""), Some("INBOX")).await?;
+            let names: Vec<_> = stream.try_collect().await?;
+            let delimiter = names.first().and_then(|name| name.delimiter());
+            Ok(delimiter.map(str::to_owned))
+        })
+        .await
+    }
+
+    async fn create_folder(&self, name: &str) -> Result<()> {
+        let delimiter = self.delimiter().await?.unwrap_or_default();
+        let path = path_of(name, &delimiter)?;
+        self.with_folders(async |connection| {
+            let session = &mut connection.session;
+            let path = match session.create(&path).await {
+                // Servers that keep everything below the inbox refuse other names.
+                Err(async_imap::error::Error::No(reason)) => {
+                    let nested = format!("INBOX{delimiter}{path}");
+                    let result = session.create(&nested).await;
+                    // The first answer says more about the name that the user has entered.
+                    result.map_err(|_| async_imap::error::Error::No(reason))?;
+                    nested
+                }
+                result => {
+                    result?;
+                    path
+                }
+            };
+            // Other apps may show only these. It is no harm if the server does not want it.
+            let _ = session.subscribe(&path).await;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn rename_folder(
+        &self,
+        database: &Database,
+        account_id: i64,
+        folders: &[RemoteFolder],
+        path: &str,
+        to: &str,
+    ) -> Result<()> {
+        let delimiter = self.delimiter().await?.unwrap_or_default();
+        let mut new = path_of(to, &delimiter)?;
+        // The name on the screen leaves out that the folder is below the inbox.
+        let inbox = format!("INBOX{delimiter}");
+        let start = path.get(..inbox.len());
+        if let Some(start) = start.filter(|start| start.eq_ignore_ascii_case(&inbox)) {
+            new = format!("{start}{new}");
+        }
+        self.with_folders(async |connection| {
+            connection.session.rename(path, &new).await?;
+            let _ = connection.session.unsubscribe(path).await;
+            let _ = connection.session.subscribe(&new).await;
+            Ok(())
+        })
+        .await?;
+        let renamed: Vec<_> = folders
+            .iter()
+            .filter_map(|folder| {
+                let rest = folder.path.strip_prefix(path)?;
+                let is_inside = !delimiter.is_empty() && rest.starts_with(&delimiter);
+                (rest.is_empty() || is_inside).then(|| {
+                    let path = format!("{new}{rest}");
+                    let title = title(&decode_name(&path), Some(&delimiter));
+                    let place = format!("{}{title}", mailbox::FOLDER);
+                    (folder.path.clone(), path, place)
+                })
+            })
+            .collect();
+        database.rename_remote_folders(account_id, &renamed)
+    }
+
+    /// Deletes a folder after its mail was copied to the trash.
+    async fn delete_folder(&self, database: &Database, account_id: i64, path: &str) -> Result<()> {
+        let trash = self.path(database, account_id, mailbox::TRASH).await?;
+        let all = self.find_uids(path, "ALL").await?;
+        if !all.is_empty() {
+            let mut borrowed = self.borrow().await?;
+            let result = async {
+                borrowed.connection.select(path).await?;
+                let copied = borrowed.connection.session.uid_copy("1:*", &trash).await;
+                copied.map_err(|error| borrowed.connection.failure(error))
+            }
+            .await;
+            borrowed.finish(result)?;
+        }
+        // Mail that has come in the meantime is not in the trash.
+        if self.find_uids(path, "ALL").await? != all {
+            return Err(Error::Provider(
+                "new mail has just arrived in this folder. Try again".into(),
+            ));
+        }
+        self.with_folders(async |connection| {
+            connection.session.delete(path).await?;
+            let _ = connection.session.unsubscribe(path).await;
+            Ok(())
+        })
+        .await
+    }
+
     async fn find_in(&self, path: &str, message_id: &str) -> Result<Option<Place>> {
         let safe = !message_id.is_empty()
             && message_id
@@ -455,6 +574,35 @@ impl MailProvider for ImapMail {
             server_search: true,
             older_messages: true,
         }
+    }
+
+    async fn change_folder(
+        &self,
+        database: &Database,
+        account_id: i64,
+        change: &FolderChange,
+    ) -> Result<()> {
+        self.list_folders(database, account_id).await?;
+        let folders = database.remote_folders(account_id)?;
+        let path = |name: &str| {
+            let place = format!("{}{name}", mailbox::FOLDER);
+            let found = folders.iter().find(|folder| folder.mailbox == place);
+            found
+                .map(|folder| folder.path.clone())
+                .ok_or_else(|| Error::Refused("the folder does not exist any more".into()))
+        };
+        match change {
+            FolderChange::Create { name } => self.create_folder(name).await?,
+            FolderChange::Rename { name, to } => {
+                self.rename_folder(database, account_id, &folders, &path(name)?, to)
+                    .await?;
+            }
+            FolderChange::Delete { name } => {
+                self.delete_folder(database, account_id, &path(name)?)
+                    .await?;
+            }
+        }
+        self.list_folders(database, account_id).await
     }
 
     async fn sync(
@@ -714,6 +862,21 @@ impl MailProvider for ImapMail {
     }
 }
 
+/// The server's name for a folder that the user has named, with `/` between its levels.
+fn path_of(name: &str, delimiter: &str) -> Result<String> {
+    if delimiter != "/" {
+        if !delimiter.is_empty() && name.contains(delimiter) {
+            return Err(Error::Refused(format!(
+                "folder names on this server cannot contain “{delimiter}”"
+            )));
+        }
+        if delimiter.is_empty() && name.contains('/') {
+            return Err(Error::Invalid("this server has no folders inside folders"));
+        }
+    }
+    Ok(encode_name(&name.replace('/', delimiter)))
+}
+
 struct Marks {
     unread: bool,
     starred: bool,
@@ -782,8 +945,29 @@ async fn list(connection: &mut Connection) -> Result<Vec<(String, String)>> {
     }
     .await;
     let names = names.map_err(|error| connection.failure(error))?;
+    // Dovecot goes on listing a deleted folder for as long as there are folders inside it.
+    let mut ghosts = Vec::new();
+    for name in &names {
+        let has_inner = name.attributes().iter().any(|attribute| {
+            matches!(attribute, NameAttribute::Extension(other)
+                if other.eq_ignore_ascii_case("\\HasChildren"))
+        });
+        if !has_inner || name.attributes().contains(&NameAttribute::NoSelect) {
+            continue;
+        }
+        match connection.status(name.name()).await {
+            Err(Error::Provider(reason) | Error::Refused(reason))
+                if reason.contains("NONEXISTENT") =>
+            {
+                ghosts.push(name.name());
+            }
+            Err(error @ Error::Offline(_)) => return Err(error),
+            _ => {}
+        }
+    }
     let folders: Vec<_> = names
         .iter()
+        .filter(|name| !ghosts.contains(&name.name()))
         .filter(|name| {
             !name.attributes().iter().any(|attribute| {
                 // `All` repeats the messages of the other folders.

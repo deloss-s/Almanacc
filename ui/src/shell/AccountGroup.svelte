@@ -10,10 +10,12 @@
     closed: string[]
     /** What the title shows at its end. */
     end?: Snippet<[open: boolean]>
+    /** A right click, a tap with two fingers or a long press on the title. */
+    oncontextmenu?: (event: MouseEvent) => void
     children: Snippet
   }
 
-  let { account, closed = $bindable(), end, children }: Props = $props()
+  let { account, closed = $bindable(), end, oncontextmenu, children }: Props = $props()
 
   const open = $derived(!closed.includes(account.address))
   const id = $props.id()
@@ -34,6 +36,7 @@
       aria-expanded={open}
       aria-controls="{id}-content"
       onclick={toggle}
+      {oncontextmenu}
     >
       <span class={['arrow', { open }]}><Icon name="right" size={20} /></span>
       <span class="dot" style:background={account.color}></span>

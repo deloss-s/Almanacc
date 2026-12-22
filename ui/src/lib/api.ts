@@ -41,6 +41,8 @@ export interface Server {
 }
 
 export interface MailSettings {
+  /** The address of a CalDAV server. */
+  url: string;
   login: string;
   incoming: Server;
   outgoing: Server;
@@ -191,6 +193,10 @@ export interface Calendar {
   accountId: number;
   name: string;
   color: string;
+  /** The user has chosen the color. */
+  ownColor: boolean;
+  /** The calendar of the account itself, which cannot be deleted. */
+  isMain: boolean;
   visible: boolean;
   readOnly: boolean;
 }
@@ -322,6 +328,12 @@ export const attachFile = (name: string, content: Uint8Array) =>
   invoke<Attachment>("attach_file", content, {
     headers: { name: encodeURIComponent(name) },
   });
+export type FolderChange =
+  | { kind: "create"; name: string }
+  | { kind: "rename"; name: string; to: string }
+  | { kind: "delete"; name: string };
+export const changeFolder = (accountId: number, change: FolderChange) =>
+  invoke("change_folder", { accountId, change });
 export const fetchMessage = (id: number) => invoke("fetch_message", { id });
 export const saveAttachment = (message: number, index: number) =>
   invoke<string>("save_attachment", { message, index });
@@ -335,6 +347,18 @@ export const contacts = (text: string, limit: number) =>
 export const calendars = () => invoke<Calendar[]>("calendars");
 export const setCalendarVisible = (id: number, visible: boolean) =>
   invoke("set_calendar_visible", { id, visible });
+/** `null` brings the original color back. */
+export const setCalendarColor = (id: number, color: string | null) =>
+  invoke("set_calendar_color", { id, color });
+/** What to do with a whole calendar or task list. The color is only for calendars. */
+export type CollectionChange =
+  | { kind: "create"; name: string; color: string | null }
+  | { kind: "rename"; id: number; name: string }
+  | { kind: "delete"; id: number };
+export const changeCalendar = (accountId: number, change: CollectionChange) =>
+  invoke("change_calendar", { accountId, change });
+export const changeTaskList = (accountId: number, change: CollectionChange) =>
+  invoke("change_task_list", { accountId, change });
 /** Shows or hides all calendars of an account at once. */
 export const setCalendarsVisible = (id: number, visible: boolean) =>
   invoke("set_calendars_visible", { id, visible });

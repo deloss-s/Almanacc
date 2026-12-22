@@ -98,9 +98,9 @@ Panel widths and collapsed states persist between launches.
 
 ### 4.3 Mail
 
-- **Section panel:** "Compose" button; each account as a collapsible group with its Inbox, Starred, Drafts, Sent, Archive, Spam, Trash, folders or labels and unread counts. Collapsed, only the list of accounts remains.
+- **Section panel:** "Compose" button; each account as a collapsible group with its Inbox, Starred, Drafts, Sent, Archive, Spam, Trash, folders or labels and unread counts. Collapsed, only the list of accounts remains. The context menu creates, renames and deletes folders.
 - **List:** conversations, virtualized, with sender, subject, snippet, date, attachment mark, star, unread state and account color. Date group headers. Compact and comfortable density.
-- **Reading pane:** right of the list on wide windows, full width on narrow ones. Older messages in a thread are collapsed.
+- **Reading pane:** right of the list on wide windows, full width on narrow ones. Older messages in a thread are collapsed, and every message can be.
 - **Actions:** archive, trash, spam, read/unread, star, move, label (where supported), reply, reply all, forward. Available through hover buttons, context menu, keyboard and multi-select.
 - **Undo** for archive, move and trash.
 - **Composer:** rich text, To/Cc/Bcc with suggestions from local mail history, sender account selector, signature per account, attachments by button, drag and drop, and paste, inline images, collapsed quoted text, autosaved drafts synced to the provider.
@@ -109,7 +109,8 @@ Panel widths and collapsed states persist between launches.
 
 ### 4.4 Calendar
 
-- **Section panel:** "New event" button, mini month, and calendars grouped by account with colors and checkboxes.
+- **Section panel:** "New event" button, mini month, and calendars grouped by account with checkboxes and colors that the user can change.
+- **Managing calendars:** create, rename and delete calendars of an account from the context menu.
 - **Views:** Day, Week, Month, Agenda. "Today" button and a current-time line.
 - **Editing:** click or drag to create, drag to move, drag edges to resize, quick popover, and a full editor.
 - **Event fields:** title, calendar, start, end, all-day, time zone, repeat, location, description, reminders, guests.
@@ -120,6 +121,7 @@ Panel widths and collapsed states persist between launches.
 ### 4.5 Tasks panel
 
 - Lists from every account that supports tasks, grouped by account. For CalDAV, each collection that supports `VTODO` is a list.
+- Create, rename and delete lists.
 - Add, edit, complete, reopen, delete, reorder where supported. Completed tasks are collapsed.
 - Fields: title, notes, due date, priority and subtasks where supported.
 - Hide fields that the provider does not support. For example, the Google Tasks API returns a due date without a time.

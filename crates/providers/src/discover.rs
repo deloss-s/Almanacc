@@ -28,6 +28,7 @@ pub fn icloud() -> MailSettings {
 /// usual port.
 pub async fn discover(address: &str) -> MailSettings {
     let mut settings = MailSettings {
+        url: String::new(),
         login: address.to_owned(),
         incoming: server("", 993, Security::Tls),
         outgoing: server("", 465, Security::Tls),
@@ -217,6 +218,7 @@ fn read_file(xml: &str, domain: &str, address: &str, user: &str) -> Option<MailS
     let (incoming, login) = find("incomingServer", "imap")?;
     let (outgoing, _) = find("outgoingServer", "smtp")?;
     Some(MailSettings {
+        url: String::new(),
         login: login.unwrap_or_else(|| address.to_owned()),
         incoming,
         outgoing,

@@ -48,6 +48,9 @@ pub struct State {
     pub events: BTreeMap<(String, String), (u64, Value)>,
     /// By list and identifier.
     pub tasks: BTreeMap<(String, String), Value>,
+    /// The user's list of calendars.
+    pub calendars: Vec<Value>,
+    pub task_lists: Vec<Value>,
     /// Sync tokens from before this are not accepted.
     pub tokens_from: u64,
     pub scopes: String,
@@ -181,6 +184,25 @@ impl State {
                 }
                 (200, json!({ "labels": labels }))
             }
+            ("POST", ["labels"]) | ("PATCH", ["labels", _]) => {
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                let name = body["name"].as_str().unwrap().to_owned();
+                if self.labels.values().any(|other| *other == name) {
+                    let error = json!({ "message": "Label name exists or conflicts" });
+                    return (409, json!({ "error": error }));
+                }
+                let new = || format!("Label_new_{name}");
+                let id = path.get(1).map_or_else(new, |id| (*id).to_owned());
+                self.labels.insert(id.clone(), name);
+                (200, json!({ "id": id }))
+            }
+            ("DELETE", ["labels", id]) => {
+                self.labels.remove(*id);
+                for letter in self.letters.values_mut() {
+                    letter.labels.retain(|label| label != id);
+                }
+                (204, Value::Null)
+            }
             ("GET", ["messages"]) => self.list(request),
             ("GET", ["messages", id]) => match self.letters.get(*id) {
                 Some(letter) => (200, show(id, letter, &request.query["format"])),
@@ -304,16 +326,36 @@ impl State {
         let path: Vec<_> = request.path.iter().map(String::as_str).collect();
         let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
         if path == ["users", "me", "calendarList"] {
-            let calendars = json!([
-                { "id": "holidays@example.com", "summary": "Holidays", "accessRole": "reader",
-                  "backgroundColor": "#8430ce", "selected": true },
-                { "id": ADDRESS, "summary": "Mia", "accessRole": "owner", "primary": true,
-                  "backgroundColor": "#188038", "selected": true,
-                  "defaultReminders": [{ "method": "popup", "minutes": 30 }] },
-                { "id": "work@example.com", "summary": "Work", "accessRole": "writer",
-                  "backgroundColor": "#e37400", "selected": true },
-            ]);
-            return (200, json!({ "items": calendars }));
+            return (200, json!({ "items": self.calendars }));
+        }
+        if let ["users", "me", "calendarList", id] | ["calendars", id] = path.as_slice() {
+            let Some(index) = self.calendars.iter().position(|entry| entry["id"] == *id) else {
+                return (404, json!({}));
+            };
+            // The calendar itself is only for its owner.
+            if path[0] == "calendars" && self.calendars[index]["accessRole"] != "owner" {
+                return (403, json!({}));
+            }
+            match request.method.as_str() {
+                "DELETE" => {
+                    self.calendars.remove(index);
+                    return (204, Value::Null);
+                }
+                "PATCH" => {
+                    for (name, value) in body.as_object().unwrap() {
+                        self.calendars[index][name] = value.clone();
+                    }
+                }
+                _ => {}
+            }
+            return (200, self.calendars[index].clone());
+        }
+        if path == ["calendars"] {
+            let id = format!("made{}@group.calendar.google.com", self.tick());
+            let entry = json!({ "id": id, "summary": body["summary"], "accessRole": "owner",
+                                "backgroundColor": "#8430ce", "selected": true });
+            self.calendars.push(entry.clone());
+            return (200, entry);
         }
         let ["calendars", calendar, "events", rest @ ..] = path.as_slice() else {
             panic!("{path:?}");
@@ -391,9 +433,27 @@ impl State {
         let path: Vec<_> = request.path.iter().map(String::as_str).collect();
         let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
         if path == ["users", "@me", "lists"] {
-            let lists = json!([{ "id": "list1", "title": "My Tasks" },
-                               { "id": "list2", "title": "Shopping" }]);
-            return (200, json!({ "items": lists }));
+            if request.method == "POST" {
+                let list = json!({ "id": format!("list{}", self.tick()), "title": body["title"] });
+                self.task_lists.push(list.clone());
+                return (200, list);
+            }
+            return (200, json!({ "items": self.task_lists }));
+        }
+        if let ["users", "@me", "lists", id] = path.as_slice() {
+            let id = if *id == "@default" { "list1" } else { *id };
+            let Some(index) = self.task_lists.iter().position(|list| list["id"] == id) else {
+                return (404, json!({}));
+            };
+            match request.method.as_str() {
+                "DELETE" => {
+                    self.task_lists.remove(index);
+                    return (204, Value::Null);
+                }
+                "PATCH" => self.task_lists[index]["title"] = body["title"].clone(),
+                _ => {}
+            }
+            return (200, self.task_lists[index].clone());
         }
         let ["lists", list, "tasks", rest @ ..] = path.as_slice() else {
             panic!("{path:?}");
@@ -494,6 +554,19 @@ impl Google {
         let state = Arc::new(Mutex::new(State {
             scopes: format!("openid email profile {MAIL} {CALENDAR} {TASKS}"),
             address: ADDRESS.into(),
+            calendars: vec![
+                json!({ "id": "holidays@example.com", "summary": "Holidays", "accessRole": "reader",
+                        "backgroundColor": "#8430ce", "selected": true }),
+                json!({ "id": ADDRESS, "summary": "Mia", "accessRole": "owner", "primary": true,
+                        "backgroundColor": "#188038", "selected": true,
+                        "defaultReminders": [{ "method": "popup", "minutes": 30 }] }),
+                json!({ "id": "work@example.com", "summary": "Work", "accessRole": "writer",
+                        "backgroundColor": "#e37400", "selected": true }),
+            ],
+            task_lists: vec![
+                json!({ "id": "list1", "title": "My Tasks" }),
+                json!({ "id": "list2", "title": "Shopping" }),
+            ],
             ..State::default()
         }));
         let shared = Arc::clone(&state);

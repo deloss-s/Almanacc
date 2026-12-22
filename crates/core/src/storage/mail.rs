@@ -8,8 +8,8 @@ use super::{
 use crate::{
     Error, Result,
     model::{
-        Attachment, AttachmentSource, Contact, Conversation, Draft, Folder, MailChange, Message,
-        MessageState, NewMessage, ThreadRef, Timestamp, UnreadCount, mailbox,
+        Attachment, AttachmentSource, Contact, Conversation, Draft, Folder, FolderChange,
+        MailChange, Message, MessageState, NewMessage, ThreadRef, Timestamp, UnreadCount, mailbox,
     },
     sanitize::{RemoteImages, plain_text, sanitize},
 };
@@ -90,6 +90,48 @@ impl Database {
             "INSERT INTO folders (account_id, name) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
             params![account_id, name],
         )?;
+        Ok(())
+    }
+
+    /// Changes a folder that exists only on this device.
+    pub fn change_local_folder(&self, account_id: i64, change: &FolderChange) -> Result<()> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        let place = |name: &str| format!("{}{name}", mailbox::FOLDER);
+        match change {
+            FolderChange::Create { name } => {
+                transaction.execute(
+                    "INSERT INTO folders (account_id, name) VALUES (?1, ?2)",
+                    params![account_id, name],
+                )?;
+            }
+            FolderChange::Rename { name, to } => {
+                for (table, column, old, new) in [
+                    ("folders", "name", name.clone(), to.clone()),
+                    ("messages", "mailbox", place(name), place(to)),
+                ] {
+                    transaction.execute(
+                        &format!(
+                            "UPDATE {table} SET {column} = ?3 || substr({column}, length(?2) + 1)
+                             WHERE account_id = ?1 AND ({column} = ?2
+                                 OR substr({column}, 1, length(?2) + 1) = ?2 || '/')"
+                        ),
+                        params![account_id, old, new],
+                    )?;
+                }
+            }
+            FolderChange::Delete { name } => {
+                transaction.execute(
+                    "DELETE FROM folders WHERE account_id = ?1 AND name = ?2",
+                    params![account_id, name],
+                )?;
+                transaction.execute(
+                    "UPDATE messages SET mailbox = ?3 WHERE account_id = ?1 AND mailbox = ?2",
+                    params![account_id, place(name), mailbox::TRASH],
+                )?;
+            }
+        }
+        transaction.commit()?;
         Ok(())
     }
 

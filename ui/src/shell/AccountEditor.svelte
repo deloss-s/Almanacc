@@ -2,6 +2,8 @@
   import { SERVICES, titleOf, type AccountKind, type Service } from '../lib/accounts'
   import * as api from '../lib/api'
   import { app, attempt, openSection, problemText, reload } from '../lib/app.svelte'
+  import ColorPicker from '../lib/ColorPicker.svelte'
+  import { COLORS } from '../lib/colors'
   import Dialog from '../lib/Dialog.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -11,7 +13,6 @@
 
   let { account, kind: firstKind }: { account?: api.Account; kind?: AccountKind } = $props()
 
-  const COLORS = ['#0b57d0', '#188038', '#e37400', '#b3261e', '#8430ce', '#00796b', '#c2185b']
   const DAYS: [number, MessageKey][] = [
     [30, 'account.month'],
     [90, 'account.quarter'],
@@ -42,16 +43,30 @@
   let removing = $state(false)
 
   // svelte-ignore state_referenced_locally
+  if (kind === 'caldav' && !account) settings = blank()
+  // svelte-ignore state_referenced_locally
   if (account) {
     const { id } = account
     void attempt(async () => (settings = await api.accountSettings(id)))
+  }
+
+  function blank(): api.MailSettings {
+    const server = () => ({ host: '', port: 0, security: 'tls' as const, certificate: null })
+    return { url: '', login: '', incoming: server(), outgoing: server(), days: 90 }
+  }
+
+  function choose(chosen: AccountKind) {
+    kind = chosen
+    settings = chosen === 'caldav' ? blank() : undefined
   }
 
   const isDemo = $derived(kind === 'demo')
   /** The account as it is now. The dialog was opened with an earlier state. */
   const current = $derived(app.accounts.find((other) => other.id === account?.id) ?? account)
   const isPlain = $derived(
-    settings?.incoming.security === 'none' || settings?.outgoing.security === 'none',
+    kind === 'caldav'
+      ? settings?.url.trim().toLowerCase().startsWith('http://')
+      : settings?.incoming.security === 'none' || settings?.outgoing.security === 'none',
   )
   const showServers = $derived(kind === 'imap' && settings !== undefined)
   const close = () => (app.accountOpen = undefined)
@@ -76,6 +91,7 @@
         ...form,
         address: form.address.trim(),
         label: form.label.trim(),
+        // The core names an account of a CalDAV server.
         name: form.name.trim() || form.address.trim(),
         settings: $state.snapshot(wanted),
         password: password || null,
@@ -112,7 +128,8 @@
 
   /** Accepts exactly the certificate that the server has shown. */
   function trust(host: string, fingerprint: string) {
-    for (const server of settings ? [settings.incoming, settings.outgoing] : []) {
+    if (settings && kind === 'caldav') settings.incoming.certificate = fingerprint
+    else for (const server of settings ? [settings.incoming, settings.outgoing] : []) {
       // The other server of the same machine has most likely the same one. It is compared, too.
       const isSame = host.replace(/:\d+$/, '') === server.host
       if (`${server.host}:${server.port}` === host || (isSame && !server.certificate))
@@ -187,7 +204,7 @@
       <button type="button" class="button text danger" onclick={remove}>{t('account.remove')}</button>
     </footer>
   {:else if !kind}
-    <div class="kinds"><AccountKinds onselect={(chosen) => (kind = chosen)} /></div>
+    <div class="kinds"><AccountKinds onselect={choose} /></div>
   {:else if kind === 'google' && !account}
     <div class="kinds"><GoogleSignIn color={form.color} onsaved={finish} /></div>
   {:else}
@@ -236,6 +253,46 @@
           bind:value={form.label}
         />
       </label>
+      {#if kind === 'caldav' && settings}
+        <label class="field">
+          {t('account.url')}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            type="text"
+            inputmode="url"
+            required
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://radicale.example.com"
+            autofocus={!account}
+            bind:value={settings.url}
+            oninput={() => settings && (settings.incoming.certificate = null)}
+          />
+        </label>
+        <label class="field">
+          {t('account.login')}
+          <input
+            type="text"
+            required
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+            bind:value={settings.login}
+          />
+        </label>
+        {#if settings.incoming.certificate}
+          <p class="trusted">
+            {t('account.trusted', { fingerprint: settings.incoming.certificate.slice(0, 23) })}
+            <button
+              type="button"
+              class="button text"
+              onclick={() => settings && (settings.incoming.certificate = null)}
+              >{t('account.untrust')}</button
+            >
+          </p>
+        {/if}
+      {:else}
       <label class="field">
         {t('account.address')}
         <!-- svelte-ignore a11y_autofocus -->
@@ -255,6 +312,7 @@
         {t('account.name')}
         <input type="text" placeholder={t('account.nameHint')} bind:value={form.name} />
       </label>
+      {/if}
       {#if kind === 'icloud' && !account}
         <p class="help">
           {t('account.appPasswordHelp')}
@@ -289,21 +347,21 @@
         </label>
         {@render serverFields(t('account.incoming'), settings.incoming)}
         {@render serverFields(t('account.outgoing'), settings.outgoing)}
-        {#if isPlain}
-          <div class="problem">
-            <Icon name="warning" size={20} />
-            <label>
-              {t('account.plain')}
-              <span class="confirm">
-                <input type="checkbox" class="checkbox" required bind:checked={plainConfirmed} />
-                {t('account.plainConfirm')}
-              </span>
-            </label>
-          </div>
-        {/if}
+      {/if}
+      {#if isPlain && (showServers || kind === 'caldav')}
+        <div class="problem">
+          <Icon name="warning" size={20} />
+          <label>
+            {t('account.plain')}
+            <span class="confirm">
+              <input type="checkbox" class="checkbox" required bind:checked={plainConfirmed} />
+              {t('account.plainConfirm')}
+            </span>
+          </label>
+        </div>
       {/if}
 
-      {#if settings}
+      {#if settings && kind !== 'caldav'}
         <label class="row">
           <span>{t('account.days')}</span>
           <select bind:value={settings.days}>
@@ -311,21 +369,11 @@
           </select>
         </label>
       {/if}
-      <div class="row">
-        <span>{t('account.color')}</span>
-        <div class="colors" role="group" aria-label={t('account.color')}>
-          {#each COLORS as color, index (color)}
-            <button
-              type="button"
-              aria-label={t('account.color.pick', { number: index + 1 })}
-              aria-pressed={form.color === color}
-              style:background={color}
-              onclick={() => (form.color = color)}
-            ></button>
-          {/each}
-        </div>
+      <div class="field">
+        {t('account.color')}
+        <div class="color"><ColorPicker bind:value={form.color} /></div>
       </div>
-      {#if app.info?.desktop}
+      {#if app.info?.desktop && kind !== 'caldav'}
         <label class="row">
           <span>{t('account.notify')}</span>
           <input type="checkbox" role="switch" bind:checked={form.notify} />
@@ -464,20 +512,10 @@
     font-size: 12px;
   }
 
-  .colors {
-    display: flex;
-    gap: 8px;
-  }
-
-  .colors button {
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-  }
-
-  .colors button[aria-pressed='true'] {
-    outline: 2px solid var(--text);
-    outline-offset: 2px;
+  .color {
+    padding: 6px 4px;
+    color: var(--text);
+    font-size: 14px;
   }
 
   .problem {

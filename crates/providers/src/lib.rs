@@ -1,5 +1,6 @@
 //! Provider implementations and the hub that keeps them running.
 
+pub mod caldav;
 pub mod demo;
 pub mod discover;
 pub mod google;

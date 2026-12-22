@@ -393,6 +393,24 @@
           "markdownDescription": "Enables the cancel_sign_in command without any pre-configured scope."
         },
         {
+          "description": "Enables the change_calendar command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-change-calendar",
+          "markdownDescription": "Enables the change_calendar command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the change_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-change-folder",
+          "markdownDescription": "Enables the change_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the change_task_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-change-task-list",
+          "markdownDescription": "Enables the change_task_list command without any pre-configured scope."
+        },
+        {
           "description": "Enables the change_threads command without any pre-configured scope.",
           "type": "string",
           "const": "allow-change-threads",
@@ -567,6 +585,12 @@
           "markdownDescription": "Enables the set_app_settings command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_calendar_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-calendar-color",
+          "markdownDescription": "Enables the set_calendar_color command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_calendar_visible command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-calendar-visible",
@@ -709,6 +733,24 @@
           "type": "string",
           "const": "deny-cancel-sign-in",
           "markdownDescription": "Denies the cancel_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the change_calendar command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-change-calendar",
+          "markdownDescription": "Denies the change_calendar command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the change_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-change-folder",
+          "markdownDescription": "Denies the change_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the change_task_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-change-task-list",
+          "markdownDescription": "Denies the change_task_list command without any pre-configured scope."
         },
         {
           "description": "Denies the change_threads command without any pre-configured scope.",
@@ -883,6 +925,12 @@
           "type": "string",
           "const": "deny-set-app-settings",
           "markdownDescription": "Denies the set_app_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_calendar_color command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-calendar-color",
+          "markdownDescription": "Denies the set_calendar_color command without any pre-configured scope."
         },
         {
           "description": "Denies the set_calendar_visible command without any pre-configured scope.",

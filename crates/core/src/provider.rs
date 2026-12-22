@@ -7,10 +7,12 @@ use serde::Serialize;
 
 use crate::{
     Error, Result,
-    model::Message,
+    model::{FolderChange, Message},
     outbox::Outgoing,
     query::Term,
-    storage::{Database, EventChange, RemoteEvent, RemoteTask, TaskChange},
+    storage::{
+        Database, EventChange, NewCalendar, NewTaskList, RemoteEvent, RemoteTask, TaskChange,
+    },
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -101,6 +103,17 @@ pub trait MailProvider: Send + Sync {
         Err(unsupported())
     }
 
+    /// Creates, renames or deletes a folder on the server and here. The mail of a deleted folder
+    /// goes to the archive if messages have labels, and to the trash otherwise.
+    async fn change_folder(
+        &self,
+        _database: &Database,
+        _account_id: i64,
+        _change: &FolderChange,
+    ) -> Result<()> {
+        Err(unsupported())
+    }
+
     /// Hands a message to the server for delivery. An error other than `Unconfirmed` promises that
     /// the message was not delivered.
     async fn send(&self, _message: &Outgoing) -> Result<()> {
@@ -178,6 +191,13 @@ pub trait CalendarProvider: Send + Sync {
     /// Saves or deletes an event on the server. Repeating it must not create a second event.
     async fn push(&self, change: &EventChange) -> Result<Pushed>;
 
+    /// Creates a calendar and returns it as the server has it, perhaps with another color.
+    async fn create_calendar(&self, name: &str, color: &str) -> Result<NewCalendar>;
+
+    async fn rename_calendar(&self, remote_id: &str, name: &str) -> Result<()>;
+
+    async fn delete_calendar(&self, remote_id: &str) -> Result<()>;
+
     /// How often to look for changes that the server does not announce.
     fn poll_interval(&self) -> Duration;
 }
@@ -190,6 +210,12 @@ pub trait TaskProvider: Send + Sync {
 
     /// Saves or deletes a task on the server. Repeating it must not create a second task.
     async fn push(&self, database: &Database, change: &TaskChange) -> Result<Pushed<RemoteTask>>;
+
+    async fn create_list(&self, name: &str) -> Result<NewTaskList>;
+
+    async fn rename_list(&self, remote_id: &str, name: &str) -> Result<()>;
+
+    async fn delete_list(&self, remote_id: &str) -> Result<()>;
 
     /// How often to look for changes that the server does not announce.
     fn poll_interval(&self) -> Duration;

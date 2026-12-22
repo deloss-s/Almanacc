@@ -3,10 +3,10 @@
 A personal mail, calendar and tasks app for macOS, Windows and Android. It talks directly to your
 mail and calendar providers. There is no server in between, no telemetry and no app account.
 
-**Status: in development.** On macOS the app works with mail over IMAP and SMTP, and with Gmail, Google
-Calendar and Google Tasks. The sign-in and the download of mail and events were tried with one real Google account. Sending and changing were
+**Status: in development.** On macOS the app works with mail over IMAP and SMTP, with calendars
+and tasks over CalDAV, and with Gmail, Google Calendar and Google Tasks. The sign-in and the download of mail and events were tried with one real Google account. Sending and changing were
 tested with a local mail server and a stand-in for Google, and iCloud not at all. Google Tasks
-were tested only with the stand-in. Android has only the demo so far.
+were tested only with the stand-in, and CalDAV with a local Radicale. Android has only the demo so far.
 
 | Light | Dark |
 |---|---|
@@ -19,8 +19,8 @@ were tested only with the stand-in. Android has only the demo so far.
 | Account | Mail | Calendar | Tasks | Arrives in |
 |---|---|---|---|---|
 | iCloud | macOS | planned | not offered by Apple | now, calendar in milestone 3 |
-| Self-hosted mail | macOS | planned (CalDAV) | planned (CalDAV) | now, the rest in milestone 3 |
-| CalDAV, such as Radicale | none | planned | planned | milestone 3 |
+| Self-hosted mail | macOS | separate CalDAV account | separate CalDAV account | now |
+| CalDAV, such as Radicale | none | macOS | macOS | now |
 | Google | macOS | macOS | macOS | now |
 | Outlook | planned | planned | planned | milestone 5 |
 
@@ -29,8 +29,8 @@ were tested only with the stand-in. Android has only the demo so far.
 There are no ready installers yet. Build the app as described in [Development](#11-development).
 
 1. Open the app.
-2. Choose the kind of account and follow [Google](#3-google-setup), [iCloud](#5-icloud) or
-   [self-hosted mail](#6-self-hosted-mail).
+2. Choose the kind of account and follow [Google](#3-google-setup), [iCloud](#5-icloud),
+   [self-hosted mail](#6-self-hosted-mail) or [CalDAV](#7-caldav).
 3. To look around first, press **Try the demo**. The app fills with generated mail from two invented
    accounts. To go back, open **Accounts** and press **Leave demo**.
 
@@ -39,6 +39,22 @@ calendar or tasks on or off. **Account name** is what the app calls the account.
 
 In the side panels, a click on an account folds up everything that belongs to it. The switch beside an account
 in the calendar hides all of its calendars at once, together with its tasks in the calendar.
+
+Click an account or a folder with the right button or with two fingers, or hold it on Android, to create, rename
+or delete folders. These changes need a connection. The mail of a deleted folder goes to the trash. In Gmail,
+folders are labels, so the mail stays in the archive. The menu of a message moves it to a
+folder, among other things. Archive is one of these folders.
+
+The same click works on an account or a calendar in the calendar, to create, edit or delete calendars. The
+color that you choose is only for this device, the provider never sees it. Task lists have a button with three
+dots beside their name. These changes need a connection too, and a deletion cannot be undone:
+
+- **Google:** a calendar of yours disappears for everybody who uses it. A calendar of somebody else only leaves
+  your list. The main calendar and the first task list cannot be deleted.
+- **CalDAV:** everything in the collection is deleted on the server. If it holds both events and tasks, both go.
+
+In a conversation, a click on the top line of a message opens or closes it. With all of them closed you see the
+beginning of each.
 
 The first sync loads the last 90 days of mail. Older mail loads when you scroll down or search. When you
 close the window, the app stays in the menu bar and keeps checking for mail. You can turn that off in
@@ -221,7 +237,29 @@ Only this one certificate is trusted, and only for this account. After you renew
 
 ## 7. CalDAV
 
-Radicale and other CalDAV servers arrive in milestone 3.
+CalDAV is a common language for calendars and tasks. Radicale, a small server for your own computer, speaks it.
+
+1. Press **Add account** and choose **Selfhosted Calendar Account**.
+2. Enter the address of the server, for example `https://radicale.example.com`. The app finds all calendars and
+   task lists of the user. The address of a single calendar works too.
+3. Enter the user name and password of that server, and save. The app signs in first and saves the account
+   only if that works.
+
+If the server has its own certificate, see [Your own certificate](#6-self-hosted-mail). An address that starts
+with `http://` is not encrypted, so the app asks before it sends your password.
+
+**Away from home.** The app talks directly to the server. A server at home must be reachable from outside,
+either directly or through a VPN. Until then your changes wait in the app and go out when the server answers.
+
+Good to know:
+
+- A collection that holds events and tasks appears both as a calendar and as a task list.
+- In a repeating event, a change or deletion applies only to the one date that you opened.
+- Guests are saved, but the app sends them no invitations.
+- When you complete a repeating task, it moves on to its next date.
+- Tasks that were completed more than 90 days ago stay on the server and are not shown.
+
+> Tested with Radicale 3.9 on the same computer, not with other servers.
 
 ## 8. Android background sync
 
@@ -244,6 +282,10 @@ system decides the exact moment and can wait longer to save battery. If you stop
 - **The database is not encrypted by the app.** Turn on disk encryption: FileVault on macOS, BitLocker
   or Device encryption on Windows. Android encrypts its storage by itself.
 - Android backup is off, so mail is not copied to Google Drive or to a new phone.
+
+- **Do not share this folder between devices** with Syncthing, iCloud Drive or similar programs. They copy a
+  database that is in use only in part and can damage it. Mail, calendars and tasks come from your providers
+  on every device anyway.
 
 To remove everything, first remove your accounts in **Accounts**, which also deletes their passwords. Then
 delete the app and the folder above. On Android, uninstalling is enough.
@@ -305,6 +347,13 @@ folder and sends nothing outside your computer. `brew install dovecot` installs 
 
 ```bash
 ALMANACC_DOVECOT=$(brew --prefix dovecot)/sbin/dovecot cargo test -p almanacc-providers --test server
+```
+
+The CalDAV test needs [Radicale](https://radicale.org), for example from `python3 -m venv` and
+`pip install radicale`, and starts its own server in a temporary folder:
+
+```bash
+ALMANACC_RADICALE=/path/to/bin/radicale cargo test -p almanacc-providers --test radicale
 ```
 
 The Google tests use a small stand-in for Google that runs on your computer. You can also try the app with it.

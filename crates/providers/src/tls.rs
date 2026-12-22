@@ -74,52 +74,58 @@ pub async fn encrypt(
     let failed = |reason: &str| Error::Provider(format!("no secure connection: {reason}"));
     let name = ServerName::try_from(server.host.clone())
         .map_err(|_| failed("the server name is not valid"))?;
-    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider())
-        .build()
-        .map_err(|error| failed(&error.to_string()))?;
-    let verifier = Arc::new(Verifier {
-        usual,
-        trusted: server.certificate.clone(),
-        refused: Mutex::default(),
-    });
-    let config = ClientConfig::builder_with_provider(provider())
-        .with_safe_default_protocol_versions()
-        .map_err(|error| failed(&error.to_string()))?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::clone(&verifier) as _)
-        .with_no_client_auth();
+    let (config, verifier) =
+        client_config(server.certificate.clone()).map_err(|error| failed(&error.to_string()))?;
     let connector = TlsConnector::from(Arc::new(config));
     match timeout(CONNECT_TIMEOUT, connector.connect(name, stream)).await {
         Ok(Ok(stream)) => Ok(Box::new(stream)),
         Err(_) => Err(Error::Offline(server.host.clone())),
-        Ok(Err(error)) => {
-            let refused = verifier
-                .refused
-                .lock()
-                .ok()
-                .and_then(|mut lock| lock.take());
-            Err(match refused {
-                Some(fingerprint) => Error::Certificate {
-                    host: format!("{}:{}", server.host, server.port),
-                    fingerprint,
-                },
-                None if error.kind() == std::io::ErrorKind::InvalidData => {
-                    failed(&error.to_string())
-                }
-                None => Error::Offline(server.host.clone()),
-            })
-        }
+        Ok(Err(error)) => Err(match verifier.refused() {
+            Some(fingerprint) => Error::Certificate {
+                host: format!("{}:{}", server.host, server.port),
+                fingerprint,
+            },
+            None if error.kind() == std::io::ErrorKind::InvalidData => failed(&error.to_string()),
+            None => Error::Offline(server.host.clone()),
+        }),
     }
+}
+
+/// Settings that accept certificates as usual, and the one that the user trusts.
+pub fn client_config(
+    trusted: Option<String>,
+) -> std::result::Result<(ClientConfig, Arc<Verifier>), rustls::Error> {
+    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let usual = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider())
+        .build()
+        .map_err(|error| rustls::Error::General(error.to_string()))?;
+    let verifier = Arc::new(Verifier {
+        usual,
+        trusted,
+        refused: Mutex::default(),
+    });
+    let config = ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::clone(&verifier) as _)
+        .with_no_client_auth();
+    Ok((config, verifier))
 }
 
 /// Checks certificates as usual, except that the user can trust exactly one other certificate.
 #[derive(Debug)]
-struct Verifier {
+pub struct Verifier {
     usual: Arc<WebPkiServerVerifier>,
     trusted: Option<String>,
     /// Fingerprint of a certificate that did not pass.
     refused: Mutex<Option<String>>,
+}
+
+impl Verifier {
+    /// The fingerprint of the last certificate that did not pass.
+    pub fn refused(&self) -> Option<String> {
+        self.refused.lock().ok()?.take()
+    }
 }
 
 impl ServerCertVerifier for Verifier {

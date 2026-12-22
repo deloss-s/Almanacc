@@ -11,7 +11,7 @@ use std::{
 
 use almanacc_core::{
     Error, Result, mime,
-    model::{Message, NewMessage, mailbox},
+    model::{FolderChange, Message, NewMessage, mailbox},
     outbox::Outgoing,
     provider::{MailCapabilities, MailProvider, More, Place, Synced},
     query::Term,
@@ -345,6 +345,18 @@ impl Gmail {
                 .filter(|id| !known.contains_key(id) && !skipped.contains(id))
                 .collect()
         };
+        // Started again too early. Waiting here would hold up what the user does meanwhile.
+        if is_first && !missing.is_empty() {
+            let units = WHOLE * u32::try_from(missing.len().min(BATCH)).unwrap_or(0);
+            let wait = self.api.wait_for(units, Allowance::Background);
+            if !wait.is_zero() {
+                let messages = missing.len();
+                return Ok(Synced {
+                    more: Some(More { wait, messages }),
+                    ..Synced::default()
+                });
+            }
+        }
         let (added, more) = self
             .fetch(
                 database,
@@ -619,6 +631,51 @@ impl MailProvider for Gmail {
             .collect();
         self.modify(id, &add, &remove).await?;
         Ok(Some(place.clone()))
+    }
+
+    async fn change_folder(
+        &self,
+        database: &Database,
+        account_id: i64,
+        change: &FolderChange,
+    ) -> Result<()> {
+        let labels = self.labels().await?;
+        let named = |wanted: &str| {
+            let mut found = labels.iter().filter(|(_, name)| *name == wanted);
+            let id = found.next().map(|(id, _)| id.clone());
+            id.ok_or_else(|| Error::Refused("the folder does not exist any more".to_owned()))
+        };
+        match change {
+            FolderChange::Create { name } => {
+                let label = json!({
+                    "name": name,
+                    "labelListVisibility": "labelShow",
+                    "messageListVisibility": "show",
+                });
+                let request = Request::new(Method::POST, self.url("labels")).json(&label);
+                self.api.call(request).await?;
+            }
+            FolderChange::Rename { name, to } => {
+                // For the interface of Google, labels inside others are only names with a slash.
+                let mut renamed = vec![(named(name)?, to.clone())];
+                renamed.extend(labels.iter().filter_map(|(id, other)| {
+                    let rest = other.strip_prefix(name.as_str())?;
+                    rest.starts_with('/')
+                        .then(|| (id.clone(), format!("{to}{rest}")))
+                }));
+                for (id, name) in renamed {
+                    let request = Request::new(Method::PATCH, self.url(&format!("labels/{id}")))
+                        .json(&json!({ "name": name }));
+                    self.api.call(request).await?;
+                }
+            }
+            FolderChange::Delete { name } => {
+                let url = self.url(&format!("labels/{}", named(name)?));
+                existing(self.api.call(Request::new(Method::DELETE, url)).await)?;
+            }
+        }
+        self.update_folders(database, account_id).await?;
+        Ok(())
     }
 
     /// Only drafts are ever deleted: the app moves other messages to the trash.
