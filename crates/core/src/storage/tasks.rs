@@ -1,10 +1,18 @@
-use rusqlite::params;
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::Database;
+use super::{Database, calendar::DELETE_DELAY, remote_tasks};
 use crate::{
-    Result,
-    model::{Task, TaskList},
+    Error, Result,
+    model::{Task, TaskList, Timestamp},
 };
+
+/// Columns of a `Task` in the table alias `t`.
+pub(super) const TASK_COLUMNS: &str = "t.id, t.list_id, t.title, t.notes, t.due_date, t.completed";
+
+struct Owner {
+    account_id: i64,
+    is_remote: bool,
+}
 
 impl Database {
     pub fn add_task_list(&self, account_id: i64, name: &str) -> Result<i64> {
@@ -18,8 +26,11 @@ impl Database {
 
     pub fn task_lists(&self) -> Result<Vec<TaskList>> {
         let connection = self.lock();
-        let mut statement = connection
-            .prepare("SELECT id, account_id, name FROM task_lists ORDER BY account_id, id")?;
+        let mut statement = connection.prepare(
+            "SELECT id, account_id, name FROM task_lists
+             WHERE account_id IN (SELECT id FROM accounts WHERE tasks)
+             ORDER BY account_id, id",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok(TaskList {
                 id: row.get(0)?,
@@ -33,49 +44,121 @@ impl Database {
     /// All tasks: open ones by due date, then those without a date.
     pub fn tasks(&self) -> Result<Vec<Task>> {
         let connection = self.lock();
-        let mut statement = connection.prepare(
-            "SELECT id, list_id, title, notes, due_date, completed FROM tasks
-             ORDER BY list_id, completed, due_date IS NULL, due_date, id",
-        )?;
-        let rows = statement.query_map([], |row| {
-            Ok(Task {
-                id: row.get(0)?,
-                list_id: row.get(1)?,
-                title: row.get(2)?,
-                notes: row.get(3)?,
-                due_date: row.get(4)?,
-                completed: row.get(5)?,
-            })
-        })?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT {TASK_COLUMNS} FROM tasks t JOIN task_lists l ON l.id = t.list_id
+             JOIN accounts a ON a.id = l.account_id
+             WHERE a.tasks AND t.change IS NOT 'delete'
+             ORDER BY t.list_id, t.completed, t.due_date IS NULL, t.due_date, t.id"
+        ))?;
+        let rows = statement.query_map([], task)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Creates or updates a task and returns its id.
-    pub fn save_task(&self, task: &Task) -> Result<i64> {
-        Ok(self.lock().query_row(
-            "INSERT INTO tasks (id, list_id, title, notes, due_date, completed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (id) DO UPDATE SET
-                 list_id = excluded.list_id, title = excluded.title, notes = excluded.notes,
-                 due_date = excluded.due_date, completed = excluded.completed
-             RETURNING id",
-            params![
-                task.id,
-                task.list_id,
-                task.title,
-                task.notes,
-                task.due_date,
-                task.completed
-            ],
-            |row| row.get(0),
-        )?)
+    /// Creates or updates a task for the user and returns its id. A task that was deleted meanwhile
+    /// is created again.
+    pub fn save_task(&self, task: &Task, now: Timestamp) -> Result<i64> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        let target = owner(&transaction, task.list_id)?;
+        let mut before = match task.id {
+            Some(id) => find_task(&transaction, id)?,
+            None => None,
+        };
+        if let Some(old) = &before {
+            let source = owner(&transaction, old.list_id)?;
+            if source.account_id != target.account_id {
+                // The other account knows nothing of this task, so it gets a new one.
+                remove(&transaction, old, &source, now)?;
+                before = None;
+            }
+        }
+        let wanted = Task {
+            id: before.as_ref().and_then(|old| old.id),
+            ..task.clone()
+        };
+        let id = write_task(&transaction, &wanted)?;
+        if target.is_remote {
+            remote_tasks::add_change(&transaction, id, "save", before.as_ref(), now)?;
+        }
+        transaction.commit()?;
+        Ok(id)
     }
 
-    pub fn delete_task(&self, id: i64) -> Result<()> {
-        self.lock()
-            .execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+    pub fn delete_task(&self, id: i64, now: Timestamp) -> Result<()> {
+        let mut guard = self.lock();
+        let transaction = guard.transaction()?;
+        let task = find_task(&transaction, id)?.ok_or(Error::NotFound)?;
+        let source = owner(&transaction, task.list_id)?;
+        remove(&transaction, &task, &source, now + DELETE_DELAY)?;
+        transaction.commit()?;
         Ok(())
     }
+}
+
+fn owner(connection: &Connection, list_id: i64) -> Result<Owner> {
+    connection
+        .query_row(
+            "SELECT account_id, remote_id IS NOT NULL FROM task_lists WHERE id = ?1",
+            [list_id],
+            |row| {
+                Ok(Owner {
+                    account_id: row.get(0)?,
+                    is_remote: row.get(1)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or(Error::NotFound)
+}
+
+fn remove(connection: &Connection, task: &Task, owner: &Owner, next_at: Timestamp) -> Result<()> {
+    let id = task.id.ok_or(Error::NotFound)?;
+    if owner.is_remote {
+        return remote_tasks::add_change(connection, id, "delete", Some(task), next_at);
+    }
+    connection.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+fn find_task(connection: &Connection, id: i64) -> Result<Option<Task>> {
+    Ok(connection
+        .query_row(
+            &format!("SELECT {TASK_COLUMNS} FROM tasks t WHERE t.id = ?1"),
+            [id],
+            task,
+        )
+        .optional()?)
+}
+
+pub(super) fn write_task(connection: &Connection, task: &Task) -> Result<i64> {
+    Ok(connection.query_row(
+        "INSERT INTO tasks (id, list_id, title, notes, due_date, completed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (id) DO UPDATE SET
+             list_id = excluded.list_id, title = excluded.title, notes = excluded.notes,
+             due_date = excluded.due_date, completed = excluded.completed
+         RETURNING id",
+        params![
+            task.id,
+            task.list_id,
+            task.title,
+            task.notes,
+            task.due_date,
+            task.completed
+        ],
+        |row| row.get(0),
+    )?)
+}
+
+pub(super) fn task(row: &Row<'_>) -> rusqlite::Result<Task> {
+    Ok(Task {
+        id: row.get(0)?,
+        list_id: row.get(1)?,
+        title: row.get(2)?,
+        notes: row.get(3)?,
+        due_date: row.get(4)?,
+        completed: row.get(5)?,
+    })
 }
 
 #[cfg(test)]
@@ -87,6 +170,9 @@ mod tests {
         let database = Database::open_in_memory().unwrap();
         let account = database
             .ensure_account("demo", "Me", "me@example.com", "#000000")
+            .unwrap();
+        database
+            .set_services(account, None, None, Some(true))
             .unwrap();
         let list_id = database.add_task_list(account, "Home").unwrap();
         let task = |title: &str, due: Option<&str>| Task {
@@ -105,18 +191,18 @@ mod tests {
                 .map(|task| task.title)
                 .collect()
         };
-        database.save_task(&task("Someday", None)).unwrap();
+        database.save_task(&task("Someday", None), 0).unwrap();
         database
-            .save_task(&task("Later", Some("2026-03-05")))
+            .save_task(&task("Later", Some("2026-03-05")), 0)
             .unwrap();
         let mut soon = task("Soon", Some("2026-03-01"));
-        soon.id = Some(database.save_task(&soon).unwrap());
+        soon.id = Some(database.save_task(&soon, 0).unwrap());
         assert_eq!(titles(), ["Soon", "Later", "Someday"]);
 
         soon.completed = true;
-        database.save_task(&soon).unwrap();
+        database.save_task(&soon, 0).unwrap();
         assert_eq!(titles(), ["Later", "Someday", "Soon"]);
-        database.delete_task(soon.id.unwrap()).unwrap();
+        database.delete_task(soon.id.unwrap(), 0).unwrap();
         assert_eq!(titles().len(), 2);
     }
 }

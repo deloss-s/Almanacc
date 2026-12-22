@@ -9,12 +9,10 @@ use chrono::{Local, TimeZone};
 use crate::{
     Error, Result,
     model::{Event, EventTime, Timestamp},
-    outbox::pause,
+    outbox::{MOST_ATTEMPTS, pause},
     provider::{CalendarProvider, Pushed},
     storage::{Database, EventChange},
 };
-
-const MOST_ATTEMPTS: u32 = 8;
 
 /// Sends all changes of events that are due. Returns whether there were any, or an error when the
 /// connection or the sign-in failed.

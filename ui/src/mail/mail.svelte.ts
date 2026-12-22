@@ -24,7 +24,7 @@ export const key = (thread: api.ThreadRef) =>
 
 export const mail = $state({
   mailbox: "inbox",
-  /** One account, or all of them. */
+  /** The account whose mailbox is on the screen. `null` until the accounts are known. */
   accountId: null as number | null,
   query: "",
   list: [] as api.Conversation[],
@@ -50,7 +50,8 @@ export function placeName(mailbox: string): string {
 
 export const folderMailbox = (folder: api.Folder) => FOLDER + folder.name;
 
-export const unread = (mailbox: string, accountId: number | null = null) =>
+/** Counts one account, or all of them. */
+export const unread = (mailbox: string, accountId?: number) =>
   mail.unread
     .filter(
       (item) =>
@@ -63,6 +64,17 @@ let request = 0;
 
 /** Loads the list again, with as many rows as it had before and some more. */
 export async function refresh(more = 0) {
+  const own = mailAccounts();
+  if (own.every((item) => item.id !== mail.accountId))
+    // The first start, or the account has gone.
+    Object.assign(mail, {
+      mailbox: "inbox",
+      accountId: own[0]?.id ?? null,
+      list: [],
+      checked: [],
+      open: undefined,
+      exhausted: false,
+    });
   const current = ++request;
   const query = mail.query.trim();
   const limit = Math.max(PAGE, mail.list.length + more);
@@ -125,7 +137,7 @@ async function loadOlder() {
   }
 }
 
-export function show(mailbox: string, accountId: number | null = null) {
+export function show(mailbox: string, accountId: number) {
   Object.assign(mail, {
     mailbox,
     accountId,

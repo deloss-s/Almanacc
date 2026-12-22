@@ -1,4 +1,4 @@
-//! A small stand-in for Google: the sign-in, Gmail and Google Calendar, as far as the app uses them.
+//! A small stand-in for Google: the sign-in, Gmail, Google Calendar and Google Tasks, as far as the app uses them.
 //! It keeps everything in memory and knows only invented data.
 
 use std::{
@@ -19,6 +19,7 @@ pub const ADDRESS: &str = "me@example.com";
 pub const CLIENT: &str = r#"{"installed":{"client_id":"1.apps.googleusercontent.com","client_secret":"made-up","redirect_uris":["http://localhost"]}}"#;
 const MAIL: &str = "https://www.googleapis.com/auth/gmail.modify";
 const CALENDAR: &str = "https://www.googleapis.com/auth/calendar";
+const TASKS: &str = "https://www.googleapis.com/auth/tasks";
 
 pub struct Google {
     pub base: String,
@@ -45,13 +46,15 @@ pub struct State {
     pub drafts: BTreeMap<String, String>,
     /// By calendar and identifier, with the time of the last change.
     pub events: BTreeMap<(String, String), (u64, Value)>,
+    /// By list and identifier.
+    pub tasks: BTreeMap<(String, String), Value>,
     /// Sync tokens from before this are not accepted.
     pub tokens_from: u64,
     pub scopes: String,
     pub address: String,
     /// The access was taken back.
     pub revoked: bool,
-    /// Carries out the next upload but does not answer.
+    /// Carries out the next upload or new task but does not answer.
     pub lose_answer: bool,
     challenges: HashMap<String, String>,
     pub requests: Vec<String>,
@@ -239,6 +242,7 @@ impl State {
                 Some(("newer_than", _)) => {
                     letter.date > chrono::Utc::now().timestamp() - 90 * 86_400
                 }
+                Some(("larger", size)) => letter.raw.len() > size.parse().unwrap(),
                 Some(("in", place)) => has(&place.to_uppercase()),
                 Some(("rfc822msgid", id)) => {
                     letter.raw.contains(&format!("\r\nMessage-ID: <{id}>"))
@@ -369,6 +373,80 @@ impl State {
     }
 }
 
+impl State {
+    pub fn put_task(&mut self, list: &str, id: &str, changes: &Value) -> Value {
+        let at = self.tick();
+        let key = (list.to_owned(), id.to_owned());
+        let entry = self.tasks.entry(key).or_insert_with(|| {
+            // Google leaves out what is empty.
+            json!({ "id": id, "status": "needsAction" })
+        });
+        merge(entry, changes);
+        entry["etag"] = json!(format!("\"{at}\""));
+        entry["updated"] = json!(task_time(at));
+        entry.clone()
+    }
+
+    fn tasks(&mut self, request: &Request) -> Answer {
+        let path: Vec<_> = request.path.iter().map(String::as_str).collect();
+        let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+        if path == ["users", "@me", "lists"] {
+            let lists = json!([{ "id": "list1", "title": "My Tasks" },
+                               { "id": "list2", "title": "Shopping" }]);
+            return (200, json!({ "items": lists }));
+        }
+        let ["lists", list, "tasks", rest @ ..] = path.as_slice() else {
+            panic!("{path:?}");
+        };
+        let list = (*list).to_owned();
+        match (request.method.as_str(), rest) {
+            ("GET", []) => {
+                let query = &request.query;
+                let since = query.get("updatedMin").cloned().unwrap_or_default();
+                let with_deleted = query.get("showDeleted").is_some_and(|v| v == "true");
+                let items = self.tasks.iter().filter(|((of, _), item)| {
+                    *of == list
+                        && *item["updated"].as_str().unwrap() >= *since
+                        && (with_deleted || item["deleted"] != true)
+                });
+                let items: Vec<_> = items.map(|(_, item)| item.clone()).collect();
+                return (200, json!({ "items": items }));
+            }
+            ("POST", []) => {
+                let id = format!("task{}", self.tick());
+                return (200, self.put_task(&list, &id, &body));
+            }
+            _ => {}
+        }
+        let id = rest[0].to_owned();
+        let Some(item) = self.tasks.get(&(list.clone(), id.clone())).cloned() else {
+            return (404, json!({}));
+        };
+        match (request.method.as_str(), rest) {
+            ("GET", [_]) => (200, item),
+            _ if item["deleted"] == true => (404, json!({})),
+            ("PATCH", [_]) if body["title"] != "refuse" => (200, self.put_task(&list, &id, &body)),
+            ("PATCH", _) => (400, json!({ "error": { "message": "no such title" } })),
+            ("DELETE", [_]) => {
+                self.put_task(&list, &id, &json!({ "deleted": true }));
+                (204, Value::Null)
+            }
+            ("POST", [_, "move"]) => {
+                self.put_task(&list, &id, &json!({ "deleted": true }));
+                let target = request.query["destinationTasklist"].clone();
+                (200, self.put_task(&target, &id, &item))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+fn task_time(at: u64) -> String {
+    let time = chrono::DateTime::from_timestamp(1_790_000_000 + i64::try_from(at).unwrap(), 0);
+    let time = time.unwrap();
+    time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
 /// Like Google's PATCH: `null` removes a field, objects are merged, everything else is replaced.
 fn merge(target: &mut Value, changes: &Value) {
     let (Some(target), Some(changes)) = (target.as_object_mut(), changes.as_object()) else {
@@ -414,7 +492,7 @@ impl Google {
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let state = Arc::new(Mutex::new(State {
-            scopes: format!("openid email profile {MAIL} {CALENDAR}"),
+            scopes: format!("openid email profile {MAIL} {CALENDAR} {TASKS}"),
             address: ADDRESS.into(),
             ..State::default()
         }));
@@ -523,6 +601,13 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
             _ if !has_access => (401, json!({})),
             "gmail" => state.gmail(&request),
             "calendar" => state.calendar(&request),
+            "tasks" => {
+                let answer = state.tasks(&request);
+                if method == "POST" && std::mem::take(&mut state.lose_answer) {
+                    return;
+                }
+                answer
+            }
             "upload" => {
                 let answer = state.upload(&request);
                 if std::mem::take(&mut state.lose_answer) {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AccountKind, Service } from '../lib/accounts'
+  import { SERVICES, titleOf, type AccountKind, type Service } from '../lib/accounts'
   import * as api from '../lib/api'
   import { app, attempt, openSection, problemText, reload } from '../lib/app.svelte'
   import Dialog from '../lib/Dialog.svelte'
@@ -28,6 +28,7 @@
   let kind = $state(account?.kind ?? firstKind ?? '')
   // svelte-ignore state_referenced_locally
   let form = $state({
+    label: account?.label ?? '',
     name: account?.name ?? '',
     address: account?.address ?? '',
     color: account?.color ?? freeColor(),
@@ -74,6 +75,7 @@
         kind,
         ...form,
         address: form.address.trim(),
+        label: form.label.trim(),
         name: form.name.trim() || form.address.trim(),
         settings: $state.snapshot(wanted),
         password: password || null,
@@ -96,10 +98,13 @@
   const switchService = (service: Service, on: boolean) =>
     attempt(async () => {
       if (!current) return
-      const services = { mail: current.mail === true, calendar: current.calendar === true }
-      services[service] = on
       try {
-        await api.switchServices(current.id, services.mail, services.calendar)
+        await api.switchServices(current.id, {
+          mail: current.mail === true,
+          calendar: current.calendar === true,
+          tasks: current.tasks === true,
+          [service]: on,
+        })
       } finally {
         await reload()
       }
@@ -199,7 +204,7 @@
       {/if}
       {#if current}
         <section aria-label={t('account.services')}>
-          {#each ['mail', 'calendar'] as const as service (service)}
+          {#each SERVICES as service (service)}
             {#if current[service] !== null || kind === 'google'}
               <label class="row service">
                 <Icon name={service} size={20} />
@@ -223,6 +228,14 @@
         </section>
       {/if}
       {#if !isDemo}
+      <label class="field">
+        {t('account.label')}
+        <input
+          type="text"
+          placeholder={current ? titleOf({ ...current, label: '' }, app.accounts) : t('account.labelHint')}
+          bind:value={form.label}
+        />
+      </label>
       <label class="field">
         {t('account.address')}
         <!-- svelte-ignore a11y_autofocus -->

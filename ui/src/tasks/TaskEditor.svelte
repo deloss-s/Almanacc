@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Task } from '../lib/api'
-  import { account } from '../lib/app.svelte'
+  import { account, accountTitle } from '../lib/app.svelte'
   import Dialog from '../lib/Dialog.svelte'
   import { t } from '../lib/i18n'
   import { removeTask, saveTask, tasks } from './tasks.svelte'
@@ -19,10 +19,10 @@
   >
     <h2>{t('tasks.edit')}</h2>
     <label class="field">
-      {t('tasks.title')}<input type="text" required bind:value={task.title} />
+      {t('tasks.title')}<input type="text" required maxlength="1024" bind:value={task.title} />
     </label>
     <label class="field">
-      {t('tasks.notes')}<textarea rows="3" bind:value={task.notes}></textarea>
+      {t('tasks.notes')}<textarea rows="3" maxlength="8192" bind:value={task.notes}></textarea>
     </label>
     <label class="field">
       {t('tasks.due')}
@@ -36,7 +36,7 @@
       {t('tasks.list')}
       <select bind:value={task.listId}>
         {#each tasks.lists as list (list.id)}
-          <option value={list.id}>{account(list.accountId)?.name} · {list.name}</option>
+          <option value={list.id}>{accountTitle(account(list.accountId))} · {list.name}</option>
         {/each}
       </select>
     </label>

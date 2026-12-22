@@ -37,6 +37,7 @@ fn main() {
         "trust_images",
         "calendars",
         "set_calendar_visible",
+        "set_calendars_visible",
         "events",
         "save_event",
         "delete_event",

@@ -358,6 +358,7 @@ impl MailProvider for DemoMail {
             new: database.newest_message(account_id)?.into_iter().collect(),
             added: added as usize,
             changed: true,
+            ..Synced::default()
         })
     }
 }
@@ -371,7 +372,7 @@ pub fn prepare(database: &Database) -> Result<()> {
     let today = Local::now().date_naive();
     for (index, account) in ACCOUNTS.iter().enumerate() {
         let id = database.ensure_account(KIND, account.name, account.address, account.color)?;
-        database.set_services(id, Some(true), Some(true))?;
+        database.set_services(id, Some(true), Some(true), Some(true))?;
         for folder in account.folders {
             database.add_folder(id, folder)?;
         }
@@ -433,14 +434,15 @@ fn add_tasks(
     tasks: &[(&str, &str, Option<i64>, bool)],
 ) -> Result<()> {
     for (title, notes, due, completed) in tasks {
-        database.save_task(&Task {
+        let task = Task {
             id: None,
             list_id,
             title: (*title).into(),
             notes: (*notes).into(),
             due_date: due.map(|offset| date(today, offset).to_string()),
             completed: *completed,
-        })?;
+        };
+        database.save_task(&task, 0)?;
     }
     Ok(())
 }
@@ -597,7 +599,7 @@ mod tests {
         let database = Database::open_in_memory().unwrap();
         prepare(&database).unwrap();
         let tasks = database.tasks().unwrap();
-        database.delete_task(tasks[0].id.unwrap()).unwrap();
+        database.delete_task(tasks[0].id.unwrap(), 0).unwrap();
         prepare(&database).unwrap();
         assert_eq!(database.tasks().unwrap().len(), tasks.len() - 1);
         assert_eq!(database.accounts().unwrap().len(), ACCOUNTS.len());

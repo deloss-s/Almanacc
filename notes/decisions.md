@@ -104,7 +104,8 @@ Dovecot must not run as root there. *That job has never run yet.*
 
 ## 18. Sections without a function are hidden for real accounts
 
-Calendar appears when an account uses it. Tasks appear only in the demo until a provider for them exists.
+Calendar appears when an account uses it. Tasks appear when an account has them. A Google account
+that was added before the app knew tasks shows how to allow them.
 
 ## 19. Android has no real accounts before its secure storage
 
@@ -125,7 +126,7 @@ fingerprint and is valid for one account only.
 
 ## 22. Google came before CalDAV
 
-The owner asked for it. Gmail and Google Calendar are done, Google Tasks and CalDAV follow. The list of
+The owner asked for it. Gmail, Google Calendar and Google Tasks are done, CalDAV follows. The list of
 account kinds already shows Microsoft and self-hosted calendars, as the owner wanted, but they cannot be
 chosen and say so.
 
@@ -134,7 +135,7 @@ chosen and say so.
 It sits above Settings and lists every account with its services. *Rejected:* a section in Settings, because
 the accounts are what a user opens most often there.
 
-## 24. Google scopes are `gmail.modify` and `calendar`
+## 24. Google scopes are `gmail.modify`, `calendar` and `tasks`
 
 *Rejected:* `mail.google.com`, which would also allow deleting mail for good. The app only moves mail to
 the trash.
@@ -143,3 +144,19 @@ the trash.
 
 The user sees a notice with their own version. *Rejected:* overwriting, because guests may already rely on the
 other version.
+
+## 26. Side panels are grouped by account, without a common inbox
+
+The owner asked for it. Everything of an account is under its name, and folded up there is only the list of
+accounts. Search still covers all of them. *Replaces* the common mailboxes of the specification.
+
+## 27. An account has a name of its own beside the sender name
+
+`accounts.label` is for the user, `accounts.name` goes into the From line. *Rejected:* one field for both,
+because "Work" would then be what recipients see.
+
+## 28. A lost answer to a new Google task is resolved by comparing
+
+Google chooses the identifier of a task, so a repeated request would create a second one. After a lost answer
+the app looks for an unknown task with the same content. If the user edits the task in that moment, a double
+is possible. Fields that were changed in different places are merged, the same field follows decision 25.

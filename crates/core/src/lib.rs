@@ -13,6 +13,7 @@ pub mod query;
 pub mod sanitize;
 pub mod storage;
 pub mod sync;
+pub mod tasks;
 
 pub use error::{Error, Result};
 

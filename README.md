@@ -3,9 +3,10 @@
 A personal mail, calendar and tasks app for macOS, Windows and Android. It talks directly to your
 mail and calendar providers. There is no server in between, no telemetry and no app account.
 
-**Status: in development.** On macOS the app works with mail over IMAP and SMTP, and with Gmail and Google
-Calendar. This was tested with a local mail server and with a stand-in for Google, not yet with real iCloud
-or Google accounts. Tasks work only with generated demo data. Android has only the demo so far.
+**Status: in development.** On macOS the app works with mail over IMAP and SMTP, and with Gmail, Google
+Calendar and Google Tasks. The sign-in and the download of mail and events were tried with one real Google account. Sending and changing were
+tested with a local mail server and a stand-in for Google, and iCloud not at all. Google Tasks
+were tested only with the stand-in. Android has only the demo so far.
 
 | Light | Dark |
 |---|---|
@@ -20,7 +21,7 @@ or Google accounts. Tasks work only with generated demo data. Android has only t
 | iCloud | macOS | planned | not offered by Apple | now, calendar in milestone 3 |
 | Self-hosted mail | macOS | planned (CalDAV) | planned (CalDAV) | now, the rest in milestone 3 |
 | CalDAV, such as Radicale | none | planned | planned | milestone 3 |
-| Google | macOS | macOS | planned | now, tasks later |
+| Google | macOS | macOS | macOS | now |
 | Outlook | planned | planned | planned | milestone 5 |
 
 ## 2. Install and first launch
@@ -33,8 +34,11 @@ There are no ready installers yet. Build the app as described in [Development](#
 3. To look around first, press **Try the demo**. The app fills with generated mail from two invented
    accounts. To go back, open **Accounts** and press **Leave demo**.
 
-**Accounts** in the left bar lists what is connected. Open an account to change it, or to switch its mail or
-calendar on or off. What is already on the computer stays there while a service is off.
+**Accounts** in the left bar lists what is connected. Open an account to change it, or to switch its mail,
+calendar or tasks on or off. **Account name** is what the app calls the account. Recipients see **Your name**. What is already on the computer stays there while a service is off.
+
+In the side panels, a click on an account folds up everything that belongs to it. The switch beside an account
+in the calendar hides all of its calendars at once, together with its tasks in the calendar.
 
 The first sync loads the last 90 days of mail. Older mail loads when you scroll down or search. When you
 close the window, the app stays in the menu bar and keeps checking for mail. You can turn that off in
@@ -54,7 +58,8 @@ What you can try in the demo:
 - **Keyboard:** press `?` to see all shortcuts.
 
 Not there yet: creating repeating events, and reminders that ring. Repeating events from Google appear, but a
-change applies only to the one date that you edit.
+change applies only to the one date that you edit. Google gives apps only the day of a task, not its time.
+Subtasks appear as ordinary tasks, and completed tasks disappear from the app after 90 days.
 
 ## 3. Google setup
 
@@ -69,9 +74,10 @@ once. Adding an account afterwards takes about a minute.
 
 1. Create a project: <https://console.cloud.google.com/projectcreate>.
 2. Check that the new project is selected at the top of the page.
-3. Open these two pages and press **Enable** on each:
-   [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) and
-   [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com).
+3. Open these three pages and press **Enable** on each:
+   [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com),
+   [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) and
+   [Google Tasks API](https://console.cloud.google.com/apis/library/tasks.googleapis.com).
    Google then says that you may need to create credentials. That is a hint, not an error. Do not press
    **Create credentials** there.
 4. Open <https://console.cloud.google.com/auth/overview> and press **Get started**. Enter the app name
@@ -143,9 +149,9 @@ Google accounts do not work on Android yet. They arrive with milestone 6.
 2. Choose the account and sign in. Almanacc never sees the password.
 3. On "Google hasn't verified this app" choose **Advanced → Go to Almanacc**. This is right for a client that
    you created yourself. Do not do it for apps that you do not know.
-4. Tick the boxes for both Gmail and Calendar, and continue.
-5. Return to the app. The account appears under **Accounts**. Open it there to switch **Mail** or
-   **Calendar** on or off.
+4. Tick the boxes for Gmail, Calendar and Tasks, and continue.
+5. Return to the app. The account appears under **Accounts**. Open it there to give it a name, or
+   to switch **Mail**, **Calendar** or **Tasks** on or off.
 
 Every device needs its own sign-in. To take the access back, open
 <https://myaccount.google.com/connections>.
@@ -155,15 +161,17 @@ Every device needs its own sign-in. To take the access back, open
 | Problem | What to do |
 |---|---|
 | "Access blocked" or `access_denied` | Add the address under **Audience → Test users**. |
+| Tasks are missing for an account that you added earlier | Enable the Google Tasks API from Part A, step 3. Then open the account, press **Sign in again** and tick the box for tasks. |
 | You have to sign in every week | The project still has the status **Testing**. Follow Part B. |
 | **Publish app** cannot be pressed | Fill in all links under **Branding**, as in Part B. |
 | "API has not been used in project" or "is disabled" | Enable the API from Part A, step 3, and wait a few minutes. |
-| Mail or calendar is missing | Its box was not ticked. Open the account and press **Sign in again**. |
+| Mail, calendar or tasks are missing | Its box was not ticked. Open the account and press **Sign in again**. |
+| The first download takes long | Google allows about 80 messages a minute. The inbox comes first, spam and trash last, and calendar and tasks at the same time. You can use the app meanwhile. |
 | The client secret is lost | Create a new client of the type **Desktop app** and choose its file in the sign-in window. |
 | `redirect_uri_mismatch`, or the app refuses the file | The client has the wrong type. Create one of the type **Desktop app**. |
 | The sign-in ends after a password change | Google cancels access to mail then. Press **Sign in again**. |
 
-> Not tested yet with a real Google account, only with a stand-in for Google's servers.
+> With a real account, only the sign-in and the download of mail and events have been tried so far.
 
 ## 4. Outlook
 

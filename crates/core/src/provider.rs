@@ -10,7 +10,7 @@ use crate::{
     model::Message,
     outbox::Outgoing,
     query::Term,
-    storage::{Database, EventChange, RemoteEvent},
+    storage::{Database, EventChange, RemoteEvent, RemoteTask, TaskChange},
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -33,6 +33,17 @@ pub struct Synced {
     pub added: usize,
     /// Anything visible is different now.
     pub changed: bool,
+    /// The sync has stopped early and wants to go on.
+    pub more: Option<More>,
+}
+
+/// What a sync has left for later, so that other work gets its turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct More {
+    /// The server allows nothing more before that.
+    pub wait: Duration,
+    /// Messages that are still missing.
+    pub messages: usize,
 }
 
 /// Where a message is on the server: a folder and a number in it.
@@ -145,14 +156,14 @@ pub trait MailProvider: Send + Sync {
     }
 }
 
-/// What became of a change of an event.
+/// What became of a change of an event or a task.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Pushed {
-    /// The event as the server has it now.
-    Saved(RemoteEvent),
+pub enum Pushed<T = RemoteEvent> {
+    /// The item as the server has it now.
+    Saved(T),
     Deleted,
-    /// Somebody else has changed the event since the last sync, or deleted it. Nothing was done.
-    Conflict(Option<RemoteEvent>),
+    /// Somebody else has changed the item since the last sync, or deleted it. Nothing was done.
+    Conflict(Option<T>),
 }
 
 /// Calendars of one account.
@@ -171,15 +182,27 @@ pub trait CalendarProvider: Send + Sync {
     fn poll_interval(&self) -> Duration;
 }
 
+/// Tasks of one account. The errors of `push` mean the same as for calendars.
+#[async_trait]
+pub trait TaskProvider: Send + Sync {
+    /// Brings lists and tasks up to date. Returns whether anything visible is different.
+    async fn sync(&self, database: &Database, account_id: i64) -> Result<bool>;
+
+    /// Saves or deletes a task on the server. Repeating it must not create a second task.
+    async fn push(&self, database: &Database, change: &TaskChange) -> Result<Pushed<RemoteTask>>;
+
+    /// How often to look for changes that the server does not announce.
+    fn poll_interval(&self) -> Duration;
+}
+
 /// The services of an account that are switched on and need a server.
 #[derive(Clone, Default)]
 pub struct Services {
     pub mail: Option<Arc<dyn MailProvider>>,
     pub calendar: Option<Arc<dyn CalendarProvider>>,
+    pub tasks: Option<Arc<dyn TaskProvider>>,
 }
 
 fn unsupported() -> Error {
     Error::Refused("this account cannot do that".into())
 }
-
-// TaskProvider is added with the first provider that needs it.

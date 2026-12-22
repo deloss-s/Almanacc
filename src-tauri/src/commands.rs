@@ -180,18 +180,20 @@ database_commands! {
     calendars() -> Vec<Calendar> = |db| db.calendars();
     set_calendar_visible(id: i64, visible: bool) -> () =
         |db, id, visible| db.set_calendar_visible(id, visible);
+    set_calendars_visible(id: i64, visible: bool) -> () =
+        |db, id, visible| db.set_calendars_visible(id, visible);
     events(from: i64, to: i64, from_date: String, to_date: String) -> Vec<Event> =
         |db, from, to, from_date, to_date| db.events((from, to), (&from_date, &to_date));
     task_lists() -> Vec<TaskList> = |db| db.task_lists();
     tasks() -> Vec<Task> = |db| db.tasks();
-    save_task(task: Task) -> i64 = |db, task| db.save_task(&task);
-    delete_task(id: i64) -> () = |db, id| db.delete_task(id);
     sync_runs(limit: u32) -> Vec<SyncRun> = |db, limit| db.sync_runs(limit);
 }
 
 server_commands! {
     save_event(event: Event) -> i64 = |db, event| db.save_event(&event, now());
     delete_event(id: i64) -> () = |db, id| db.delete_event(id, now());
+    save_task(task: Task) -> i64 = |db, task| db.save_task(&task, now());
+    delete_task(id: i64) -> () = |db, id| db.delete_task(id, now());
     change_threads(threads: Vec<ThreadRef>, mailbox: String, change: MailChange)
         -> Vec<MessageState> = |db, threads, mailbox, change| {
             db.change_threads(&threads, &mailbox, &change)
@@ -267,8 +269,9 @@ pub async fn switch_services(
     id: i64,
     mail: bool,
     calendar: bool,
+    tasks: bool,
 ) -> CommandResult<()> {
-    Ok(hub.switch_services(id, mail, calendar)?)
+    Ok(hub.switch_services(id, mail, calendar, tasks)?)
 }
 
 #[tauri::command(async)]

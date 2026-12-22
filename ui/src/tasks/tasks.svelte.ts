@@ -1,5 +1,5 @@
 import * as api from "../lib/api";
-import { attempt, showSnackbar } from "../lib/app.svelte";
+import { account, attempt, showSnackbar } from "../lib/app.svelte";
 import { t } from "../lib/i18n";
 
 export const tasks = $state({
@@ -14,8 +14,13 @@ export async function refreshTasks() {
   tasks.items = items;
 }
 
+/** The tasks that the calendar shows on a day. They are hidden together with their account. */
 export const tasksOn = (iso: string) =>
-  tasks.items.filter((task) => task.dueDate === iso);
+  tasks.items.filter((task) => {
+    if (task.dueDate !== iso) return false;
+    const list = tasks.lists.find((item) => item.id === task.listId);
+    return list && account(list.accountId)?.calendarsVisible;
+  });
 
 export const saveTask = (task: api.Task) =>
   attempt(async () => {

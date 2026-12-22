@@ -1,8 +1,9 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { app, attempt, calendarAccounts, problemText } from '../lib/app.svelte'
+  import { app, attempt, accountTitle, calendarAccounts, reload } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
+  import AccountGroup from '../shell/AccountGroup.svelte'
   import SidePanel from '../shell/SidePanel.svelte'
   import { calendar, edit, newEvent, refreshCalendar } from './calendar.svelte'
   import MiniMonth from './MiniMonth.svelte'
@@ -11,6 +12,13 @@
     attempt(async () => {
       await api.setCalendarVisible(id, visible)
       await refreshCalendar()
+    })
+
+  /** Hides or shows all calendars of an account and keeps which of them are chosen. */
+  const toggleAccount = (id: number, visible: boolean) =>
+    attempt(async () => {
+      await api.setCalendarsVisible(id, visible)
+      await reload()
     })
 </script>
 
@@ -23,19 +31,25 @@
   {/if}
   <MiniMonth />
   {#each calendarAccounts() as account (account.id)}
-    <h2 class="panel-title" title={account.address}>{account.name}</h2>
-    {#if account.problem}
-      <button type="button" class="problem" onclick={() => (app.accountOpen = { account })}>
-        <Icon name="warning" size={16} />{problemText(account.problem, account.kind)}
-      </button>
-    {/if}
+    <AccountGroup {account} bind:closed={app.prefs.closedInCalendar}>
+      {#snippet end()}
+        <input
+          type="checkbox"
+          role="switch"
+          title={t('calendar.showAccount', { name: accountTitle(account) })}
+          aria-label={t('calendar.showAccount', { name: accountTitle(account) })}
+          checked={account.calendarsVisible}
+          onchange={(event) => toggleAccount(account.id, event.currentTarget.checked)}
+        />
+      {/snippet}
     {#each calendar.calendars.filter((item) => item.accountId === account.id) as item (item.id)}
-      <label class="nav-item">
+      <label class={['nav-item', { off: !account.calendarsVisible }]}>
         <input
           type="checkbox"
           class="checkbox"
           style:--color={item.color}
           checked={item.visible}
+          disabled={!account.calendarsVisible}
           onchange={(event) => toggle(item.id, event.currentTarget.checked)}
         />
         <span class="label">{item.name}</span>
@@ -46,28 +60,20 @@
         {/if}
       </label>
     {/each}
+    </AccountGroup>
   {/each}
 </SidePanel>
 
 <style>
-  h2 {
-    margin-top: 12px;
-  }
-
   label {
     flex: none;
     height: 36px;
     cursor: pointer;
   }
 
-  .problem {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 16px 6px;
-    color: var(--danger);
-    font-size: 12px;
-    text-align: start;
+  .off {
+    cursor: default;
+    opacity: 0.45;
   }
 
   .lock {

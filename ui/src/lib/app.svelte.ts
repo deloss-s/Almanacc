@@ -1,4 +1,4 @@
-import { accountsWith, sectionsFor, type AccountKind } from "./accounts";
+import { accountsWith, sectionsFor, titleOf, type AccountKind } from "./accounts";
 import * as api from "./api";
 import { t } from "./i18n";
 
@@ -22,6 +22,9 @@ const defaults = {
   swipeLeft: "trash" as SwipeAction,
   /** Signature text by account address. */
   signatures: {} as Record<string, string>,
+  /** Addresses of the accounts that are folded up in the side panels. */
+  closedInMail: [] as string[],
+  closedInCalendar: [] as string[],
 };
 
 interface Snackbar {
@@ -48,6 +51,8 @@ export const app = $state({
   accountOpen: undefined as
     { account?: api.Account; kind?: AccountKind } | undefined,
   syncing: false,
+  /** Messages that a first sync still has to download, by account. */
+  remaining: {} as Record<number, number>,
   shortcutsOpen: false,
   snackbar: undefined as Snackbar | undefined,
   /** Changes whenever local data may have changed outside the current screen. */
@@ -118,6 +123,7 @@ export function onHubEvent(event: api.HubEvent) {
   switch (event.kind) {
     case "mailChanged":
     case "calendarChanged":
+    case "tasksChanged":
       // A first sync reports many changes one after another.
       changeTimer ??= setTimeout(() => {
         changeTimer = undefined;
@@ -143,6 +149,9 @@ export function onHubEvent(event: api.HubEvent) {
     case "syncing":
       app.syncing = event.active;
       break;
+    case "remaining":
+      app.remaining[event.accountId] = event.messages;
+      break;
     case "newMail":
       break;
   }
@@ -160,8 +169,7 @@ export function problemText(problem: string, kind: string): string {
 export const mailAccounts = () => accountsWith(app.accounts, "mail");
 export const calendarAccounts = () => accountsWith(app.accounts, "calendar");
 
-export const sections = () =>
-  sectionsFor(app.accounts, app.info?.demoMode === true);
+export const sections = () => sectionsFor(app.accounts);
 
 /** The section on the screen. The chosen one may have nothing to show any more. */
 export function currentSection(): Section {
@@ -178,6 +186,10 @@ export function currentSection(): Section {
 
 export const account = (id: number) =>
   app.accounts.find((item) => item.id === id);
+
+/** What the user calls an account. */
+export const accountTitle = (item: api.Account | undefined) =>
+  item ? titleOf(item, app.accounts) : "";
 
 export function openSection(section: Section) {
   app.prefs.section = section;

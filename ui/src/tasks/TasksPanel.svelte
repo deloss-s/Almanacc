@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { app } from '../lib/app.svelte'
+  import { lacksTasks } from '../lib/accounts'
+  import { accountTitle, app } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
@@ -36,7 +37,7 @@
         {const done = $derived(items.filter((task) => task.completed))}
         <h2 class="panel-title">
           <span class="dot" style:background={account.color}></span>
-          {list.name === account.name ? list.name : `${account.name} · ${list.name}`}
+          {list.name === accountTitle(account) ? list.name : `${accountTitle(account)} · ${list.name}`}
         </h2>
         <form
           onsubmit={(event) => {
@@ -48,6 +49,7 @@
           <input
             type="text"
             placeholder={t('tasks.add')}
+            maxlength="1024"
             aria-label={t('tasks.addTo', { list: list.name })}
             bind:value={drafts[list.id]}
           />
@@ -64,6 +66,18 @@
           </details>
         {/if}
       {/each}
+      {#if lacksTasks(account)}
+        <h2 class="panel-title">
+          <span class="dot" style:background={account.color}></span>
+          {accountTitle(account)}
+        </h2>
+        <p>{t('tasks.notAllowed')}</p>
+        <button
+          type="button"
+          class="button text"
+          onclick={() => (app.accountOpen = { account })}>{t('tasks.allow')}</button
+        >
+      {/if}
     {/each}
   </div>
 </section>
@@ -97,6 +111,12 @@
     min-height: 0;
     padding: 0 12px 20px;
     overflow-y: auto;
+  }
+
+  p {
+    padding: 0 14px 4px;
+    color: var(--text-2);
+    font-size: 13px;
   }
 
   form {

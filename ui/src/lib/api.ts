@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Service } from "./accounts";
 
 export interface AppInfo {
   name: string;
@@ -21,6 +22,12 @@ export interface Account {
   mail: boolean | null;
   /** The same for calendars. */
   calendar: boolean | null;
+  /** The same for tasks. */
+  tasks: boolean | null;
+  /** How the user calls the account. Empty if it has no name of its own. */
+  label: string;
+  /** Whether the chosen calendars are shown at all. */
+  calendarsVisible: boolean;
 }
 
 export type Security = "tls" | "startTls" | "none";
@@ -43,6 +50,7 @@ export interface MailSettings {
 export interface AccountInput {
   id: number | null;
   kind: string;
+  label: string;
   name: string;
   address: string;
   color: string;
@@ -76,9 +84,11 @@ export interface Notice {
 export type HubEvent =
   | { kind: "mailChanged" }
   | { kind: "calendarChanged" }
+  | { kind: "tasksChanged" }
   | { kind: "accountsChanged" }
   | { kind: "notices" }
   | { kind: "syncing"; active: boolean }
+  | { kind: "remaining"; accountId: number; messages: number }
   | { kind: "newMail"; messages: number[] };
 
 export interface Folder {
@@ -255,8 +265,8 @@ export const discoverMail = (kind: string, address: string) =>
 export const saveAccount = (account: AccountInput) =>
   invoke<AccountResult>("save_account", { account });
 /** What is already on this device stays there while a service is off. */
-export const switchServices = (id: number, mail: boolean, calendar: boolean) =>
-  invoke("switch_services", { id, mail, calendar });
+export const switchServices = (id: number, on: Record<Service, boolean>) =>
+  invoke("switch_services", { id, ...on });
 /** Whether the client file from Google Cloud was imported. */
 export const hasGoogleClient = () => invoke<boolean>("has_google_client");
 export const importGoogleClient = (json: string) =>
@@ -325,6 +335,9 @@ export const contacts = (text: string, limit: number) =>
 export const calendars = () => invoke<Calendar[]>("calendars");
 export const setCalendarVisible = (id: number, visible: boolean) =>
   invoke("set_calendar_visible", { id, visible });
+/** Shows or hides all calendars of an account at once. */
+export const setCalendarsVisible = (id: number, visible: boolean) =>
+  invoke("set_calendars_visible", { id, visible });
 export const events = (
   from: number,
   to: number,

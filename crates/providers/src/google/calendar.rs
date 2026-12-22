@@ -17,7 +17,7 @@ use chrono::{DateTime, Days, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use reqwest::Method;
 use serde_json::{Map, Value, json};
 
-use super::api::{Api, Failure, Request, escaped};
+use super::api::{Api, Failure, Request, escaped, list, text};
 
 const POLL: Duration = Duration::from_secs(60);
 /// Which part of the calendar is kept on this device.
@@ -532,14 +532,6 @@ fn differences(base: Option<&Event>, event: &Event, current: &Value) -> Map<Stri
 fn date_time(seconds: i64) -> String {
     let time = DateTime::<Utc>::UNIX_EPOCH + TimeDelta::seconds(seconds);
     time.to_rfc3339_opts(SecondsFormat::Secs, true)
-}
-
-fn list(value: &Value) -> impl Iterator<Item = &Value> {
-    value.as_array().into_iter().flatten()
-}
-
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or("").to_owned()
 }
 
 #[cfg(test)]
