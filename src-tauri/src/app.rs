@@ -142,6 +142,8 @@ pub fn run() {
             commands::change_folder,
             commands::change_calendar,
             commands::export_calendar,
+            commands::export_settings,
+            commands::import_settings,
             commands::import_calendar,
             commands::set_task_list_visible,
             commands::change_task_list,

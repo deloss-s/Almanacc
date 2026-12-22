@@ -34,6 +34,7 @@ use crate::{
     imap,
     profile::{Profile, Store},
     secrets::{self, Secrets},
+    transfer::{self, Contents, MovedAccount},
 };
 
 /// The name of the imported Google client in the secret storage.
@@ -497,6 +498,113 @@ impl Hub {
         store.database.remove_account(id)?;
         (self.listener)(Event::AccountsChanged);
         Ok(())
+    }
+
+    /// All settings and accounts as a file for another device, encrypted with a password.
+    pub fn export_settings(&self, password: &str) -> Result<File> {
+        if self.profile.demo_mode()? {
+            return Err(Error::Invalid("turn off demo mode first"));
+        }
+        let database = &self.profile.active()?.database;
+        let move_out = |account: Account| -> Result<MovedAccount> {
+            Ok(MovedAccount {
+                settings: database.mail_settings(account.id)?,
+                secret: self.secrets.get(&secrets::of_account(account.id))?,
+                kind: account.kind,
+                address: account.address,
+                name: account.name,
+                label: account.label,
+                color: account.color,
+                notify: account.notify,
+                calendars_visible: account.calendars_visible,
+                mail: account.mail,
+                calendar: account.calendar,
+                tasks: account.tasks,
+                contacts: account.contacts,
+            })
+        };
+        let accounts = database.accounts()?.into_iter().map(move_out);
+        let contents = Contents {
+            accounts: accounts.collect::<Result<_>>()?,
+            ui_state: self.profile.ui_state()?,
+            app_settings: self.profile.app_settings()?,
+            google_client: self.google_client()?.map(|client| client.to_secret()),
+        };
+        Ok(File {
+            name: "almanacc-settings.json".into(),
+            kind: "application/json".into(),
+            content: transfer::seal(&contents, password)?.into_bytes(),
+        })
+    }
+
+    /// Takes over the settings of a file and adds its accounts. Accounts that are here already stay
+    /// as they are, because the file may be older. Must be called inside the async runtime.
+    pub fn import_settings(&self, file: &str, password: &str) -> Result<Imported> {
+        if self.profile.demo_mode()? {
+            return Err(Error::Invalid("turn off demo mode first"));
+        }
+        let contents = transfer::open(file, password)?;
+        let store = Arc::clone(self.profile.active()?);
+        let known = store.database.accounts()?;
+        if let Some(client) = contents.google_client.as_deref()
+            && let Some(client) = google::Client::from_secret(client)
+            // The sign-ins that are here belong to the client that is here.
+            && !(self.has_google_client()? && known.iter().any(|a| a.kind == google::KIND))
+        {
+            self.secrets.set(GOOGLE_CLIENT, &client.to_secret())?;
+        }
+        let mut imported = Imported::default();
+        for account in &contents.accounts {
+            let is_known = known.iter().any(|other| {
+                other.kind == account.kind && other.address.eq_ignore_ascii_case(&account.address)
+            });
+            if is_known || account.kind == demo::KIND {
+                imported.skipped += 1;
+                continue;
+            }
+            let MovedAccount {
+                kind,
+                name,
+                address,
+                color,
+                ..
+            } = account;
+            let id = store.database.ensure_account(kind, name, address, color)?;
+            if let Err(error) = self.move_in(&store.database, id, account) {
+                store.database.remove_account(id)?;
+                return Err(error);
+            }
+            self.restart_account(&store, id)?;
+            imported.added += 1;
+        }
+        self.profile.set_app_settings(&contents.app_settings)?;
+        if let Some(state) = &contents.ui_state {
+            self.profile.set_ui_state(state)?;
+        }
+        Ok(imported)
+    }
+
+    fn move_in(&self, database: &Database, id: i64, account: &MovedAccount) -> Result<()> {
+        if let Some(secret) = &account.secret {
+            self.secrets.set(&secrets::of_account(id), secret)?;
+        }
+        database.set_mail_settings(id, &account.settings)?;
+        let MovedAccount {
+            label,
+            name,
+            color,
+            notify,
+            ..
+        } = account;
+        database.update_account(id, label, name, color, *notify)?;
+        database.set_calendars_visible(id, account.calendars_visible)?;
+        database.set_services(
+            id,
+            account.mail,
+            account.calendar,
+            account.tasks,
+            account.contacts,
+        )
     }
 
     /// Loads older messages of a mailbox. Returns how many came.

@@ -22,6 +22,9 @@
   import Shortcuts from './shell/Shortcuts.svelte'
   import SidePanel from './shell/SidePanel.svelte'
   import Snackbar from './shell/Snackbar.svelte'
+  import Dialog from './lib/Dialog.svelte'
+  import { chooseFiles } from './lib/files'
+  import Transfer from './shell/Transfer.svelte'
   import TaskEditor from './tasks/TaskEditor.svelte'
   import { refreshTasks, tasks } from './tasks/tasks.svelte'
   import TasksPanel from './tasks/TasksPanel.svelte'
@@ -65,6 +68,9 @@
       void attempt(refreshContacts)
     })
   })
+
+  /** Settings of another device, to be imported on the first screen. */
+  let settingsFile = $state<File>()
 
   const startDemo = () =>
     attempt(async () => {
@@ -175,6 +181,12 @@
     {#if app.info.accountsSupported}
       <p>{t('welcome.text')}</p>
       <div class="kinds"><AccountKinds onselect={(kind) => (app.accountOpen = { kind })} /></div>
+      <button
+        type="button"
+        class="button text"
+        onclick={() => chooseFiles('.json,application/json', ([file]) => (settingsFile = file))}
+        >{t('welcome.import')}</button
+      >
       <button type="button" class="button text" onclick={startDemo}>{t('welcome.demo')}</button>
     {:else}
       <p>{t('welcome.unsupported')}</p>
@@ -206,6 +218,11 @@
   {/if}
   {#if app.settingsOpen}<Settings />{/if}
   {#if app.shortcutsOpen}<Shortcuts />{/if}
+{/if}
+{#if settingsFile}
+  <Dialog label={t('transfer.title')} onclose={() => (settingsFile = undefined)}>
+    <Transfer file={settingsFile} onclose={() => (settingsFile = undefined)} />
+  </Dialog>
 {/if}
 {#if app.accountOpen}
   {#key app.accountOpen.account?.id}<AccountEditor {...app.accountOpen} />{/key}

@@ -6,6 +6,7 @@
   import IconButton from '../lib/IconButton.svelte'
   import { formatDate, t } from '../lib/i18n'
   import { SWIPES } from '../mail/actions'
+  import Transfer from './Transfer.svelte'
 
   const UNDO_SECONDS = [0, 5, 10, 20, 30]
   const swipes = Object.keys(SWIPES) as SwipeAction[]
@@ -183,6 +184,8 @@
     </label>
   </section>
   {/if}
+
+  <Transfer />
 
   <section>
     <h3>{t('runs.title')}</h3>

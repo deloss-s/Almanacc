@@ -26,7 +26,17 @@ and Google Contacts were tested only with the stand-in, and CalDAV and CardDAV w
 
 ## 2. Install and first launch
 
-There are no installers to download yet. Build them as described in [Development](#11-development).
+Download the file for your system from [Releases](https://github.com/deloss-s/Almanacc/releases/latest).
+
+| File | For | State |
+|---|---|---|
+| `Almanacc-macOS.dmg` | Macs with an Apple chip | works |
+| `Almanacc-Windows-setup.exe` | 64-bit Windows | builds, but has never been started on Windows |
+| `Almanacc-Android.apk` | 64-bit phones | only the demo, no accounts yet |
+
+The files are not signed by a registered developer, so the system warns when you open them. On macOS, try to open
+the app once, then choose **System Settings → Privacy & Security → Open Anyway**. On Windows choose **More info →
+Run anyway**. On Android allow the installation from this source.
 
 1. Open the app.
 2. Choose the kind of account and follow [Google](#3-google-setup), [iCloud](#5-icloud),
@@ -308,7 +318,7 @@ system decides the exact moment and can wait longer to save battery. If you stop
 
 - `almanacc.sqlite` holds your mail, calendars and settings, and `files` holds attachments. `demo.sqlite` and
   `demo-files` hold demo data.
-- Passwords, the Google sign-in and the Google client file are only in the system's keychain: Keychain on macOS, Credential Manager on Windows. The entries
+- Passwords, the Google sign-in and the Google client file are only in the system's keychain (and in a file that you [export](#move-to-another-device)): Keychain on macOS, Credential Manager on Windows. The entries
   are called `io.github.deloss-s.almanacc`.
 - **The database is not encrypted by the app.** Turn on disk encryption: FileVault on macOS, BitLocker
   or Device encryption on Windows. Android encrypts its storage by itself.
@@ -317,6 +327,18 @@ system decides the exact moment and can wait longer to save battery. If you stop
 - **Do not share this folder between devices** with Syncthing, iCloud Drive or similar programs. They copy a
   database that is in use only in part and can damage it. Mail, calendars and tasks come from your providers
   on every device anyway.
+
+### Move to another device
+
+1. Open **Settings → Move to another device → Export** and choose a password for the file. The app saves
+   `almanacc-settings.json` in your downloads.
+2. Copy the file to the other device. There choose **Import** in the same place, or **Import settings and accounts
+   from another device** on the first screen, and enter the password.
+
+The file has the settings, the accounts with their passwords and Google sign-ins, and the Google client. It is
+encrypted, but whoever knows its password can read your mail, so choose a long one and delete the file afterwards.
+An import adds accounts and replaces the settings. Accounts that are there already stay as they are. Mail, calendars
+and contacts come from the servers. Which calendars are hidden, and colors you gave them, do not move.
 
 To remove everything, first remove your accounts in **Accounts**, which also deletes their passwords. Then
 delete the app and the folder above. On Android, uninstalling is enough.
