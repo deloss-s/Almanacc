@@ -3,7 +3,7 @@
 //! The UI never receives message HTML: it only gets the address of the frame.
 
 use almanacc_core::sanitize::{
-    RemoteImages, content_security_policy, mark_misleading_links, sanitize,
+    Layout, RemoteImages, content_security_policy, mark_misleading_links, sanitize_for,
 };
 use tauri::http::{Response, StatusCode, header};
 
@@ -20,6 +20,22 @@ const STYLE: &str = "\
     a[data-leads-to]::before { content: '\\26A0  opens ' attr(data-leads-to) ': ';\
       color: #b3261e; font-weight: 600; }";
 
+/// Below this width a message gets the layout for phones.
+const NARROW: u32 = 600;
+
+/// A page with a fixed width stays as it is when the frame zooms, and can be moved around.
+fn fixed_width(width: u32) -> String {
+    let narrow = if width < NARROW {
+        "body { margin: 12px 12px 48px; font-size: 16px; }\
+         body, td, th { overflow-wrap: break-word; }\
+         a { overflow-wrap: anywhere; }\
+         pre { white-space: pre-wrap; }"
+    } else {
+        ""
+    };
+    format!("html {{ width: {width}px; text-size-adjust: none; }}{narrow}")
+}
+
 /// Tokens for the frame's `sandbox`. They let a clicked link leave the frame and nothing else.
 ///
 /// The window refuses the navigation or popup and hands the address to the system instead. The
@@ -31,18 +47,29 @@ pub const SANDBOX: &str = if cfg!(target_os = "android") {
 };
 
 /// `inline_base` is the address below which the message's own images are served.
-pub fn document(untrusted: &str, images: RemoteImages, inline_base: Option<&str>) -> String {
-    page(&mark_misleading_links(
-        &sanitize(untrusted, images, inline_base).html,
-    ))
+///
+/// `width` is the width of the frame in pixels if the message has to fit it, as on touch screens.
+pub fn document(
+    untrusted: &str,
+    images: RemoteImages,
+    inline_base: Option<&str>,
+    width: Option<u32>,
+) -> String {
+    let layout = match width {
+        Some(width) if width < NARROW => Layout::Narrow,
+        _ => Layout::Original,
+    };
+    let body = sanitize_for(untrusted, images, inline_base, layout).html;
+    page(&mark_misleading_links(&body), width)
 }
 
-pub fn page(body: &str) -> String {
+pub fn page(body: &str, width: Option<u32>) -> String {
+    let width = width.map(fixed_width).unwrap_or_default();
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
          <meta name=\"referrer\" content=\"no-referrer\">\
-         <style>{STYLE}</style></head><body>{body}</body></html>"
+         <style>{STYLE}{width}</style></head><body>{body}</body></html>"
     )
 }
 

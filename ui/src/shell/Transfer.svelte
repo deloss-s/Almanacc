@@ -2,7 +2,7 @@
 <script lang="ts">
   import * as api from '../lib/api'
   import { app, loadApp, showSnackbar } from '../lib/app.svelte'
-  import { chooseFiles } from '../lib/files'
+  import { chooseFiles, exportFile } from '../lib/files'
   import { t } from '../lib/i18n'
 
   interface Props {
@@ -39,8 +39,10 @@
     problem = ''
     try {
       if (task === 'export') {
-        const path = await api.exportSettings(password)
-        showSnackbar({ text: t('message.saved', { path }) })
+        if ((await exportFile(() => api.exportSettings(password))) === null) {
+          busy = false
+          return
+        }
       } else {
         const { added, skipped } = await api.importSettings(await task.text(), password)
         await loadApp()

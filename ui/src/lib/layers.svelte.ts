@@ -1,12 +1,13 @@
 /**
- * What the Android app shares with the page: the Back button and the space that system bars
- * take. MainActivity.kt calls the functions on `window`.
+ * What the Android app shares with the page: the Back button, two fingers and the space that
+ * system bars take. MainActivity.kt calls the functions on `window`.
  */
 
 declare global {
   interface Window {
     almanaccBack?: () => boolean;
     almanaccInsets?: (top: number, bottom: number) => boolean;
+    almanaccPinch?: (factor: number) => void;
     /** Set by the Android app. */
     almanaccTheme?: { setDark(dark: boolean): void };
   }
@@ -27,6 +28,14 @@ window.almanaccInsets = (top, bottom) => {
   style.setProperty("--inset-top", `${top}px`);
   style.setProperty("--inset-bottom", `${bottom}px`);
   return true;
+};
+
+/** How much the open message is enlarged. Its frame has no scripts and cannot tell the page. */
+export const pinch = $state({ scale: 1 });
+
+window.almanaccPinch = (factor) => {
+  const scale = Math.min(4, Math.max(0.5, pinch.scale * factor));
+  pinch.scale = scale;
 };
 
 /** Call it in a component. While `open` is true, Back calls `close`. */

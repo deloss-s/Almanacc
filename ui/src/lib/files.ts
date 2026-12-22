@@ -1,5 +1,5 @@
 import type { Imported } from "./api";
-import { app, attempt, showSnackbar } from "./app.svelte";
+import { app, attempt, hideSnackbar, showSnackbar } from "./app.svelte";
 import { decode } from "./decode";
 import { t } from "./i18n";
 
@@ -18,6 +18,14 @@ export function chooseFiles(types: string, use: (files: File[]) => unknown) {
   input.oncancel = () => input.remove();
   document.body.append(input);
   input.click();
+}
+
+/** Exports a file. The user chooses the place, or cancels, which returns nothing. */
+export async function exportFile(run: () => Promise<string | null>) {
+  const path = await run();
+  if (path === null) hideSnackbar();
+  else showSnackbar({ text: t("message.saved", { path }) });
+  return path;
 }
 
 /** Imports files one after another and tells what came of them. */

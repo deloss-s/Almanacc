@@ -50,17 +50,22 @@ async fn serve_mail(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u
             None => mail_frame::not_found(),
         };
     }
-    let images = match request.uri().query() {
-        Some("images") => RemoteImages::Allow,
-        _ => RemoteImages::Block,
-    };
+    let mut images = RemoteImages::Block;
+    let mut width = None;
+    for option in request.uri().query().unwrap_or_default().split('&') {
+        match option.split_once('=') {
+            None if option == "images" => images = RemoteImages::Allow,
+            Some(("width", value)) => width = value.parse().ok(),
+            _ => {}
+        }
+    }
     let body = profile
         .active()
         .and_then(|store| store.database.message_body(id));
     match body {
         Ok(body) => {
             let base = format!("{}/{id}/", mail_frame::origin(MAIL_SCHEME));
-            let document = mail_frame::document(&body, images, Some(&base));
+            let document = mail_frame::document(&body, images, Some(&base), width);
             mail_frame::response(document, images, MAIL_SCHEME)
         }
         Err(_) => mail_frame::not_found(),

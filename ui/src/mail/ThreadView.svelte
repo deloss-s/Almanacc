@@ -1,11 +1,12 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { account, app, attempt, showSnackbar } from '../lib/app.svelte'
+  import { account, app, attempt, hasDrawer, showSnackbar } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { formatDate, formats, formatSize, t } from '../lib/i18n'
   import Menu, { type MenuState } from '../lib/Menu.svelte'
+  import { pinch } from '../lib/layers.svelte'
   import { moveTargets, threadActions } from './actions'
   import { answer, fullDate, mail } from './mail.svelte'
   import { answerTo } from './people'
@@ -43,9 +44,18 @@
   const opened = $derived(mail.message)
   // A refresh makes new objects. Only another message may load the frame again.
   const openedId = $derived(opened?.id)
+  let width = $state(0)
+  /** With fingers a message fits the screen and can be enlarged. A mouse can scroll sideways. */
+  const fitted = $derived(hasDrawer() ? width : undefined)
   const frame = $derived(
-    openedId === undefined ? undefined : api.messageFrame(openedId, imagesFor === openedId),
+    openedId === undefined || fitted === 0
+      ? undefined
+      : api.messageFrame(openedId, imagesFor === openedId, fitted),
   )
+  $effect(() => {
+    void [openedId, fitted]
+    pinch.scale = 1
+  })
   /** What the buttons below answer. */
   const answered = $derived(opened ?? messages.at(-1))
   const files = $derived(
@@ -116,7 +126,7 @@
           <span class="who">
             <span class="sender">
               <strong>{message.senderName || message.senderAddress}</strong>
-              {#if isOpen}<span class="address">{message.senderAddress}</span>{/if}
+              {#if isOpen && message.senderName && message.senderName !== message.senderAddress}<span class="address">{message.senderAddress}</span>{/if}
             </span>
             <span class="second">
               {isOpen ? t('mail.to', { name: message.recipients }) : message.snippet}
@@ -129,6 +139,7 @@
           <span class="arrow"><Icon name="down" size={20} /></span>
         </button>
         {#if isOpen}
+          <div class="measure" bind:clientWidth={width}></div>
           {#await frame then content}
             {#if content}
               {#if content.blockedImages > 0}
@@ -147,6 +158,7 @@
               {/if}
               <!-- No scripts, forms or same-origin access. See notes/html-mail.md. -->
               <iframe
+                style:zoom={hasDrawer() ? pinch.scale : undefined}
                 title={t('message.body')}
                 src={content.url}
                 sandbox={content.sandbox}
@@ -427,7 +439,40 @@
     }
 
     .messages {
-      padding: 0 8px;
+      gap: 0;
+      padding: 0;
+    }
+
+    /* The message takes the whole width, without frames around it. */
+    section,
+    section.open {
+      padding: 0;
+      border-width: 0 0 1px;
+      border-color: var(--outline-variant);
+      border-radius: 0;
+      background: none;
+    }
+
+    section.open .head {
+      padding-inline: 16px;
+    }
+
+    .notice {
+      flex-wrap: wrap;
+      margin: 4px 12px;
+    }
+
+    .notice span {
+      flex-basis: 60%;
+    }
+
+    iframe {
+      margin-top: 0;
+      border-radius: 0;
+    }
+
+    .attachments {
+      padding: 12px 12px 4px;
     }
 
     .answer {

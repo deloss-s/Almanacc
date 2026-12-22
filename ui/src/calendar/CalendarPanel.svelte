@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as api from '../lib/api'
   import { app, attempt, accountTitle, calendarAccounts, reload, showSnackbar, hasDrawer } from '../lib/app.svelte'
-  import { chooseFiles, importFiles } from '../lib/files'
+  import { chooseFiles, exportFile, importFiles } from '../lib/files'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
@@ -29,8 +29,7 @@
   const exportCalendar = (item: api.Calendar) =>
     attempt(async () => {
       showSnackbar({ text: t('calendar.exporting', { name: item.name }) }, 60)
-      const path = await api.exportCalendar(item.id)
-      showSnackbar({ text: t('message.saved', { path }) })
+      await exportFile(() => api.exportCalendar(item.id))
     })
 
   const importCalendar = (item: api.Calendar) =>

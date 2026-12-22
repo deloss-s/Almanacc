@@ -40,6 +40,35 @@ pub async fn allow_local_network<R: Runtime>(_app: &AppHandle<R>) -> LocalNetwor
     usual
 }
 
+/// Lets the user choose a place for a text file and returns its name there. Without a choice it
+/// returns nothing.
+#[cfg(target_os = "android")]
+pub async fn save_file<R: Runtime>(
+    app: &AppHandle<R>,
+    name: &str,
+    content: &str,
+) -> Result<Option<String>, String> {
+    use tauri::Manager;
+
+    #[derive(serde::Serialize)]
+    struct SaveFile<'a> {
+        name: &'a str,
+        content: &'a str,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Saved {
+        name: Option<String>,
+    }
+
+    let handle = &app.state::<Android<R>>().inner().0;
+    handle
+        .run_mobile_plugin_async::<Saved>("saveFile", SaveFile { name, content })
+        .await
+        .map(|saved| saved.name)
+        .map_err(|error| error.to_string())
+}
+
 /// Registers the plugin and schedules periodic background sync.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("almanacc-android")

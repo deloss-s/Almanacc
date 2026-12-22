@@ -207,9 +207,9 @@ fn serve(path: &str, port: u16) -> Response<Vec<u8>> {
     };
     let hostile = template.replace("CANARY", &format!("http://127.0.0.1:{port}/{}", case.name));
     let document = if case.sanitized {
-        mail_frame::document(&hostile, case.images, Some("cid-base/"))
+        mail_frame::document(&hostile, case.images, Some("cid-base/"), None)
     } else {
-        mail_frame::page(&hostile)
+        mail_frame::page(&hostile, None)
     };
     if case.policy {
         mail_frame::response(document, case.images, "mail")

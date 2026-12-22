@@ -1,6 +1,7 @@
 use almanacc_core::sanitize::{
+    Layout,
     RemoteImages::{self, Allow, Block},
-    content_security_policy, is_openable, mark_misleading_links, sanitize,
+    content_security_policy, is_openable, mark_misleading_links, sanitize, sanitize_for,
 };
 
 fn clean(html: &str) -> String {
@@ -212,4 +213,28 @@ fn links_that_name_another_site_are_marked() {
     let html = clean("<p>a</p><a data-leads-to='bank.example' href='https://e.test'>b</a><p>c</p>");
     assert_eq!(mark_misleading_links(&html), html);
     assert!(!html.contains("data-leads-to"));
+}
+
+#[test]
+fn the_title_of_the_page_is_not_shown() {
+    let html = "<html><head><title>{{subject}}</title></head><body><p>Hello</p></body></html>";
+    assert_eq!(clean(html), "<p>Hello</p>");
+}
+
+#[test]
+fn wide_messages_shrink_on_a_phone() {
+    let narrow = |html: &str| sanitize_for(html, Allow, None, Layout::Narrow).html;
+    let table = "<table width='640'><tbody><tr><td width='600' style='width:600px;padding:110px 75px'>a</td>\
+                 <td width='40' style='padding:8px'>b</td></tr></tbody></table>";
+    let html = narrow(table);
+    assert!(html.contains("<table width=\"100%\">"), "{html}");
+    assert!(html.contains("padding:32px 16px 32px 16px"), "{html}");
+    assert!(!html.contains("600"), "{html}");
+    assert!(html.contains("width=\"40\""), "{html}");
+    assert!(clean(table).contains("110px 75px"));
+    // Shrinking must not bring back what the sanitizer removed.
+    let html =
+        narrow("<div style='min-width:900px;width:url(https://evil.test);color:red'>a</div>");
+    assert!(!html.contains("900") && !html.contains("evil"), "{html}");
+    assert!(html.contains("color:red"), "{html}");
 }

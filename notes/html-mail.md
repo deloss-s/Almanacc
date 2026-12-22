@@ -23,6 +23,13 @@ the system browser or mail app, and only if they start with `http:`, `https:` or
   the app. The control run below confirms it (`js-tauri-internals`). **The frame must never get
   `allow-scripts`.**
 
+## Phones
+
+Style sheets are removed, and with them the version for phones that many senders include. On a touch screen the
+page of the message gets the width of the frame. Below 600 pixels the sanitizer also drops wide fixed columns and
+limits spaces (`Layout::Narrow`). The frame cannot tell the app about two fingers, because no scripts run there, so
+`MainActivity` watches them and the app zooms the frame.
+
 ## Misleading links
 
 If the text of a link shows another domain than its address, the message shows a warning with the

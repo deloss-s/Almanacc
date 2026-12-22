@@ -1,6 +1,6 @@
 import * as api from "../lib/api";
 import { attempt, showSnackbar } from "../lib/app.svelte";
-import { chooseFiles, importFiles } from "../lib/files";
+import { chooseFiles, exportFile, importFiles } from "../lib/files";
 import { t } from "../lib/i18n";
 import { byLetter, matches } from "./people";
 
@@ -91,7 +91,7 @@ export async function removeContact(contact: api.Contact) {
   });
 }
 
-/** Saves a list, or all contacts of an account, to the downloads. */
+/** Saves a list, or all contacts of an account, to a file. */
 export const exportContacts = (
   accountId: number,
   list: api.ContactList | undefined,
@@ -99,8 +99,7 @@ export const exportContacts = (
 ) =>
   attempt(async () => {
     showSnackbar({ text: t("contacts.exporting", { name }) }, 60);
-    const path = await api.exportContacts(accountId, list?.id ?? null);
-    showSnackbar({ text: t("message.saved", { path }) });
+    await exportFile(() => api.exportContacts(accountId, list?.id ?? null));
   });
 
 export const importContacts = (list: api.ContactList) =>
