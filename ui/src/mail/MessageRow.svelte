@@ -171,7 +171,7 @@
   .row {
     position: relative;
     height: 100%;
-    padding: 1px 8px;
+    padding: 2px 8px;
     overflow: hidden;
     /* Sideways is for swipe.ts, so the browser moves only up and down. */
     touch-action: pan-y;
@@ -187,6 +187,7 @@
     border-radius: 16px;
     --card: var(--surface-1);
     background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--edge, color-mix(in srgb, var(--outline) 55%, transparent));
   }
 
   /* A layer of its own, so that the finger does not draw the text again and again. */
@@ -195,6 +196,7 @@
   }
 
   .unread .card {
+    --edge: color-mix(in srgb, var(--primary) 32%, transparent);
     --card: color-mix(in srgb, var(--primary) 14%, var(--surface-1));
   }
 
@@ -381,12 +383,13 @@
 
   .swipe {
     position: absolute;
-    inset: 1px 8px;
+    /* A little smaller than the message, or its edge shines through where pixels are rounded. */
+    inset: 3px 9px;
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 0 24px;
-    border-radius: 16px;
+    padding: 0 23px;
+    border-radius: 15px;
     background: var(--surface-4);
     color: var(--text-2);
     font-weight: 500;
