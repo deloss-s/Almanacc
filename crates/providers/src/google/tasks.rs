@@ -1,7 +1,8 @@
 //! Google Tasks through its own API.
 //!
 //! The API knows no conditions for a change, so the server's version is read before each one. It
-//! also knows only the day of a task, not its time, and repeating tasks look like ordinary ones.
+//! also knows only the day of a task, so the time is a line in its notes: `⏰ 18:30`. Repeating tasks
+//! look like ordinary ones.
 
 use std::{sync::Arc, time::Duration};
 
@@ -13,11 +14,14 @@ use almanacc_core::{
     sync::now,
 };
 use async_trait::async_trait;
-use chrono::DateTime;
+use chrono::{DateTime, NaiveTime};
 use reqwest::Method;
 use serde_json::{Map, Value, json};
 
 use super::api::{Api, Failure, Request, escaped, list, text};
+
+/// Begins the line with the time.
+const CLOCK: char = '⏰';
 
 const POLL: Duration = Duration::from_secs(60);
 /// Tasks that were completed earlier are not kept on this device.
@@ -183,7 +187,7 @@ impl GoogleTasks {
             completed: false,
         };
         let request = Request::new(Method::POST, self.tasks_url(&change.list))
-            .json(&Value::Object(differences(&nothing, &change.task)))
+            .json(&Value::Object(request_body(&nothing, &change.task)))
             .once();
         match self.api.call(request).await {
             Ok(item) => saved(&item, change),
@@ -223,6 +227,15 @@ impl GoogleTasks {
             item = self.api.call(request).await?;
         }
         if !body.is_empty() {
+            // The notes and the time share a field, and one of them may be new there.
+            let mut wanted = change.task.clone();
+            if !body.contains_key("notes") {
+                wanted.notes.clone_from(&server.task.notes);
+            }
+            if !body.contains_key(TIME) {
+                wanted.due_time.clone_from(&server.task.due_time);
+            }
+            let body = with_time_in_notes(body, &wanted);
             let url = self.task_url(&change.list, &text(&item["id"]));
             let request = Request::new(Method::PATCH, url).json(&Value::Object(body));
             item = self.api.call(request).await?;
@@ -362,6 +375,9 @@ fn read_task(item: &Value, list_id: i64) -> Option<RemoteTask> {
     if item["deleted"] == true {
         return None;
     }
+    let (notes, time) = split_notes(&text(&item["notes"]));
+    // Google writes a time here, but only the day counts.
+    let due_date = item["due"].as_str().and_then(|due| due.get(..10));
     Some(RemoteTask {
         remote_id: text(&item["id"]),
         etag: text(&item["etag"]),
@@ -369,20 +385,54 @@ fn read_task(item: &Value, list_id: i64) -> Option<RemoteTask> {
             id: None,
             list_id,
             title: text(&item["title"]),
-            notes: text(&item["notes"]),
-            // Google writes a time here, but only the day counts.
-            due_date: item["due"]
-                .as_str()
-                .and_then(|due| due.get(..10))
-                .map(str::to_owned),
-            due_time: None,
+            notes,
+            due_date: due_date.map(str::to_owned),
+            due_time: time.filter(|_| due_date.is_some()),
             completed: item["status"] == "completed",
         },
-        knows_time: false,
     })
 }
 
-/// The fields of Google that turn `from` into `to`.
+/// Takes the line with the time out of the notes. People can also write it on Google's own pages.
+fn split_notes(notes: &str) -> (String, Option<String>) {
+    let time = |line: &str| {
+        let line = line.trim().strip_prefix(CLOCK)?;
+        // Some keyboards add a mark that asks for the colorful form.
+        let line = line.trim_start_matches('\u{fe0f}').trim();
+        let time = NaiveTime::parse_from_str(line, "%H:%M").ok()?;
+        Some(time.format("%H:%M").to_string())
+    };
+    let Some(found) = notes.lines().filter_map(time).next_back() else {
+        return (notes.to_owned(), None);
+    };
+    let rest: Vec<_> = notes.lines().filter(|line| time(line).is_none()).collect();
+    (rest.join("\n"), Some(found))
+}
+
+fn join_notes(task: &Task) -> String {
+    match &task.due_time {
+        None => task.notes.clone(),
+        Some(time) if task.notes.is_empty() => format!("{CLOCK} {time}"),
+        Some(time) => format!("{}\n{CLOCK} {time}", task.notes),
+    }
+}
+
+/// Google has no such field. See `with_time_in_notes`.
+const TIME: &str = "time";
+
+fn with_time_in_notes(mut body: Map<String, Value>, task: &Task) -> Map<String, Value> {
+    let has_time = body.remove(TIME).is_some();
+    if has_time || body.contains_key("notes") {
+        body.insert("notes".into(), json!(join_notes(task)));
+    }
+    body
+}
+
+fn request_body(from: &Task, to: &Task) -> Map<String, Value> {
+    with_time_in_notes(differences(from, to), to)
+}
+
+/// The fields that turn `from` into `to`, in the words of Google, but with the time apart.
 fn differences(from: &Task, to: &Task) -> Map<String, Value> {
     let mut body = Map::new();
     let mut set = |name: &str, value: Value| {
@@ -393,6 +443,9 @@ fn differences(from: &Task, to: &Task) -> Map<String, Value> {
     }
     if from.notes != to.notes {
         set("notes", json!(to.notes));
+    }
+    if from.due_time != to.due_time {
+        set(TIME, json!(to.due_time));
     }
     if from.due_date != to.due_date {
         let due = to.due_date.as_ref();
@@ -410,4 +463,33 @@ fn differences(from: &Task, to: &Task) -> Map<String, Value> {
         }
     }
     body
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_time_is_a_line_of_the_notes() {
+        for (notes, rest, time) in [
+            ("", "", None),
+            ("Room 5\n", "Room 5\n", None),
+            ("⏰ 18:30", "", Some("18:30")),
+            (
+                "Room 5\n\nBring a pen\n⏰ 18:30",
+                "Room 5\n\nBring a pen",
+                Some("18:30"),
+            ),
+            ("⏰\u{fe0f}9:05\nRoom 5", "Room 5", Some("09:05")),
+            ("⏰ later", "⏰ later", None),
+            ("Come at ⏰ 18:30", "Come at ⏰ 18:30", None),
+        ] {
+            let found = split_notes(notes);
+            assert_eq!(
+                (found.0.as_str(), found.1.as_deref()),
+                (rest, time),
+                "{notes}"
+            );
+        }
+    }
 }

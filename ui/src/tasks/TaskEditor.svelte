@@ -105,7 +105,7 @@
     <Icon name="notes" />
     <textarea
       rows="4"
-      maxlength="8192"
+      maxlength="8180"
       placeholder={t('tasks.addNotes')}
       aria-label={t('tasks.notes')}
       bind:value={task.notes}

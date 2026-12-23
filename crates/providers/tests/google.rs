@@ -630,6 +630,29 @@ async fn the_sign_in_can_expire_and_services_can_be_switched_off() {
     eventually("the event arrives", || !google.state().events.is_empty()).await;
     assert_eq!(app.problem(), None);
 
+    // On a phone the app may be without a network until the user comes back from the browser.
+    let slow = |url: &str| {
+        let url = url.to_owned();
+        let state = std::sync::Arc::clone(&google.state);
+        tokio::spawn(async move {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                    // The next thing that Google hears of is the app with its code.
+                    state.lock().unwrap().hang_ups = 2;
+                    attempt.follow()
+                }))
+                .build()
+                .unwrap()
+                .get(url)
+                .send()
+                .await
+                .unwrap()
+        });
+        Ok(())
+    };
+    let late = app.hub.sign_in_google(Some(app.account), "", &slow).await;
+    assert_eq!(late.unwrap(), Some(app.account));
+
     // Mail off: it is hidden, and nobody asks Google for it.
     app.hub
         .switch_services(app.account, &services(false, true))
@@ -732,33 +755,49 @@ async fn tasks_go_both_ways() {
     assert_eq!(on_server("list1", "Call Ben").len(), 1);
     assert_eq!(titles(), ["Call Ben", "Milk"]);
 
-    // Google keeps no time, so the one of this device stays when the task comes back.
+    // Google keeps no time, so it is a line in the notes, where other devices find it.
     let mut timed = task("Call Ben");
     timed.due_date = Some("2026-05-02".into());
     timed.due_time = Some("18:30".into());
     save(&timed);
-    eventually("the day arrives", || {
-        on_server("list1", "Call Ben")
-            .first()
-            .is_some_and(|item| item["due"] == "2026-05-02T00:00:00.000Z")
+    eventually("the time arrives", || {
+        on_server("list1", "Call Ben").first().is_some_and(|item| {
+            item["due"] == "2026-05-02T00:00:00.000Z" && item["notes"] == "Ask about May\n⏰ 18:30"
+        })
     })
     .await;
-    eventually("the time stays", || {
+    eventually("the change is done", || {
         let sent = app.database().next_task_change_at(app.account).unwrap();
         sent.is_none() && task("Call Ben").due_time.as_deref() == Some("18:30")
     })
     .await;
+    assert_eq!(task("Call Ben").notes, "Ask about May");
+    // Another device changes the notes and this one the time.
+    let id = on_server("list1", "Call Ben")[0]["id"].clone();
+    google.state().put_task(
+        "list1",
+        id.as_str().unwrap(),
+        &json!({ "notes": "Ask about June\n⏰ 18:30" }),
+    );
     timed.due_time = Some("19:00".into());
     save(&timed);
-    app.sync().await;
-    assert_eq!(task("Call Ben").due_time.as_deref(), Some("19:00"));
+    eventually("both changes are there", || {
+        on_server("list1", "Call Ben")[0]["notes"] == "Ask about June\n⏰ 19:00"
+    })
+    .await;
+    eventually("both changes are here", || {
+        let task = task("Call Ben");
+        task.notes == "Ask about June" && task.due_time.as_deref() == Some("19:00")
+    })
+    .await;
+    timed.notes = "Ask about June".into();
     timed.due_date = None;
     timed.due_time = None;
     save(&timed);
     eventually("the date goes", || {
         on_server("list1", "Call Ben")
             .first()
-            .is_some_and(|item| item["due"].is_null())
+            .is_some_and(|item| item["due"].is_null() && item["notes"] == "Ask about June")
     })
     .await;
 

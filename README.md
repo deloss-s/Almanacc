@@ -124,7 +124,9 @@ another, so a thousand take about a quarter of an hour. You can use the app mean
 
 Not there yet: creating repeating events, and reminders that ring on a computer. Repeating events from Google appear, but a
 change applies only to the one date that you edit. Google gives apps only the day of a task, not its
-time, so a time that you set for a Google task stays on that device.
+time. Almanacc therefore writes the time into the notes as a line like `⏰ 18:00`. Your other devices with Almanacc read
+it and hide the line; Google Tasks shows it. You can also write such a line in Google Tasks yourself. A time that you set
+there in the usual way does not reach Almanacc.
 Subtasks appear as ordinary tasks, and completed tasks disappear from the app after 90 days.
 
 ## 3. Google setup
@@ -229,7 +231,7 @@ While the project has the status **Testing**, first allow the new address: open
 3. On "Google hasn't verified this app" choose **Advanced → Go to Almanacc**. This is right for a client that
    you created yourself. Do not do it for apps that you do not know.
 4. Tick the boxes for Gmail, Calendar, Tasks and Contacts, and continue.
-5. Return to the app. The account appears under **Settings → Accounts**. Open it there to give it a name, or
+5. On a phone press **Open Almanacc** if the app does not come back by itself. The account appears under **Settings → Accounts**. Open it there to give it a name, or
    to switch **Mail**, **Calendar**, **Tasks** or **Contacts** on or off.
 
 Accounts do not move between your devices by themselves. Sign in on each device, or
