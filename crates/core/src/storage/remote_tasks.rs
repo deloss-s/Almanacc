@@ -35,8 +35,6 @@ pub struct RemoteTask {
     pub remote_id: String,
     pub etag: String,
     pub task: Task,
-    /// Whether the server keeps the time of a task. If not, the one of this device stays.
-    pub knows_time: bool,
 }
 
 /// What the server must learn.
@@ -307,7 +305,6 @@ impl TaskChange {
             remote_id: self.remote_id.clone(),
             etag: self.etag.clone(),
             task: task.clone(),
-            knows_time: true,
         })
     }
 }
@@ -369,16 +366,10 @@ fn apply(connection: &Connection, list_id: i64, remote: &RemoteTask) -> Result<b
 }
 
 fn write_remote(connection: &Connection, id: i64, remote: &RemoteTask) -> Result<()> {
-    let mut task = Task {
+    let task = Task {
         id: Some(id),
         ..remote.task.clone()
     };
-    if !remote.knows_time {
-        task.due_time =
-            connection.query_row("SELECT due_time FROM tasks WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })?;
-    }
     write_task(connection, &task)?;
     connection.execute(
         "UPDATE tasks SET remote_id = ?2, etag = ?3, change = NULL, base = NULL, attempts = 0,

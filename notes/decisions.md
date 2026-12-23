@@ -239,6 +239,10 @@ The browser returns to a port of the device, as on a computer, and the app answe
 So one client file serves all devices, and a sign-in moves between them with the settings. The specification planned
 a client of the type Android, for which Google allows no such return. *Not tested with the real Google.*
 
+While the browser is on the screen, newer Android versions keep the app away from the network, so it cannot exchange
+the code of the sign-in at once. It tries again for five minutes, and the last page leads back to the app with
+`almanacc://signed-in`. Any web page can open this address, so it only shows the app.
+
 ## 43. Only one hub works at a time on Android
 
 The background check runs in the process of the window. If the window has started its accounts, the check only wakes
@@ -315,11 +319,14 @@ The browser scrolls the message list only up and down. The first 6 px decide the
 keeps the finger: no scrolling, no pulling to refresh, no stretching of the page. A swipe acts after 90 px or a quarter
 of the list, or earlier when it is quick. A second finger, a cancelled touch or a quick way back does nothing.
 
-## 55. The time of a task stays here if the server cannot keep it
+## 55. The time of a Google task is a line in its notes
 
-CalDAV gets the time with the date in `DUE`. The Google Tasks API drops it, so for Google it stays in the database of
-this device, also when the task comes back from the server, and the editor says so. *Rejected:* hiding the time for
-Google, as the specification says, because the owner asked for it, and writing it into the notes, where every other app would show it.
+CalDAV gets the time with the date in `DUE`. The Google Tasks API drops it. At first the time stayed on the device where
+it was set, so the owner's computer and phone showed and rang at different times. Now the last line of the notes is
+`⏰ 18:30`, always with 24 hours. The app takes it out when it reads a task. The notes and the time are compared apart, so
+changes of both on two devices go together. Migration 13 sends the times that only one device knew. If two devices had
+different ones, the first to update wins and the other shows a notice. *Rejected:* hiding the time for Google, as the
+specification says, because the owner asked for it.
 
 ## 56. Dates are YYYY-MM-DD everywhere
 

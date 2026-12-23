@@ -64,7 +64,6 @@ impl CalDav {
                     remote_id: file.id,
                     etag: file.etag,
                     task,
-                    knows_time: true,
                 }),
                 None => removed.push(file.id),
             }
@@ -95,7 +94,6 @@ impl CalDav {
                 remote_id: id.to_owned(),
                 etag,
                 task,
-                knows_time: true,
             })
         }))
     }
@@ -143,7 +141,6 @@ impl CalDav {
                     remote_id: id.clone(),
                     etag,
                     task: theirs,
-                    knows_time: true,
                 })));
             }
             edit(&mut content, Some(base), &change.task)?;
@@ -183,7 +180,6 @@ impl CalDav {
                     remote_id: id.clone(),
                     etag,
                     task: theirs,
-                    knows_time: true,
                 })));
             }
             if self.dav.delete(&path, &etag).await? {

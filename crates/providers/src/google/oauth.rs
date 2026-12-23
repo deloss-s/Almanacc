@@ -11,7 +11,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     sync::mpsc,
-    time::timeout,
+    time::{Instant, sleep, timeout},
 };
 
 use super::{
@@ -26,6 +26,10 @@ const TASKS: &str = "https://www.googleapis.com/auth/tasks";
 const CONTACTS: &str = "https://www.googleapis.com/auth/contacts";
 /// How long the user has for the pages of Google.
 const PATIENCE: Duration = Duration::from_secs(600);
+/// How long to try to reach Google with the answer of the browser, which is valid for some minutes.
+const EXCHANGE: Duration = Duration::from_secs(300);
+/// Brings the app back to the screen. The Android manifest has the same address.
+const APP_LINK: &str = "almanacc://signed-in";
 const LONGEST_REQUEST: usize = 16 * 1024;
 
 /// What the user has allowed.
@@ -93,7 +97,17 @@ pub async fn sign_in(
         ("code_verifier", verifier.as_str()),
         ("redirect_uri", redirect.as_str()),
     ];
-    let tokens = api::tokens(&http(), endpoints, client, &form).await?;
+    // While the browser is on the screen, Android can keep the app away from the network. The user
+    // comes back soon.
+    let (http, begun) = (http(), Instant::now());
+    let tokens = loop {
+        match api::tokens(&http, endpoints, client, &form).await {
+            Err(Error::Offline(_)) if begun.elapsed() < EXCHANGE => {
+                sleep(Duration::from_secs(1)).await;
+            }
+            tokens => break tokens?,
+        }
+    };
     let allowed = |scope: &str| tokens.scope.split(' ').any(|granted| granted == scope);
     let (mail, calendar) = (allowed(MAIL), allowed(CALENDAR));
     let (tasks, contacts) = (allowed(TASKS), allowed(CONTACTS));
@@ -177,7 +191,11 @@ async fn serve(mut stream: TcpStream, state: &str) -> Option<Result<String>> {
     let (status, message) = match &outcome {
         Some(Ok(_)) => (
             "200 OK",
-            "Almanacc has the answer. You can close this page.",
+            if cfg!(target_os = "android") {
+                "Go back to Almanacc to finish."
+            } else {
+                "Almanacc has the answer. You can close this page."
+            },
         ),
         Some(Err(_)) => (
             "200 OK",
@@ -185,10 +203,24 @@ async fn serve(mut stream: TcpStream, state: &str) -> Option<Result<String>> {
         ),
         None => ("404 Not Found", "Nothing here."),
     };
+    // Not every browser follows the address by itself, so there is a button too.
+    let (refresh, button) = if cfg!(target_os = "android") && outcome.is_some() {
+        (
+            format!("<meta http-equiv=refresh content=\"0;url={APP_LINK}\">"),
+            format!(
+                "<p><a href=\"{APP_LINK}\" style=\"display:inline-block;padding:14px 28px;\
+                 border-radius:28px;background:#0b57d0;color:#fff;text-decoration:none\">\
+                 Open Almanacc</a>"
+            ),
+        )
+    } else {
+        Default::default()
+    };
     let page = format!(
         "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">\
+         {refresh}\
          <title>Almanacc</title><body style=\"font:18px system-ui;text-align:center;\
-         margin:20vh 24px;color-scheme:light dark\"><p>{message}</p>"
+         margin:20vh 24px;color-scheme:light dark\"><p>{message}</p>{button}"
     );
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\

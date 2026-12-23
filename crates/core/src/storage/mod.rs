@@ -47,6 +47,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0010_task_times.sql"),
     include_str!("../../migrations/0011_event_links.sql"),
     include_str!("../../migrations/0012_event_reminders.sql"),
+    include_str!("../../migrations/0013_google_task_times.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.

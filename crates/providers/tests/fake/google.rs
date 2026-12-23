@@ -25,7 +25,7 @@ const CONTACTS: &str = "https://www.googleapis.com/auth/contacts";
 
 pub struct Google {
     pub base: String,
-    state: Arc<Mutex<State>>,
+    pub state: Arc<Mutex<State>>,
 }
 
 #[derive(Clone)]

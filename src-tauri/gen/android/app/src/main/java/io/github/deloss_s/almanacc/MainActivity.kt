@@ -87,6 +87,8 @@ class MainActivity : TauriActivity() {
 
   /** What was tapped in a widget. Repeats until the page has loaded. See ui/src/shell/target.ts. */
   private fun showTarget(intent: Intent) {
+    // Any web page can open the address of the sign-in, and must not choose what the app shows.
+    if (intent.data != null) return
     val target = intent.getStringExtra("io.github.deloss_s.almanacc.OPEN") ?: return
     intent.removeExtra("io.github.deloss_s.almanacc.OPEN")
     // Android repeats the last intent when the app is opened from the list of recent apps.

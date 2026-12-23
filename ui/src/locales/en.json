@@ -162,7 +162,7 @@
   "tasks.addTime": "Add time",
   "tasks.noDate": "Remove the date",
   "tasks.noTime": "Remove the time",
-  "tasks.timeStays": "Google does not accept the time of a task from other apps. It stays on this device.",
+  "tasks.timeStays": "Google keeps no time for tasks, so Google Tasks shows it as a line in the notes.",
   "picker.use": "Use {value}",
   "tasks.list": "List",
   "tasks.complete": "Mark as completed",
