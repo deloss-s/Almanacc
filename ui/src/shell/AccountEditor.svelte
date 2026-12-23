@@ -1,7 +1,7 @@
 <script lang="ts">
   import { SERVICES, titleOf, type AccountKind, type Service } from '../lib/accounts'
   import * as api from '../lib/api'
-  import { app, attempt, openSection, problemText, reload } from '../lib/app.svelte'
+  import { app, attempt, openSettings, problemText, reload } from '../lib/app.svelte'
   import ColorPicker from '../lib/ColorPicker.svelte'
   import { COLORS } from '../lib/colors'
   import Dialog from '../lib/Dialog.svelte'
@@ -100,7 +100,7 @@
       if (result.status !== 'saved') return
       close()
       await reload()
-      if (!account) openSection('accounts')
+      if (!account) openSettings('accounts')
     })
     busy = undefined
   }
@@ -109,7 +109,7 @@
   async function finish() {
     close()
     await attempt(reload)
-    if (!account) openSection('accounts')
+    if (!account) openSettings('accounts')
   }
 
   const switchService = (service: Service, on: boolean) =>

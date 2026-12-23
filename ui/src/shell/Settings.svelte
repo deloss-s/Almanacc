@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as api from '../lib/api'
-  import { account, accountTitle, app, attempt, mailAccounts, type SwipeAction, hasDrawer } from '../lib/app.svelte'
+  import { account, accountTitle, app, attempt, mailAccounts, type SettingsPage, type SwipeAction, hasDrawer } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
   import Dialog from '../lib/Dialog.svelte'
   import IconButton from '../lib/IconButton.svelte'
@@ -11,22 +11,23 @@
   import { contacts, editable } from '../contacts/contacts.svelte'
   import Icon from '../lib/Icon.svelte'
   import TimePicker from '../lib/TimePicker.svelte'
+  import Accounts from './Accounts.svelte'
   import Transfer from './Transfer.svelte'
 
   const SECTIONS = [
     { id: 'general', icon: 'settings', label: 'settings.general' },
+    { id: 'accounts', icon: 'people', label: 'settings.accounts' },
     { id: 'mail', icon: 'mail', label: 'section.mail' },
     { id: 'calendar', icon: 'calendar', label: 'settings.calendarAndTasks' },
     { id: 'contacts', icon: 'contacts', label: 'section.contacts' },
   ] as const
-  type SectionId = (typeof SECTIONS)[number]['id']
 
-  let shown = $state<SectionId>('general')
+  let { page: shown }: { page: SettingsPage } = $props()
 
   const TASK_MINUTES = [0, 5, 10, 15, 30, 60, 120, 1440]
   const UNDO_SECONDS = [0, 5, 10, 20, 30]
   const swipes = Object.keys(SWIPES) as SwipeAction[]
-  const close = () => (app.settingsOpen = false)
+  const close = () => (app.settings = undefined)
 
   let runs = $state<api.SyncRun[]>([])
   let background = $state<api.AppSettings>()
@@ -109,7 +110,7 @@
         id={`settings-${section.id}`}
         aria-selected={shown === section.id}
         aria-controls="settings-page"
-        onclick={() => (shown = section.id)}
+        onclick={() => (app.settings = section.id)}
       >
         <Icon name={section.icon} size={20} /><span>{t(section.label)}</span>
       </button>
@@ -229,6 +230,8 @@
       >
     {/if}
   </footer>
+  {:else if shown === 'accounts'}
+  <Accounts />
   {:else if shown === 'mail'}
   {#if background}
     <section>
@@ -477,7 +480,7 @@
     .tabs {
       top: 0;
       z-index: 1;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       margin: 0 -8px;
       padding: 4px 0;
       background: var(--surface-raised);

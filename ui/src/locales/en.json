@@ -330,6 +330,7 @@
   "account.caldav": "Selfhosted Calendar Account",
   "account.later": "Not available yet",
   "account.off": "off",
+  "account.allOff": "Mail, calendar, tasks and contacts are switched off in all accounts.",
   "account.services": "Services",
   "problem.signInAgain": "Google asks you to sign in again",
   "google.text": "Sign in on Google's page in your browser. Almanacc never sees your password.",

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, currentSection, openSection, sections, type Section } from '../lib/app.svelte'
+  import { app, currentSection, openSection, openSettings, sections, type Section } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import type { IconName } from '../lib/icons'
   import { t, type MessageKey } from '../lib/i18n'
@@ -24,18 +24,13 @@
       { id: 'tasks', label: t('section.tasks'), icon: 'tasks', active: 'tasksFill' },
       { id: 'contacts', label: t('section.contacts'), icon: 'contacts', active: 'contactsFill' },
     ]
-    return all.filter(({ id }) => id !== 'accounts' && available[id])
-  })
-  const accounts: Item = $derived({
-    id: 'accounts',
-    label: t('settings.accounts'),
-    icon: 'people',
-    active: 'people',
+    return all.filter(({ id }) => available[id])
   })
   const current = $derived(currentSection())
   const reading = $derived(current === 'mail' && mail.open !== undefined)
   /** With a drawer, the main button of a section would be out of sight. */
   const main = $derived(
+    current &&
     (
       {
         mail: { label: 'mail.compose', icon: 'edit', run: compose },
@@ -76,8 +71,7 @@
   {#each items as item (item.id)}{@render entry(item)}{/each}
   {#if !app.narrow}
     <span class="space"></span>
-    {@render entry(accounts)}
-    <button type="button" onclick={() => (app.settingsOpen = true)}>
+    <button type="button" onclick={() => openSettings()}>
       <span class="pill"><Icon name="settings" /></span>
       {t('settings.title')}
     </button>

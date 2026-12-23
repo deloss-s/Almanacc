@@ -1,34 +1,28 @@
 <script lang="ts">
   import { servicesOf } from '../lib/accounts'
   import * as api from '../lib/api'
-  import { accountTitle, app, attempt, openSection, problemText, reload } from '../lib/app.svelte'
+  import { accountTitle, app, attempt, problemText, reload } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
-  import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
+  import SyncButton from './SyncButton.svelte'
 
   const setDemo = (enabled: boolean) =>
     attempt(async () => {
       await api.setDemoMode(enabled)
+      app.settings = undefined
       await reload()
     })
-  import SyncButton from './SyncButton.svelte'
 </script>
 
-<main class="section">
-  <div class="topbar">
-    {#if app.narrow}
-      <IconButton icon="back" label={t('message.back')} onclick={() => openSection('mail')} />
-    {/if}
-    <h1>{t('settings.accounts')}</h1>
-    <span class="space"></span>
-    <SyncButton />
+<section>
+  <div class="actions">
     {#if !app.info?.demoMode}
       <button type="button" class="button filled" onclick={() => (app.accountOpen = {})}>
         <Icon name="add" size={20} />{t('account.add')}
       </button>
     {/if}
+    <SyncButton />
   </div>
-  <div class="surface page">
     <ul>
       {#each app.accounts as account (account.id)}
         <li>
@@ -42,13 +36,13 @@
               {#if account.problem}
                 <small class="problem">{problemText(account.problem, account.kind)}</small>
               {/if}
-            </span>
-            <span class="tags">
-              {#each servicesOf(account) as service (service)}
-                <span class={['tag', { off: !account[service] }]}>
-                  {t(`section.${service}`)}{account[service] ? '' : ` · ${t('account.off')}`}
-                </span>
-              {/each}
+              <span class="tags">
+                {#each servicesOf(account) as service (service)}
+                  <span class={['tag', { off: !account[service] }]}>
+                    {t(`section.${service}`)}{account[service] ? '' : ` · ${t('account.off')}`}
+                  </span>
+                {/each}
+              </span>
             </span>
             <Icon name="right" size={20} />
           </button>
@@ -68,34 +62,13 @@
         </button>
       {/if}
     </footer>
-  </div>
-</main>
+</section>
 
 <style>
-  .section {
-    padding-left: 8px;
-  }
-
-  h1 {
-    padding-left: 12px;
-    font-weight: 500;
-    font-size: 22px;
-  }
-
-  .space {
-    flex: 1;
-  }
-
-  .page {
-    flex: 1;
-    overflow-y: auto;
-    padding: 16px;
-  }
-
-  ul,
-  footer {
-    max-width: 760px;
-    margin: 0 auto;
+  .actions {
+    display: flex;
+    align-items: center;
+    margin-bottom: 12px;
   }
 
   ul {
@@ -161,8 +134,8 @@
   .tags {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 6px;
+    margin-top: 6px;
   }
 
   .tag {
@@ -191,15 +164,5 @@
 
   footer small {
     width: 100%;
-  }
-
-  @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {
-    .section {
-      padding-left: 0;
-    }
-
-    h1 {
-      padding-left: 0;
-    }
   }
 </style>

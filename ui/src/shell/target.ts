@@ -43,7 +43,7 @@ export function openTarget(json: string) {
   const { kind, id, day, accountId, threadId } = JSON.parse(json) as Target;
   // What was open belongs to an earlier visit. A message that is being written stays.
   app.menu = undefined;
-  app.settingsOpen = false;
+  app.settings = undefined;
   calendar.popover = undefined;
   calendar.task = undefined;
   calendar.editing = undefined;

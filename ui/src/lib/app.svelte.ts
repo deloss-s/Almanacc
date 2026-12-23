@@ -8,7 +8,9 @@ import * as api from "./api";
 import { t } from "./i18n";
 import type { MenuItem, MenuState } from "./Menu.svelte";
 
-export type Section = "mail" | "calendar" | "contacts" | "tasks" | "accounts";
+export type Section = "mail" | "calendar" | "contacts" | "tasks";
+export type SettingsPage =
+  "general" | "accounts" | "mail" | "calendar" | "contacts";
 export type CalendarView = "day" | "threeDays" | "week" | "month" | "agenda";
 export type SwipeAction =
   "archive" | "trash" | "read" | "star" | "spam" | "move" | "none";
@@ -77,7 +79,8 @@ export const app = $state({
   touch: touch.matches,
   systemDark: dark.matches,
   drawerOpen: false,
-  settingsOpen: false,
+  /** The page of the settings that is open. */
+  settings: undefined as SettingsPage | undefined,
   /** The account to change, or the kind of a new one if it is chosen already. */
   accountOpen: undefined as
     { account?: api.Account; kind?: AccountKind } | undefined,
@@ -250,16 +253,18 @@ export const calendarAccounts = () => accountsWith(app.accounts, "calendar");
 
 export const sections = () => sectionsFor(app.accounts);
 
-/** The section on the screen. The chosen one may have nothing to show any more. */
-export function currentSection(): Section {
+/**
+ * The section on the screen. The chosen one may have nothing to show any more, and with all
+ * services switched off there is none.
+ */
+export function currentSection(): Section | undefined {
   const { section } = app.prefs;
   const available = sections();
-  if (section === "accounts") return section;
   if (available[section]) return section;
   if (available.mail) return "mail";
   if (available.calendar) return "calendar";
   if (available.contacts) return "contacts";
-  return available.tasks ? "tasks" : "accounts";
+  return available.tasks ? "tasks" : undefined;
 }
 
 export const account = (id: number) =>
@@ -271,5 +276,10 @@ export const accountTitle = (item: api.Account | undefined) =>
 
 export function openSection(section: Section) {
   app.prefs.section = section;
+  app.drawerOpen = false;
+}
+
+export function openSettings(page: SettingsPage = "general") {
+  app.settings = page;
   app.drawerOpen = false;
 }

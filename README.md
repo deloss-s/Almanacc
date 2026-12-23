@@ -42,9 +42,9 @@ Run anyway**. On Android allow the installation from this source.
 2. Choose the kind of account and follow [Google](#3-google-setup), [iCloud](#5-icloud),
    [self-hosted mail](#6-self-hosted-mail) or [CalDAV](#7-caldav).
 3. To look around first, press **Try the demo**. The app fills with generated mail from two invented
-   accounts. To go back, open **Accounts** and press **Leave demo**.
+   accounts. To go back, open **Settings → Accounts** and press **Leave demo**.
 
-**Accounts** in the left bar lists what is connected. Open an account to change it, or to switch its mail,
+**Settings → Accounts** lists what is connected. Open an account to change it, or to switch its mail,
 calendar, tasks or contacts on or off. **Account name** is what the app calls the account. Recipients see **Your name**. What is already on the computer stays there while a service is off.
 
 In the side panels, a click on an account folds up everything that belongs to it. The switch beside an account
@@ -55,7 +55,7 @@ or delete folders. These changes need a connection. The mail of a deleted folder
 folders are labels, so the mail stays in the archive. The menu of a message moves it to a
 folder, among other things. Archive is one of these folders.
 
-Calendars, task lists and contact lists are managed in the account: open **Accounts** and the account, or press
+Calendars, task lists and contact lists are managed in the account: open **Settings → Accounts** and the account, or press
 **Manage in accounts** in a side panel. Under each service you see what belongs to it. Untick an entry to hide it on
 this device. The button with three dots beside it edits, exports, imports or deletes it, as far as the provider
 allows. The color that you choose is only for this device, the provider never sees it. These changes need a
@@ -155,7 +155,7 @@ once. Adding an account afterwards takes about a minute.
 6. Open **Clients** and press **Create client**. Choose the type **Desktop app**, call it `Almanacc` and
    press **Create**. Download the JSON file at once, because Google shows the secret only this one time.
 7. Keep the file in your password manager. Do not send it to anyone and do not commit it.
-8. In Almanacc open **Accounts → Add account → Google account** and press **Choose the client file…**.
+8. In Almanacc open **Settings → Accounts → Add account → Google account** and press **Choose the client file…**.
 
 This is enough to use the app. Google will ask you to sign in again every 7 days. Part B removes that.
 
@@ -196,7 +196,7 @@ app itself never uses these pages. They are ready in the `docs` folder.
 **Publish**
 
 1. Open **Audience**, press **Publish app** and confirm. The status should change to **In production**.
-2. In Almanacc open **Accounts**, choose the account and press **Sign in again**. Only a new sign-in gets the
+2. In Almanacc open **Settings → Accounts**, choose the account and press **Sign in again**. Only a new sign-in gets the
    long-lived access.
 
 You do not need to send the app for verification while fewer than 100 people use it. Google then keeps
@@ -223,13 +223,13 @@ While the project has the status **Testing**, first allow the new address: open
 <https://console.cloud.google.com/auth/audience> with the Google account that owns the project, press
 **Add users** under **Test users**, enter the address and save. Otherwise Google answers "Access blocked".
 
-1. In Almanacc open **Accounts → Add account → Google account** and press **Sign in with Google**. Your
+1. In Almanacc open **Settings → Accounts → Add account → Google account** and press **Sign in with Google**. Your
    browser opens.
 2. Choose the account and sign in. Almanacc never sees the password.
 3. On "Google hasn't verified this app" choose **Advanced → Go to Almanacc**. This is right for a client that
    you created yourself. Do not do it for apps that you do not know.
 4. Tick the boxes for Gmail, Calendar, Tasks and Contacts, and continue.
-5. Return to the app. The account appears under **Accounts**. Open it there to give it a name, or
+5. Return to the app. The account appears under **Settings → Accounts**. Open it there to give it a name, or
    to switch **Mail**, **Calendar**, **Tasks** or **Contacts** on or off.
 
 Accounts do not move between your devices by themselves. Sign in on each device, or
@@ -273,7 +273,7 @@ iCloud does not accept your normal Apple password in other apps. It needs a pass
 
 If iCloud refuses the sign-in, check that you entered an address that ends in `@icloud.com`, `@me.com` or
 `@mac.com`. When you change your Apple password, Apple cancels all these passwords. Create a new one then
-and enter it under **Accounts**.
+and enter it under **Settings → Accounts**.
 
 > Not tested yet with a real iCloud account.
 
@@ -350,7 +350,7 @@ New mail appears in the notifications of the phone; tap one to open the message,
 once whether Almanacc may show them. Because of the 15 minutes, a notification can come later than the
 mail. To keep Android from delaying the checks even more, press **Allow** below **Settings → General →
 Notifications**. Quiet hours are there too. The notifications themselves are switched in **Settings → Mail**, and each
-account has a switch of its own in **Accounts**.
+account has a switch of its own in **Settings → Accounts**.
 
 Events and tasks ring to the minute, also when the app is closed and after the phone restarts. Hidden calendars and
 lists stay silent. In quiet hours these notifications come without a sound. Something new in your calendar has to reach
@@ -395,7 +395,7 @@ encrypted, but whoever knows its password can read your mail, so choose a long o
 An import adds accounts and replaces the settings. Accounts that are there already stay as they are. Mail, calendars
 and contacts come from the servers. Which calendars are hidden, and colors you gave them, do not move.
 
-To remove everything, first remove your accounts in **Accounts**, which also deletes their passwords. Then
+To remove everything, first remove your accounts in **Settings → Accounts**, which also deletes their passwords. Then
 delete the app and the folder above. On Android, uninstalling is enough.
 
 ## 10. Troubleshooting

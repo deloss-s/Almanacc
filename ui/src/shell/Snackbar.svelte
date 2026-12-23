@@ -1,9 +1,17 @@
 <script lang="ts">
   import { app, runSnackbarAction } from '../lib/app.svelte'
   import { slideUp } from '../lib/motion'
+  let region = $state<HTMLDivElement>()
+
+  // Above an open dialog. What was shown last is on top.
+  $effect(() => {
+    if (!app.snackbar) return
+    region?.hidePopover()
+    region?.showPopover()
+  })
 </script>
 
-<div class="region" role="status">
+<div class="region" role="status" popover="manual" bind:this={region}>
   {#if app.snackbar}
     {const { text, action } = $derived(app.snackbar ?? { text: '' })}
     <div class="snackbar" transition:slideUp>
@@ -18,9 +26,12 @@
 <style>
   .region {
     position: fixed;
-    bottom: 28px;
-    left: 108px;
-    z-index: 60;
+    inset: auto auto 28px 108px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: none;
   }
 
   .snackbar {
