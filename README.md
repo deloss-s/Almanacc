@@ -212,6 +212,13 @@ the app.
 
 ### Part D: add an account
 
+Follow these steps for the first account and for every further one. The client file is needed only once on each
+device, so for a second account Almanacc does not ask for it again.
+
+While the project has the status **Testing**, first allow the new address: open
+<https://console.cloud.google.com/auth/audience> with the Google account that owns the project, press
+**Add users** under **Test users**, enter the address and save. Otherwise Google answers "Access blocked".
+
 1. In Almanacc open **Accounts → Add account → Google account** and press **Sign in with Google**. Your
    browser opens.
 2. Choose the account and sign in. Almanacc never sees the password.
@@ -221,7 +228,9 @@ the app.
 5. Return to the app. The account appears under **Accounts**. Open it there to give it a name, or
    to switch **Mail**, **Calendar**, **Tasks** or **Contacts** on or off.
 
-Every device needs its own sign-in. To take the access back, open
+Accounts do not move between your devices by themselves. Sign in on each device, or
+[export them from one device and import them on the other](#move-to-another-device). The import adds only accounts that
+are missing there. To take the access back, open
 <https://myaccount.google.com/connections>.
 
 ### Part E: when something does not work
