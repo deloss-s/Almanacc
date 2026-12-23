@@ -1,11 +1,17 @@
 package io.github.deloss_s.almanacc.background
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.result.ActivityResult
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -25,6 +31,12 @@ internal class ScheduleSyncArgs {
 }
 
 @InvokeArg
+internal class AccessArgs {
+    /** `once` for the first time, `notifications` or `battery` when the user wants it, or nothing. */
+    var ask: String? = null
+}
+
+@InvokeArg
 internal class SaveFileArgs {
     lateinit var name: String
     lateinit var content: String
@@ -34,18 +46,80 @@ internal class SaveFileArgs {
 private const val LOCAL_NETWORK = "localNetwork"
 private const val ANDROID_17 = 37
 
+private const val NOTIFICATIONS = "notifications"
+
 @TauriPlugin(
     permissions = [
-        Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = LOCAL_NETWORK)
+        Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = LOCAL_NETWORK),
+        Permission(strings = ["android.permission.POST_NOTIFICATIONS"], alias = NOTIFICATIONS),
     ]
 )
 class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
     init {
-        NativeSync.provideSecrets(SecretStore(activity.applicationContext))
+        NativeSync.prepare(activity.applicationContext)
+        // The window can be on the screen before this plugin exists, and then `onResume` was missed.
+        val window = (activity as? LifecycleOwner)?.lifecycle
+        MailNotifier.isWatched = window?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
     }
 
     /** The home screen comes back, perhaps with a widget that shows what was changed here. */
-    override fun onStop() = Widgets.refreshSoon(activity)
+    override fun onStop() {
+        MailNotifier.isWatched = false
+        Widgets.refreshSoon(activity)
+    }
+
+    /** What the notifications said is on the screen now. */
+    override fun onResume() {
+        MailNotifier.isWatched = true
+        MailNotifier.clear(activity)
+    }
+
+    /** Whether Android lets the app show new mail and check for it in time. */
+    @Command
+    fun access(invoke: Invoke) {
+        val ask = invoke.parseArgs(AccessArgs::class.java).ask
+        val store = activity.getSharedPreferences("access", Activity.MODE_PRIVATE)
+        val isFirst = !store.getBoolean("asked", false)
+        val isAllowed = NotificationManagerCompat.from(activity).areNotificationsEnabled()
+        when {
+            ask == "battery" && !isBatteryFree() -> open(
+                invoke,
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}")),
+            )
+            ask == null || ask == "battery" || isAllowed || (ask == "once" && !isFirst) -> onAccess(invoke)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                (isFirst || activity.shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS")) -> {
+                store.edit().putBoolean("asked", true).apply()
+                requestPermissionForAlias(NOTIFICATIONS, invoke, "onAccess")
+            }
+            // Android does not ask again, so only its settings can change it.
+            ask == "notifications" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> open(
+                invoke,
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
+            )
+            else -> onAccess(invoke)
+        }
+    }
+
+    private fun open(invoke: Invoke, intent: Intent) = try {
+        startActivityForResult(invoke, intent, "onAccessChanged")
+    } catch (_: ActivityNotFoundException) {
+        onAccess(invoke)
+    }
+
+    @ActivityCallback
+    fun onAccessChanged(invoke: Invoke, @Suppress("UNUSED_PARAMETER") result: ActivityResult) = onAccess(invoke)
+
+    @PermissionCallback
+    fun onAccess(invoke: Invoke) = invoke.resolve(
+        JSObject()
+            .put("notifications", NotificationManagerCompat.from(activity).areNotificationsEnabled())
+            .put("battery", isBatteryFree())
+    )
+
+    private fun isBatteryFree() =
+        activity.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(activity.packageName)
 
     @Command
     fun scheduleSync(invoke: Invoke) {

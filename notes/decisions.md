@@ -324,3 +324,10 @@ Google, as the specification says, because the owner asked for it, and writing i
 
 In lists, forms, widgets and messages, whatever the language of the system. Native date fields always use the format of the
 system, so dates and times have pickers of their own. Times and the names of days and months still follow the system.
+
+## 57. Android tells about new mail after its own checks
+
+`WorkManager` starts a check about every 15 minutes, and what it finds becomes a notification. If the app is still in memory,
+its running sync does the same. `news.rs` decides for all systems what is worth telling. The app asks for the permission once,
+when there is an account with mail; later only the settings ask. *Rejected:* a service that always keeps a connection open,
+because it needs a permanent notification and more battery, and push, because it needs a server.

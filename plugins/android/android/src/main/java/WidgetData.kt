@@ -190,7 +190,7 @@ internal class WidgetData(
 
     companion object {
         fun read(context: Context, from: Day, to: Day): WidgetData {
-            NativeSync.provideSecrets(SecretStore(context.applicationContext))
+            NativeSync.prepare(context.applicationContext)
             val json = JSONObject(
                 NativeSync.readForWidgets(
                     dataDirectory(context), from.startSeconds(), to.startSeconds(), from.iso(), to.iso(),

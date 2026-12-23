@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "almanacc"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "almanacc-core",
  "almanacc-providers",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "almanacc-core"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "ammonia",
  "async-trait",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "almanacc-providers"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "almanacc-core",
  "async-imap",
@@ -4689,11 +4689,12 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-almanacc-android"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "tauri",
  "tauri-plugin",
+ "tokio",
 ]
 
 [[package]]

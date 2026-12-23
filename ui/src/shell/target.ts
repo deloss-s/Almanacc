@@ -9,6 +9,7 @@ import {
 import * as api from "../lib/api";
 import { addDays, fromIso, toIso, toSeconds } from "../lib/dates";
 import { t } from "../lib/i18n";
+import { openFromInbox } from "../mail/mail.svelte";
 import {
   createTask,
   newTask,
@@ -16,19 +17,29 @@ import {
   tasks,
 } from "../tasks/tasks.svelte";
 
-/** What was tapped in a widget of Android. See Widgets.kt. */
+/** What was tapped in a widget or a notification of Android. See Widgets.kt and MailNotifier.kt. */
 interface Target {
-  kind: "day" | "event" | "newEvent" | "tasks" | "task" | "newTask";
+  kind:
+    | "day"
+    | "event"
+    | "newEvent"
+    | "tasks"
+    | "task"
+    | "newTask"
+    | "mail"
+    | "message";
   id?: number;
   /** An ISO date. */
   day?: string;
+  accountId?: number;
+  threadId?: string;
 }
 
 /** A widget can show what is hidden in the app. */
 const explainHidden = () => showSnackbar({ text: t("widget.hidden") });
 
 export function openTarget(json: string) {
-  const { kind, id, day } = JSON.parse(json) as Target;
+  const { kind, id, day, accountId, threadId } = JSON.parse(json) as Target;
   // What was open belongs to an earlier visit. A message that is being written stays.
   app.menu = undefined;
   app.settingsOpen = false;
@@ -58,6 +69,12 @@ export function openTarget(json: string) {
       const at = { clientX: window.innerWidth / 2, clientY: 120 };
       openPopover(event, at);
     });
+    return;
+  }
+  if (kind === "mail" || kind === "message") {
+    openSection("mail");
+    if (accountId !== undefined && threadId !== undefined)
+      void openFromInbox({ accountId, threadId });
     return;
   }
   openSection("tasks");

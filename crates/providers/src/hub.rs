@@ -273,6 +273,14 @@ impl Hub {
             &providers,
             trigger,
             ui_started,
+            &|new| {
+                let since = now() - NEWS_AGE;
+                if let Ok(messages) = store.database.worth_a_notification(new, since)
+                    && !messages.is_empty()
+                {
+                    (self.listener)(Event::NewMail { messages });
+                }
+            },
         )
         .await
     }

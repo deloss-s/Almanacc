@@ -15,17 +15,25 @@
   let runs = $state<api.SyncRun[]>([])
   let background = $state<api.AppSettings>()
   let atLogin = $state(false)
+  /** What Android allows. */
+  let access = $state<api.Access>()
 
   void attempt(async () => {
     runs = await api.syncRuns(5)
-    if (!app.info?.desktop) return
     background = await api.appSettings()
+    access = await api.backgroundAccess()
+    if (!app.info?.desktop) return
     atLogin = await api.launchAtLogin()
   })
 
   const saveBackground = () =>
     attempt(async () => {
       if (background) await api.setAppSettings($state.snapshot(background))
+    })
+
+  const allow = (what: 'notifications' | 'battery') =>
+    attempt(async () => {
+      access = await api.backgroundAccess(what)
     })
 
   const saveLogin = () =>
@@ -37,6 +45,13 @@
       }
     })
 </script>
+
+<!-- The user may come back from the settings of the system. -->
+<svelte:document
+  onvisibilitychange={() =>
+    document.visibilityState === 'visible' &&
+    void attempt(async () => (access = await api.backgroundAccess()))}
+/>
 
 {#snippet choice(
   label: string,
@@ -141,6 +156,22 @@
           onchange={saveBackground}
         />
       </label>
+      {#if background.notifications && access && !access.notifications}
+        <div class="row">
+          <span>{t('settings.notAllowed')}</span>
+          <button type="button" class="button filled" onclick={() => allow('notifications')}>
+            {t('settings.allow')}
+          </button>
+        </div>
+      {/if}
+      {#if background.notifications && access && !access.battery}
+        <div class="row">
+          <span>{t('settings.battery')}</span>
+          <button type="button" class="button text" onclick={() => allow('battery')}>
+            {t('settings.allow')}
+          </button>
+        </div>
+      {/if}
       <label class="row">
         <span>{t('settings.quiet')}</span>
         <input
@@ -163,19 +194,21 @@
           </label>
         </div>
       {/if}
-      <label class="row">
-        <span>{t('settings.keepRunning')}</span>
-        <input
-          type="checkbox"
-          role="switch"
-          bind:checked={background.keepRunning}
-          onchange={saveBackground}
-        />
-      </label>
-      <label class="row">
-        <span>{t('settings.login')}</span>
-        <input type="checkbox" role="switch" bind:checked={atLogin} onchange={saveLogin} />
-      </label>
+      {#if app.info?.desktop}
+        <label class="row">
+          <span>{t('settings.keepRunning')}</span>
+          <input
+            type="checkbox"
+            role="switch"
+            bind:checked={background.keepRunning}
+            onchange={saveBackground}
+          />
+        </label>
+        <label class="row">
+          <span>{t('settings.login')}</span>
+          <input type="checkbox" role="switch" bind:checked={atLogin} onchange={saveLogin} />
+        </label>
+      {/if}
     </section>
   {/if}
 
