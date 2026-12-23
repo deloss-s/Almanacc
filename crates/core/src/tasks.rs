@@ -73,8 +73,9 @@ fn conflict(change: &TaskChange, still_there: bool) -> String {
 
 fn summary(task: &Task) -> String {
     let due = task.due_date.clone().unwrap_or_default();
+    let time = task.due_time.clone().unwrap_or_default();
     let done = if task.completed { "completed" } else { "" };
-    [task.title.as_str(), &due, done, &task.notes]
+    [task.title.as_str(), &due, &time, done, &task.notes]
         .into_iter()
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()

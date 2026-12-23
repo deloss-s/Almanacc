@@ -44,6 +44,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0007_visible_task_lists.sql"),
     include_str!("../../migrations/0008_contacts.sql"),
     include_str!("../../migrations/0009_own_list_colors.sql"),
+    include_str!("../../migrations/0010_task_times.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.

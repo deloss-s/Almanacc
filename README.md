@@ -96,6 +96,7 @@ What you can try in the demo:
   move it or to change its length.
 - **Tasks:** a section of their own with a card for each list. They can also stand beside the calendar. Tasks with a
   date appear in the calendar with a round box. A click on the box completes the task, a click on the title opens it.
+  A task can have a time and then stands at its hour.
 - **Contacts:** the people of all accounts in one list, with a search by name, company, address or number.
 
 **Contact lists.** Choose a list in the side panel to see only its contacts. You manage the lists in the account.
@@ -118,7 +119,8 @@ another, so a thousand take about a quarter of an hour. You can use the app mean
 - **Keyboard:** press `?` to see all shortcuts.
 
 Not there yet: creating repeating events, and reminders that ring. Repeating events from Google appear, but a
-change applies only to the one date that you edit. Google gives apps only the day of a task, not its time.
+change applies only to the one date that you edit. Google gives apps only the day of a task, not its
+time, so a time that you set for a Google task stays on that device.
 Subtasks appear as ordinary tasks, and completed tasks disappear from the app after 90 days.
 
 ## 3. Google setup

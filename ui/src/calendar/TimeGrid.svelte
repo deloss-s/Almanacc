@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import type { CalendarEvent, EventTime } from '../lib/api'
+  import type { CalendarEvent, EventTime, Task } from '../lib/api'
   import { app, openMenu } from '../lib/app.svelte'
   import {
     addDays,
     atMinutes,
     days as daysFrom,
+    fromClock,
     fromSeconds,
     MINUTES_PER_DAY,
     minutesOfDay,
@@ -15,7 +16,7 @@
     toSeconds,
   } from '../lib/dates'
   import { formats, t } from '../lib/i18n'
-  import { placeOverlaps } from '../lib/layout'
+  import { placeOverlaps, type Span } from '../lib/layout'
   import { tasksOn } from '../tasks/tasks.svelte'
   import {
     calendar,
@@ -51,6 +52,9 @@
     moved: boolean
   }
 
+  /** What stands at its time. */
+  type Item = Span & ({ event: CalendarEvent; task?: undefined } | { task: Task; event?: undefined })
+
   let scroller = $state<HTMLDivElement>()
   let grid = $state<HTMLDivElement>()
   let drag = $state<Drag>()
@@ -68,16 +72,24 @@
     return [...events.filter((event) => event.id !== current.event.id), preview]
   })
   const allDay = $derived(calendar.events.filter((event) => event.time.kind === 'allDay'))
+  const tasksAt = (day: Date, hasTime: boolean) =>
+    app.prefs.tasksInCalendar
+      ? tasksOn(toIso(day)).filter((task) => (task.dueTime !== null) === hasTime)
+      : []
   const columns = $derived(
     days.map((day) =>
-      placeOverlaps(
-        timed
+      placeOverlaps<Item>([
+        ...tasksAt(day, true).map((task) => {
+          const start = minutesOfDay(fromClock(day, task.dueTime ?? ''))
+          return { task, start, end: start + SHORTEST }
+        }),
+        ...timed
           .filter((event) => isOn(event, day))
           .map((event) => {
             const { start, end } = minutesOn(event.time as Drag['time'], day)
             return { event, start, end: Math.max(end, start + SHORTEST) }
           }),
-      ),
+      ]),
     ),
   )
   /** Like GMT+3. */
@@ -215,9 +227,7 @@
           {#each allDay.filter((event) => isOn(event, day)) as event (event.id)}
             <EventChip {event} {day} first={index === 0} />
           {/each}
-          {#if app.prefs.tasksInCalendar}
-            {#each tasksOn(toIso(day)) as task (task.id)}<TaskChip {task} />{/each}
-          {/if}
+          {#each tasksAt(day, false) as task (task.id)}<TaskChip {task} />{/each}
         </div>
       </div>
     {/each}
@@ -239,7 +249,20 @@
     >
       {#each days as day, index (day.getTime())}
         <div class={['column', { today: sameDay(day, calendar.now) }]}><div class="events">
-          {#each columns[index] ?? [] as { item, column, columns: shared } (item.event.id)}
+          {#each columns[index] ?? [] as { item, column, columns: shared } (item.task ? `task ${item.task.id}` : item.event.id)}
+            {#if item.task}
+              <!-- The chip has buttons of its own. -->
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div
+                class="task"
+                style:top={`${(item.start / 60) * HOUR}px`}
+                style:left={`${(column / shared) * 100}%`}
+                style:width={`${100 / shared}%`}
+                onpointerdown={(pointer) => pointer.stopPropagation()}
+              >
+                <TaskChip task={item.task} placed />
+              </div>
+            {:else}
             {const { event } = $derived(item)}
             {const minutes = $derived(item.end - item.start)}
             <button
@@ -266,6 +289,7 @@
                 <i class="edge" onpointerdown={(pointer) => begin(pointer, 'end', event)}></i>
               {/if}
             </button>
+            {/if}
           {/each}
           </div>
           {#if showsQuickCreate && calendar.popover?.event.time.kind === 'timed' && isOn(calendar.popover.event, day)}
@@ -403,6 +427,12 @@
     position: absolute;
     inset: 0 10px 0 0;
     pointer-events: none;
+  }
+
+  .events > .task {
+    position: absolute;
+    padding-right: 1px;
+    pointer-events: auto;
   }
 
   .events > .event {

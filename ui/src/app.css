@@ -339,6 +339,35 @@ textarea,
   resize: vertical;
 }
 
+/* A button that opens a month or a list of times. */
+.picker {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 14px;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.picker.chip {
+  width: auto;
+  min-height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.picker:hover {
+  background: var(--hover);
+}
+
+.picker.chip:hover {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
 /* WebKit ignores the height of native selects. */
 select {
   padding-right: 32px !important;

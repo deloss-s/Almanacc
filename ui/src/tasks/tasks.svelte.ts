@@ -1,6 +1,7 @@
 import * as api from "../lib/api";
 import { account, attempt, showSnackbar } from "../lib/app.svelte";
-import { t } from "../lib/i18n";
+import { fromIso, toClock, toIso } from "../lib/dates";
+import { clockText, formats, t } from "../lib/i18n";
 import type { MenuItem } from "../lib/Menu.svelte";
 
 export const tasks = $state({
@@ -24,6 +25,31 @@ export const tasksOn = (iso: string) =>
     const list = tasks.lists.find((item) => item.id === task.listId);
     return list && account(list.accountId)?.calendarsVisible;
   });
+
+/** When a task is due: "Today, 6:30 PM". */
+export function dueText(
+  task: Pick<api.Task, "dueDate" | "dueTime">,
+  long = false,
+): string {
+  const { dueDate, dueTime } = task;
+  if (!dueDate) return "";
+  const day = fromIso(dueDate);
+  const isToday = !long && dueDate === toIso(new Date());
+  const text = isToday
+    ? t("date.today")
+    : long
+      ? formats.fullDay(day)
+      : formats.day(day);
+  return dueTime ? `${text}, ${clockText(dueTime)}` : text;
+}
+
+/** Whether an open task should be done by now. Without a time it has the whole day. */
+export function isOverdue(task: api.Task, now = new Date()): boolean {
+  if (task.completed || !task.dueDate) return false;
+  const today = toIso(now);
+  if (task.dueDate !== today) return task.dueDate < today;
+  return task.dueTime !== null && task.dueTime < toClock(now);
+}
 
 export const saveTask = (task: api.Task) =>
   attempt(async () => {
@@ -61,6 +87,7 @@ export function newTask(listId: number, title: string): api.Task {
     title,
     notes: "",
     dueDate: null,
+    dueTime: null,
     completed: false,
   };
 }

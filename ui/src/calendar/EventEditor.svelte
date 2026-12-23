@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { CalendarEvent } from '../lib/api'
   import { account, accountTitle } from '../lib/app.svelte'
-  import { atMinutes, fromIso, fromSeconds, minutesOfDay, toIso, toSeconds } from '../lib/dates'
+  import { atMinutes, fromClock, fromIso, fromSeconds, toClock, toIso, toSeconds } from '../lib/dates'
+  import DatePicker from '../lib/DatePicker.svelte'
   import Dialog from '../lib/Dialog.svelte'
   import { t } from '../lib/i18n'
+  import TimePicker from '../lib/TimePicker.svelte'
   import { calendar, edit, remove, save } from './calendar.svelte'
 
   let { event }: { event: CalendarEvent } = $props()
@@ -16,11 +18,6 @@
   const now = toSeconds(atMinutes(calendar.date, 9 * 60))
   const from = fromSeconds(time.kind === 'timed' ? time.startsAt : now)
   const to = fromSeconds(time.kind === 'timed' ? time.endsAt : now + 3600)
-  const clock = (date: Date) => {
-    const minutes = minutesOfDay(date)
-    const part = (value: number) => String(value).padStart(2, '0')
-    return `${part(Math.floor(minutes / 60))}:${part(minutes % 60)}`
-  }
 
   const onOwnServer = $derived.by(() => {
     const own = calendar.calendars.find((item) => item.id === event.calendarId)
@@ -30,13 +27,10 @@
   let allDay = $state(time.kind === 'allDay')
   let startDate = $state(time.kind === 'allDay' ? time.startDate : toIso(from))
   let endDate = $state(time.kind === 'allDay' ? time.endDate : toIso(to))
-  let startTime = $state(clock(from))
-  let endTime = $state(clock(to))
+  let startTime = $state(toClock(from))
+  let endTime = $state(toClock(to))
 
-  const moment = (date: string, text: string) => {
-    const [hours = 0, minutes = 0] = text.split(':').map(Number)
-    return toSeconds(atMinutes(fromIso(date), hours * 60 + minutes))
-  }
+  const moment = (date: string, clock: string) => toSeconds(fromClock(fromIso(date), clock))
   const complete = $derived(Boolean(startDate && endDate && (allDay || (startTime && endTime))))
   const reversed = $derived(
     allDay ? endDate < startDate : moment(endDate, endTime) < moment(startDate, startTime),
@@ -86,30 +80,25 @@
       {t('calendar.allDay')}
     </label>
     <div class="pair">
-      <label class="field">
-        {t('calendar.start')}
-        <input
-          type="date"
-          required
-          value={startDate}
-          onchange={(change) => moveStart(change.currentTarget.value)}
-        />
-      </label>
+      <div class="field">
+        <span>{t('calendar.start')}</span>
+        <DatePicker label={t('calendar.start')} value={startDate} onchange={moveStart} />
+      </div>
       {#if !allDay}
-        <label class="field">
-          {t('calendar.startTime')}
-          <input type="time" required bind:value={startTime} />
-        </label>
+        <div class="field">
+          <span>{t('calendar.startTime')}</span>
+          <TimePicker label={t('calendar.startTime')} value={startTime} onchange={(time) => (startTime = time)} />
+        </div>
       {/if}
-      <label class="field">
-        {t('calendar.end')}
-        <input type="date" required min={startDate} bind:value={endDate} />
-      </label>
+      <div class="field">
+        <span>{t('calendar.end')}</span>
+        <DatePicker label={t('calendar.end')} value={endDate} onchange={(day) => (endDate = day)} />
+      </div>
       {#if !allDay}
-        <label class="field">
-          {t('calendar.endTime')}
-          <input type="time" required bind:value={endTime} />
-        </label>
+        <div class="field">
+          <span>{t('calendar.endTime')}</span>
+          <TimePicker label={t('calendar.endTime')} value={endTime} onchange={(time) => (endTime = time)} />
+        </div>
       {/if}
     </div>
     {#if complete && reversed}<p class="error" role="alert">{t('calendar.reversed')}</p>{/if}

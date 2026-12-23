@@ -7,7 +7,8 @@ use crate::{
 };
 
 /// Columns of a `Task` in the table alias `t`.
-pub(super) const TASK_COLUMNS: &str = "t.id, t.list_id, t.title, t.notes, t.due_date, t.completed";
+pub(super) const TASK_COLUMNS: &str =
+    "t.id, t.list_id, t.title, t.notes, t.due_date, t.completed, t.due_time";
 
 struct Owner {
     account_id: i64,
@@ -101,7 +102,8 @@ impl Database {
             "SELECT {TASK_COLUMNS} FROM tasks t JOIN task_lists l ON l.id = t.list_id
              JOIN accounts a ON a.id = l.account_id
              WHERE a.tasks AND {shown} AND t.change IS NOT 'delete'
-             ORDER BY t.list_id, t.completed, t.due_date IS NULL, t.due_date, t.id"
+             ORDER BY t.list_id, t.completed, t.due_date IS NULL, t.due_date,
+                      t.due_time, t.id"
         ))?;
         let rows = statement.query_map([], task)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -185,11 +187,12 @@ fn find_task(connection: &Connection, id: i64) -> Result<Option<Task>> {
 
 pub(super) fn write_task(connection: &Connection, task: &Task) -> Result<i64> {
     Ok(connection.query_row(
-        "INSERT INTO tasks (id, list_id, title, notes, due_date, completed)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO tasks (id, list_id, title, notes, due_date, completed, due_time)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (id) DO UPDATE SET
              list_id = excluded.list_id, title = excluded.title, notes = excluded.notes,
-             due_date = excluded.due_date, completed = excluded.completed
+             due_date = excluded.due_date, completed = excluded.completed,
+             due_time = excluded.due_time
          RETURNING id",
         params![
             task.id,
@@ -197,7 +200,8 @@ pub(super) fn write_task(connection: &Connection, task: &Task) -> Result<i64> {
             task.title,
             task.notes,
             task.due_date,
-            task.completed
+            task.completed,
+            task.due_date.as_ref().and(task.due_time.as_ref()),
         ],
         |row| row.get(0),
     )?)
@@ -211,6 +215,7 @@ pub(super) fn task(row: &Row<'_>) -> rusqlite::Result<Task> {
         notes: row.get(3)?,
         due_date: row.get(4)?,
         completed: row.get(5)?,
+        due_time: row.get(6)?,
     })
 }
 
@@ -234,6 +239,7 @@ mod tests {
             title: title.into(),
             notes: String::new(),
             due_date: due.map(Into::into),
+            due_time: None,
             completed: false,
         };
         let titles = || -> Vec<String> {
@@ -251,6 +257,22 @@ mod tests {
         let mut soon = task("Soon", Some("2026-03-01"));
         soon.id = Some(database.save_task(&soon, 0).unwrap());
         assert_eq!(titles(), ["Soon", "Later", "Someday"]);
+
+        // On one day, the time decides.
+        let mut evening = task("Evening", Some("2026-03-01"));
+        evening.due_time = Some("18:30".into());
+        evening.id = Some(database.save_task(&evening, 0).unwrap());
+        assert_eq!(titles(), ["Soon", "Evening", "Later", "Someday"]);
+        assert_eq!(
+            database.tasks().unwrap()[1].due_time.as_deref(),
+            Some("18:30")
+        );
+        // Without a day there is no time.
+        evening.due_date = None;
+        database.save_task(&evening, 0).unwrap();
+        let tasks = database.tasks().unwrap();
+        assert!(tasks.iter().all(|task| task.due_time.is_none()));
+        database.delete_task(evening.id.unwrap(), 0).unwrap();
 
         soon.completed = true;
         database.save_task(&soon, 0).unwrap();
@@ -275,6 +297,7 @@ mod tests {
             title: "Milk".into(),
             notes: String::new(),
             due_date: None,
+            due_time: None,
             completed: false,
         };
         database.save_task(&task, 0).unwrap();

@@ -1,15 +1,11 @@
 <script lang="ts">
   import type { Task } from '../lib/api'
   import { openMenu } from '../lib/app.svelte'
-  import { fromIso, toIso } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
-  import { formats, t } from '../lib/i18n'
-  import { taskMenu, tasks, toggleTask } from './tasks.svelte'
+  import { t } from '../lib/i18n'
+  import { dueText, isOverdue, taskMenu, tasks, toggleTask } from './tasks.svelte'
 
   let { task }: { task: Task } = $props()
-
-  const today = toIso(new Date())
-  const overdue = $derived(!task.completed && task.dueDate !== null && task.dueDate < today)
 </script>
 
 <li
@@ -28,9 +24,7 @@
     <span class="title">{task.title || t('calendar.noTitle')}</span>
     {#if task.notes}<span class="notes">{task.notes}</span>{/if}
     {#if task.dueDate}
-      <span class={['due', { overdue }]}>
-        {task.dueDate === today ? t('date.today') : formats.day(fromIso(task.dueDate))}
-      </span>
+      <span class={['due', { overdue: isOverdue(task) }]}>{dueText(task)}</span>
     {/if}
   </button>
 </li>

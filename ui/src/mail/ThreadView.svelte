@@ -163,7 +163,7 @@
             </span>
           </span>
           <time title={fullDate(message)}>
-            {(isOpen && !app.narrow ? formats.dayAndTime : formatDate)(fromSeconds(message.receivedAt))}
+            {(isOpen && !app.narrow ? formats.full : formatDate)(fromSeconds(message.receivedAt))}
           </time>
           <span class="arrow"><Icon name="down" size={20} /></span>
         </button>

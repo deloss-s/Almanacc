@@ -3,11 +3,12 @@
   import type { Task } from '../lib/api'
   import { openMenu } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
-  import { t } from '../lib/i18n'
+  import { clockText, t } from '../lib/i18n'
   import { taskMenu, tasks, toggleTask } from '../tasks/tasks.svelte'
   import { openTask } from './calendar.svelte'
 
-  let { task }: { task: Task } = $props()
+  /** `placed` is for a chip that stands at its time already. */
+  let { task, placed }: { task: Task; placed?: boolean } = $props()
 
   const color = $derived(tasks.lists.find((list) => list.id === task.listId)?.color)
 </script>
@@ -36,12 +37,14 @@
   <button
     type="button"
     class="title"
-    title={task.title}
+    title={task.dueTime ? `${clockText(task.dueTime)} ${task.title}` : task.title}
     aria-label={`${t('tasks.one')}: ${task.title}`}
     onclick={(event) => {
       event.stopPropagation()
       openTask(task, event)
-    }}>{task.title || t('calendar.noTitle')}</button
+    }}
+    >{#if task.dueTime && !placed}<span class="time">{clockText(task.dueTime)}</span>{/if}
+    {task.title || t('calendar.noTitle')}</button
   >
 </div>
 
@@ -81,6 +84,10 @@
     text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .time {
+    color: var(--text-2);
   }
 
   .done {

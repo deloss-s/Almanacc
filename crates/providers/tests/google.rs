@@ -715,6 +715,7 @@ async fn tasks_go_both_ways() {
         title: "Call Ben".into(),
         notes: "Ask about May".into(),
         due_date: None,
+        due_time: None,
         completed: false,
     };
     save(&new);
@@ -730,6 +731,36 @@ async fn tasks_go_both_ways() {
     .await;
     assert_eq!(on_server("list1", "Call Ben").len(), 1);
     assert_eq!(titles(), ["Call Ben", "Milk"]);
+
+    // Google keeps no time, so the one of this device stays when the task comes back.
+    let mut timed = task("Call Ben");
+    timed.due_date = Some("2026-05-02".into());
+    timed.due_time = Some("18:30".into());
+    save(&timed);
+    eventually("the day arrives", || {
+        on_server("list1", "Call Ben")
+            .first()
+            .is_some_and(|item| item["due"] == "2026-05-02T00:00:00.000Z")
+    })
+    .await;
+    eventually("the time stays", || {
+        let sent = app.database().next_task_change_at(app.account).unwrap();
+        sent.is_none() && task("Call Ben").due_time.as_deref() == Some("18:30")
+    })
+    .await;
+    timed.due_time = Some("19:00".into());
+    save(&timed);
+    app.sync().await;
+    assert_eq!(task("Call Ben").due_time.as_deref(), Some("19:00"));
+    timed.due_date = None;
+    timed.due_time = None;
+    save(&timed);
+    eventually("the date goes", || {
+        on_server("list1", "Call Ben")
+            .first()
+            .is_some_and(|item| item["due"].is_null())
+    })
+    .await;
 
     // Completed, without a date and in the other list at once. A new note there stays.
     google

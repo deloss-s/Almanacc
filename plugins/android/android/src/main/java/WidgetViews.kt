@@ -175,11 +175,10 @@ internal open class WidgetViews(
     protected fun titleOf(title: String) = title.ifBlank { context.getString(R.string.widget_no_title) }
 
     protected fun nameOf(day: Day): String {
-        val date = day.format("EEEMMMd")
         return when (day.number - Day.today().number) {
-            0L -> "${context.getString(R.string.widget_today)}, $date"
-            1L -> "${context.getString(R.string.widget_tomorrow)}, $date"
-            else -> date
+            0L -> "${context.getString(R.string.widget_today)}, ${day.iso()}"
+            1L -> "${context.getString(R.string.widget_tomorrow)}, ${day.iso()}"
+            else -> day.dated()
         }
     }
 
@@ -268,9 +267,8 @@ internal class TaskWidgetViews(context: Context, id: Int, settings: WidgetSettin
                         }
                     }
                     rows += own.sortedBy { it.completed && it.id !in recent }.map { task ->
-                        val due = task.due?.let { if (it == today) context.getString(R.string.widget_today) else it.format("EEEMMMd") }
-                        val overdue = !task.completed && task.due != null && task.due < today
-                        taskRow(task, listOfNotNull(due, task.notes.ifBlank { null }).joinToString(" · "), overdue)
+                        val due = task.due?.let { if (it == today) context.getString(R.string.widget_today) else it.iso() }
+                        taskRow(task, listOfNotNull(due, task.time(context), task.notes.ifBlank { null }).joinToString(" · "), task.isOverdue())
                     }
                 }
                 views.fill(rows.take(MOST), 2)

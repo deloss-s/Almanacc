@@ -1,10 +1,10 @@
 <script lang="ts">
   import { account, accountTitle } from '../lib/app.svelte'
-  import { fromSeconds, toIso } from '../lib/dates'
+  import { fromSeconds, toClock, toIso } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
-  import { formats, t } from '../lib/i18n'
-  import { newTask, saveTask, tasks } from '../tasks/tasks.svelte'
+  import { t } from '../lib/i18n'
+  import { dueText, newTask, saveTask, tasks } from '../tasks/tasks.svelte'
   import {
     calendar,
     calendarOf,
@@ -34,10 +34,15 @@
       : fromSeconds(event.time.startsAt),
   )
 
+  const due = $derived({
+    dueDate: toIso(day),
+    dueTime: event.time.kind === 'allDay' ? null : toClock(day),
+  })
+
   async function submit() {
     if (!asTask || listId === undefined) return void save(event)
     if (!event.title.trim()) return
-    if (await saveTask({ ...newTask(listId, event.title.trim()), dueDate: toIso(day) })) close()
+    if (await saveTask({ ...newTask(listId, event.title.trim()), ...due })) close()
   }
 </script>
 
@@ -66,7 +71,7 @@
           >
         </div>
       {/if}
-      <p>{asTask ? formats.fullDay(day) : timeText(event, true)}</p>
+      <p>{asTask ? dueText(due, true) : timeText(event, true)}</p>
       {#if asTask}
         <label class="field">
           {t('tasks.list')}

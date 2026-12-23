@@ -62,10 +62,15 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
     fun monthAndAgenda(width: Float, height: Float): RemoteViews {
         scale = wanted
         val views = frame(
-            R.layout.widget_month_agenda, selected.format("MMMd").uppercase(),
+            R.layout.widget_month_agenda, selected.iso(),
             Widgets.open(context, Widgets.target("day", day = selected)),
             Widgets.target("newEvent", day = selected),
         )
+        // A date is about 84 dp wide at 16 sp. Beside the month and the button it must stay whole.
+        val room = (width - 36) / 2 - 40 * titleScale - 8
+        val largest = 16 * room / 84 / context.resources.configuration.fontScale
+        val letters = minOf(16 * titleScale, maxOf(10f, largest))
+        views.setTextViewTextSize(R.id.title, TypedValue.COMPLEX_UNIT_SP, letters)
         val loaded = both.getOrNull()
         views.removeAllViews(R.id.month)
         // The month has only half of the widget. Its numbers grow until they fill their cells.
@@ -119,7 +124,7 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
         }
         val busy = loaded != null && (loaded.events.any { it.isOn(day) } || loaded.tasks.any { it.due == day && !it.completed })
         if (busy) paint(R.id.dot, accent)
-        setContentDescription(R.id.day, day.format("EEEEMMMMd"))
+        setContentDescription(R.id.day, day.dated())
         setOnClickPendingIntent(R.id.day, Widgets.turn(context, id, if (day == today) 0 else day.number))
     }
 
@@ -142,7 +147,7 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
                 setOnClickFillInIntent(R.id.label, tap(Widgets.target("day", day = day)))
             }
             events.mapTo(rows) { eventRow(it, day) }
-            tasks.mapTo(rows) { taskRow(it, it.list.name, false) }
+            tasks.mapTo(rows) { taskRow(it, listOfNotNull(it.time(context), it.list.name).joinToString(" · "), false) }
             if (rows.size >= MOST_ROWS) break
         }
         if (rows.isEmpty()) say(R.string.widget_nothing_soon)
@@ -252,7 +257,7 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
             day.month != first.month -> write(R.id.number, number, faint)
             else -> write(R.id.number, number, if (day.ofWeek == Calendar.SUNDAY) alert else text)
         }
-        setContentDescription(R.id.number, day.format("EEEEMMMMd"))
+        setContentDescription(R.id.number, day.dated())
         setOnClickPendingIntent(R.id.day, Widgets.open(context, Widgets.target("day", day = day)))
         addChips(day, loaded.eventsOn(day), loaded.tasksOn(day), room)
     }
