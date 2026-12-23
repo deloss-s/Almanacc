@@ -46,11 +46,12 @@
   }
 
   dialog[open] {
-    animation: pop 0.18s var(--ease);
+    animation: pop 0.24s var(--ease);
   }
 
   dialog::backdrop {
     background: rgb(0 0 0 / 0.36);
+    animation: appear 0.2s ease-out;
   }
 
   .content {

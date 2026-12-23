@@ -696,6 +696,26 @@ impl Hub {
         result
     }
 
+    /// Deletes the mail in the trash of an account for good. This one needs the server, too.
+    pub async fn empty_trash(&self, account_id: i64) -> Result<()> {
+        let (context, provider) = self
+            .providers(Some(account_id))
+            .pop()
+            .ok_or(Error::Invalid("this account is not connected"))?;
+        let database = &context.store.database;
+        let Ok(_turn) = timeout(FOLDER_PATIENCE, context.mail_turn.lock()).await else {
+            return Err(Error::Invalid(
+                "mail is still being downloaded. Try again in a moment",
+            ));
+        };
+        // What was just put into the trash is not there yet on the server.
+        context.push(provider.as_ref()).await?;
+        provider.empty_trash(database, account_id).await?;
+        database.empty_trash(account_id)?;
+        context.tell(Event::MailChanged);
+        Ok(())
+    }
+
     /// The connection to an account, or `None` for an account that exists only on this device.
     fn connected(&self, account_id: i64) -> Result<Option<(Arc<Context>, Services)>> {
         let workers = self.workers();

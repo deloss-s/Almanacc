@@ -104,6 +104,11 @@ pub trait MailProvider: Send + Sync {
         Err(unsupported())
     }
 
+    /// Deletes everything in the trash of the server for good, also what is not known here.
+    async fn empty_trash(&self, _database: &Database, _account_id: i64) -> Result<()> {
+        Err(unsupported())
+    }
+
     /// Creates, renames or deletes a folder on the server and here. The mail of a deleted folder
     /// goes to the archive if messages have labels, and to the trash otherwise.
     async fn change_folder(

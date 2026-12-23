@@ -1,3 +1,5 @@
+import { Trail } from "../lib/motion";
+
 /** Follows a finger that moves a message sideways. Until it is lifted nothing else moves. */
 
 /** Movement that tells sideways from up and down. */
@@ -7,16 +9,14 @@ const FAR = 90;
 const FAR_SHARE = 0.25;
 const QUICK = 28;
 const QUICK_SPEED = 0.4;
-/** Only the last moments count for the speed. */
-const RECENT = 80;
 
 interface Hooks {
   enabled(): boolean;
   /** Whether something happens in this direction. If not, the message barely moves. */
   allowed(x: number): boolean;
   move(x: number, ready: boolean): void;
-  /** The finger is gone. `acts` if it went far enough. */
-  end(acts: boolean): void;
+  /** The finger is gone. `acts` if it went far enough. The speed is in px per ms. */
+  end(acts: boolean, speed: number): void;
 }
 
 /** Whether a finger that ends at `x` after a move at `speed` has gone far enough. */
@@ -34,16 +34,16 @@ export function sideways(hooks: Hooks) {
     let start: { id: number; x: number; y: number } | undefined;
     let isSideways = false;
     let offset = 0;
-    let trail: { x: number; at: number }[] = [];
+    let trail = new Trail();
 
     const touchOf = (event: TouchEvent) =>
       [...event.touches].find((touch) => touch.identifier === start?.id);
 
-    function stop(acts: boolean) {
+    function stop(acts: boolean, speed = 0) {
       const was = isSideways;
       start = undefined;
       isSideways = false;
-      if (was) hooks.end(acts);
+      if (was) hooks.end(acts, speed);
     }
 
     function touchstart(event: TouchEvent) {
@@ -53,7 +53,7 @@ export function sideways(hooks: Hooks) {
       if (!hooks.enabled()) return;
       start = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
       offset = 0;
-      trail = [];
+      trail = new Trail();
     }
 
     function touchmove(event: TouchEvent) {
@@ -68,16 +68,16 @@ export function sideways(hooks: Hooks) {
           return;
         }
         isSideways = true;
-        // The message starts under the finger, without a jump.
-        start.x += Math.sign(x) * SLOP;
+        // The message starts under the finger, without a jump. The browser may keep back the first
+        // moves, so the finger can be further than the slop already.
+        start.x = touch.clientX;
       }
       // Neither the list nor pulling to refresh may see this finger.
       if (event.cancelable) event.preventDefault();
       event.stopPropagation();
       const way = touch.clientX - start.x;
       offset = hooks.allowed(way) ? way : way * 0.15;
-      trail = trail.filter((point) => event.timeStamp - point.at < RECENT);
-      trail.push({ x: way, at: event.timeStamp });
+      trail.add(way, event.timeStamp);
       hooks.move(
         offset,
         hooks.allowed(way) && isFar(way, 0, element.clientWidth),
@@ -87,13 +87,9 @@ export function sideways(hooks: Hooks) {
     function touchend(event: TouchEvent) {
       if (!isSideways) return stop(false);
       if (event.cancelable) event.preventDefault();
-      const recent = trail.filter(
-        (point) => event.timeStamp - point.at < RECENT,
-      );
-      const [from, to] = [recent[0], recent.at(-1)];
-      const speed =
-        from && to && to.at > from.at ? (to.x - from.x) / (to.at - from.at) : 0;
-      stop(hooks.allowed(offset) && isFar(offset, speed, element.clientWidth));
+      const speed = trail.speed(event.timeStamp);
+      const isAllowed = hooks.allowed(offset);
+      stop(isAllowed && isFar(offset, speed, element.clientWidth), speed);
     }
 
     const cancel = () => stop(false);

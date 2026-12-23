@@ -58,7 +58,7 @@
       <Resizer label={t('panel.resize')} bind:value={app.prefs.listWidth} min={320} max={640} />
     {/if}
     {#if mail.open}
-      <div class="reading"><ThreadView thread={mail.open} /></div>
+      <div class={['reading', { covers: app.medium }]}><ThreadView thread={mail.open} /></div>
     {:else if !app.medium}
       <div class="surface reading"><p class="empty">{t('message.select')}</p></div>
     {/if}

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import CalendarSection from './calendar/CalendarSection.svelte'
-  import { calendar, edit, goToday, move, newEvent } from './calendar/calendar.svelte'
+  import { calendar, edit, goToday, newEvent } from './calendar/calendar.svelte'
+  import { turnPage } from './calendar/gestures'
   import { contacts, editContact, newContact, refreshContacts, stepContact } from './contacts/contacts.svelte'
   import ContactEditor from './contacts/ContactEditor.svelte'
   import ContactsSection from './contacts/ContactsSection.svelte'
@@ -39,7 +40,7 @@
   $effect(() => {
     document.documentElement.dataset.theme = theme
     // Only the Android app has this object.
-    window.almanaccTheme?.setDark(theme === 'dark')
+    window.almanaccAndroid?.setDark(theme === 'dark')
   })
 
   // The Android app asks again until the data is there.
@@ -153,8 +154,8 @@
   const inCalendar: Record<string, () => unknown> = {
     n: () => edit(newEvent()),
     t: goToday,
-    ArrowLeft: () => move(-1),
-    ArrowRight: () => move(1),
+    ArrowLeft: () => turnPage(-1),
+    ArrowRight: () => turnPage(1),
     d: view('day'),
     w: view('week'),
     m: view('month'),
@@ -278,6 +279,15 @@
     flex: 1;
     flex-direction: column;
     min-width: 0;
+  }
+
+  /* Another section, or something that covers a list, comes softly. */
+  .app :global(> .section) {
+    animation: appear 0.2s ease-out;
+  }
+
+  .app :global(.covers) {
+    animation: come 0.26s var(--ease);
   }
 
   .app :global(.topbar) {

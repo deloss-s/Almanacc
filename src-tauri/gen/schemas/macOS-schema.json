@@ -483,6 +483,12 @@
           "markdownDescription": "Enables the draft command without any pre-configured scope."
         },
         {
+          "description": "Enables the empty_trash command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-empty-trash",
+          "markdownDescription": "Enables the empty_trash command without any pre-configured scope."
+        },
+        {
           "description": "Enables the events command without any pre-configured scope.",
           "type": "string",
           "const": "allow-events",
@@ -913,6 +919,12 @@
           "type": "string",
           "const": "deny-draft",
           "markdownDescription": "Denies the draft command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the empty_trash command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-empty-trash",
+          "markdownDescription": "Denies the empty_trash command without any pre-configured scope."
         },
         {
           "description": "Denies the events command without any pre-configured scope.",

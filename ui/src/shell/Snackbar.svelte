@@ -1,11 +1,12 @@
 <script lang="ts">
   import { app, runSnackbarAction } from '../lib/app.svelte'
+  import { slideUp } from '../lib/motion'
 </script>
 
 <div class="region" role="status">
   {#if app.snackbar}
-    {@const { text, action } = app.snackbar}
-    <div class="snackbar">
+    {const { text, action } = $derived(app.snackbar ?? { text: '' })}
+    <div class="snackbar" transition:slideUp>
       <span>{text}</span>
       {#if action}
         <button type="button" onclick={runSnackbarAction}>{action.label}</button>
@@ -33,7 +34,6 @@
     background: var(--inverse);
     color: var(--on-inverse);
     box-shadow: var(--shadow-3);
-    animation: rise 0.2s var(--ease);
   }
 
   span {

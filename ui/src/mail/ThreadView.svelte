@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import * as api from '../lib/api'
   import { account, app, attempt, hasDrawer, showSnackbar } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
@@ -58,6 +59,10 @@
   $effect(() => {
     void [openedId, fitted]
     pinch.scale = 1
+  })
+  onMount(() => {
+    window.almanaccAndroid?.setReading(true)
+    return () => window.almanaccAndroid?.setReading(false)
   })
   /** What the buttons below answer. */
   const answered = $derived(opened ?? messages.at(-1))

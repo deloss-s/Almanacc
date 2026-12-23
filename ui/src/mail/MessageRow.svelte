@@ -5,6 +5,7 @@
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { formatDate, formats, t } from '../lib/i18n'
+  import { glide } from '../lib/motion'
   import { swipeAction, threadActions, type Swipe } from './actions'
   import { key, mail, open, toggleStar } from './mail.svelte'
   import { sideways } from './swipe'
@@ -34,47 +35,61 @@
       : [...mail.checked, key(thread)]
   }
 
-  /** Where the finger has moved the message to. */
-  let offset = $state(0)
+  /** Where the finger has moved the message to. It is no state: the page has nothing else to do. */
+  let offset = 0
   let ready = $state(false)
   let moving = $state(false)
   let left = $state(false)
   let row = $state<HTMLElement>()
+  let card = $state<HTMLElement>()
   /** What the swipe does. It stays until the message is back in its place. */
-  let action = $state<Swipe>()
+  let action = $state.raw<Swipe>()
+  /** What the two directions do, worked out once for each finger. */
+  let choices: { right?: Swipe | undefined; left?: Swipe | undefined } | undefined
 
-  const swipeOf = (x: number) =>
-    swipeAction(x > 0 ? app.prefs.swipeRight : app.prefs.swipeLeft, thread)
+  function swipeOf(x: number) {
+    choices ??= {
+      right: swipeAction(app.prefs.swipeRight, thread),
+      left: swipeAction(app.prefs.swipeLeft, thread),
+    }
+    return x > 0 ? choices.right : choices.left
+  }
 
   const swipe = sideways({
     enabled: () => hasDrawer() && !outgoing && mail.checked.length === 0,
     allowed: (x) => swipeOf(x) !== undefined,
     move(x, isReady) {
+      if (!moving) for (const animation of card?.getAnimations() ?? []) animation.cancel()
       moving = true
       action = swipeOf(x)
       left = x < 0
       if (isReady && !ready) navigator.vibrate?.(12)
       ready = isReady
       offset = x
+      if (card) card.style.transform = `translate3d(${x}px, 0, 0)`
     },
-    end: (acts) => void finish(acts),
+    end: (acts, speed) => void finish(acts, speed),
   })
 
-  const rest = (time: number) => new Promise((done) => setTimeout(done, time))
-
-  async function finish(acts: boolean) {
+  async function finish(acts: boolean, speed: number) {
     moving = false
+    choices = undefined
     const { run, leaves } = action ?? {}
-    if (acts && run && row) {
+    if (acts && run && row && card) {
       ready = true
+      const place = row.getBoundingClientRect()
       if (leaves) {
-        offset = Math.sign(offset) * innerWidth
-        await rest(180)
+        const end = Math.sign(offset) * row.clientWidth
+        if (!(await glide(card, offset, end, speed))) return
+        offset = end
       }
-      await run(row.getBoundingClientRect())
+      await run(place)
     }
+    // Back to its place, unless the message has left the list.
+    if (!card?.isConnected) return
+    const from = offset
     offset = 0
-    await rest(200)
+    if (!(await glide(card, from, 0, acts ? 0 : speed))) return
     if (!moving) {
       action = undefined
       ready = false
@@ -99,7 +114,7 @@
   <div
     class="card"
     data-current={mail.open && key(mail.open) === key(thread)}
-    style:transform={offset ? `translateX(${offset}px)` : undefined}
+    bind:this={card}
   >
     <button
       type="button"
@@ -174,8 +189,9 @@
     background: var(--card);
   }
 
-  .row:not(.moving) .card {
-    transition: transform 0.2s var(--ease);
+  /* A layer of its own, so that the finger does not draw the text again and again. */
+  .row:has(.swipe) .card {
+    will-change: transform;
   }
 
   .unread .card {
@@ -374,15 +390,17 @@
     background: var(--surface-4);
     color: var(--text-2);
     font-weight: 500;
-    transition: background-color 0.12s;
+    transition:
+      background-color 0.18s,
+      color 0.18s;
   }
 
   .swipe :global(svg) {
-    transition: transform 0.12s var(--ease);
+    transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
   }
 
   .swipe.ready :global(svg) {
-    transform: scale(1.2);
+    transform: scale(1.25);
   }
 
   .swipe.left {

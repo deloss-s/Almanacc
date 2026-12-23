@@ -406,6 +406,11 @@ pub async fn change_folder(
 }
 
 #[tauri::command]
+pub async fn empty_trash(hub: HubState<'_>, account_id: i64) -> CommandResult<()> {
+    Ok(hub.empty_trash(account_id).await?)
+}
+
+#[tauri::command]
 pub async fn change_calendar(
     hub: HubState<'_>,
     account_id: i64,

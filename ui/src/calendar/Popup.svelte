@@ -73,7 +73,7 @@
     outline: 0;
     background: var(--surface-raised);
     box-shadow: var(--shadow-3);
-    animation: pop 0.14s var(--ease);
+    animation: pop 0.2s var(--ease);
     user-select: text;
     -webkit-user-select: text;
   }
@@ -84,11 +84,12 @@
     max-width: none;
     padding-bottom: calc(24px + var(--inset-bottom));
     border-radius: 28px 28px 0 0;
-    animation: rise 0.2s var(--ease);
+    animation: sheet 0.28s var(--ease);
   }
 
   .cover:has(+ .sheet) {
     background: rgb(0 0 0 / 0.36);
+    animation: appear 0.2s ease-out;
   }
 
   /* What the cards of events and tasks have in common: a column of icons and a column of text. */

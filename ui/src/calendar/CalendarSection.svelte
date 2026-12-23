@@ -15,7 +15,9 @@
     create,
     goToday,
     move,
+    pages,
     refreshCalendar,
+    stepView,
     title,
     visibleDays,
   } from './calendar.svelte'
@@ -23,7 +25,7 @@
   import EventEditor from './EventEditor.svelte'
   import EventPopover from './EventPopover.svelte'
   import MonthGrid from './MonthGrid.svelte'
-  import { swipe } from './swipe'
+  import { gestures, turnPage } from './gestures'
   import TaskPopover from './TaskPopover.svelte'
   import TimeGrid from './TimeGrid.svelte'
 
@@ -70,8 +72,8 @@
 {#snippet period()}
   <button type="button" class="pill today" onclick={goToday}>{t('date.today')}</button>
   <span class="arrows">
-    <IconButton icon="left" label={t('calendar.previous')} onclick={() => move(-1)} />
-    <IconButton icon="right" label={t('calendar.next')} onclick={() => move(1)} />
+    <IconButton icon="left" label={t('calendar.previous')} onclick={() => turnPage(-1)} />
+    <IconButton icon="right" label={t('calendar.next')} onclick={() => turnPage(1)} />
   </span>
 {/snippet}
 
@@ -130,13 +132,36 @@
           {@render viewList()}
         </header>
       {/if}
-      <div class="view" {@attach swipe((direction) => calendar.query.trim() || move(direction))}>
-        {#if view === 'month'}
-          <MonthGrid {days} />
-        {:else if view === 'agenda'}
+      <div
+        class="view"
+        {@attach gestures({
+          turn: move,
+          hour: () => app.prefs.hourHeight,
+          setHour: (height) => (app.prefs.hourHeight = height),
+          step: stepView,
+        })}
+      >
+        {#if calendar.query.trim()}
           <Agenda {days} />
         {:else}
-          <TimeGrid {days} />
+          <div class="track">
+            {#each pages() as page (page.key)}
+              <div
+                class="page"
+                style:left={`${page.place * 100}%`}
+                inert={page.place !== 0}
+                aria-hidden={page.place !== 0}
+              >
+                {#if view === 'month'}
+                  <MonthGrid days={page.days} />
+                {:else if view === 'agenda'}
+                  <Agenda days={page.days} />
+                {:else}
+                  <TimeGrid days={page.days} />
+                {/if}
+              </div>
+            {/each}
+          </div>
         {/if}
       </div>
     </section>
@@ -249,8 +274,22 @@
   .view {
     flex: 1;
     min-height: 0;
-    /* Sideways is for turning pages, see swipe.ts. */
+    overflow: hidden;
+    /* Sideways and two fingers are for gestures.ts. */
     touch-action: pan-y;
+  }
+
+  .track {
+    position: relative;
+    height: 100%;
+    will-change: transform;
+  }
+
+  .page {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
   }
 
   @media (max-width: 600px), (max-width: 720px) and (pointer: fine) {

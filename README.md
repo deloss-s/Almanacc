@@ -90,14 +90,18 @@ Search understands `from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `i
 What you can try in the demo:
 
 - **Mail:** read, search, archive, star, move, write, reply and forward. You can undo a move, and undo
-  sending for a few seconds. Messages are "sent" only inside the demo.
+  sending for a few seconds. Messages are "sent" only inside the demo. **Empty trash** above the trash deletes
+  everything in it for good, on the server too.
 - **Calendar:** day, week, month and agenda, on a phone also three days. Swipe sideways, or use two fingers on a
-  trackpad, to turn the pages. Click an empty time to add an event, and drag an event to
+  trackpad, to turn the pages. Spread or pinch two fingers up and down to change how many hours fit, and sideways to
+  see fewer or more days: month, week, three days, day. Click an empty time to add an event, and drag an event to
   move it or to change its length.
 - **Tasks:** a section of their own with a card for each list. They can also stand beside the calendar. Tasks with a
   date appear in the calendar with a round box. A click on the box completes the task, a click on the title opens it.
   A task can have a time and then stands at its hour.
 - **Contacts:** the people of all accounts in one list, with a search by name, company, address or number.
+  The list shows the first number. In a contact with several numbers or addresses, drag one by its dots to another
+  place. The first one is the main one, in Google Contacts too. Google may change the order of the others.
 
 **Contact lists.** Choose a list in the side panel to see only its contacts. You manage the lists in the account.
 
@@ -239,6 +243,7 @@ are missing there. To take the access back, open
 |---|---|
 | "Access blocked" or `access_denied` | Add the address under **Audience → Test users**. |
 | Tasks or contacts are missing for an account that you added earlier | Enable the Google Tasks API or the People API from Part A, step 3. Then open the account, press **Sign in again** and tick the boxes. |
+| **Empty trash** asks for a new sign-in | The Google account was added before version 0.1.11, without the permission to delete for good. Press **Sign in again** and tick all boxes. |
 | “No connection” stays | The app tries again at least once a minute. Open the account to see which server does not answer. |
 | You have to sign in every week | The project still has the status **Testing**. Follow Part B. |
 | **Publish app** cannot be pressed | Fill in all links under **Branding**, as in Part B. |

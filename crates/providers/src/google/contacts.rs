@@ -400,7 +400,12 @@ fn read(person: &Value, account_id: i64, lists: &Lists) -> Option<RemoteContact>
     if person["metadata"]["deleted"] == true {
         return None;
     }
-    let details = |name: &str| list(&person[name]).map(detail).collect();
+    // Google promises no order, but it says which one is the first.
+    let details = |name: &str| {
+        let mut items: Vec<_> = list(&person[name]).collect();
+        items.sort_by_key(|item| item["metadata"]["primary"] != true);
+        items.into_iter().map(detail).collect()
+    };
     let name = &person["names"][0];
     let company = &person["organizations"][0];
     let date = &person["birthdays"][0]["date"];
@@ -555,7 +560,10 @@ fn differences(from: &Contact, to: &Contact, person: &Value, lists: &Lists) -> M
         ("phoneNumbers", &old.phones, &new.phones),
     ] {
         if old != new {
-            let value = details(&person[name], new, detail, |item| &item.label, plain);
+            let mut value = details(&person[name], new, detail, |item| &item.label, plain);
+            if new.len() > 1 {
+                value[0]["metadata"] = json!({ "sourcePrimary": true });
+            }
             set(name, value);
         }
     }

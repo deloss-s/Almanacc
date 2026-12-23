@@ -72,9 +72,11 @@ async fn serve_mail(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u
     }
 }
 
-/// Opens an address from a message in the system browser or mail app.
+/// Opens an address in the system browser, or a number in the app for calls or messages.
 fn open_externally(app: &AppHandle, url: &Url) {
-    if is_openable(url.as_str()) {
+    // Links of messages never have such a scheme, see `sanitize`. Nothing is dialed without the user.
+    let is_number = matches!(url.scheme(), "tel" | "sms");
+    if is_number || is_openable(url.as_str()) {
         let app = app.clone();
         let url = url.to_string();
         // Android answers on the UI thread, which is the one that calls this function.
@@ -147,6 +149,7 @@ pub fn run() {
             commands::search_messages,
             commands::search_servers,
             commands::change_folder,
+            commands::empty_trash,
             commands::change_calendar,
             commands::export_calendar,
             commands::export_settings,

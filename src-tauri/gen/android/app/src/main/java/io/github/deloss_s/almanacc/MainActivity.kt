@@ -25,11 +25,17 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
   }
 
-  /**
-   * The theme of the page can differ from the system's, and the icons of the system bars must fit it.
-   * Messages could reach this object only with scripts, which their frame never runs.
-   */
-  private inner class ThemeBridge {
+  /** Two fingers enlarge the open message. Everywhere else they belong to the page. */
+  @Volatile private var isReading = false
+
+  /** For the page. Messages could reach it only with scripts, which their frame never runs. */
+  private inner class Bridge {
+    @JavascriptInterface
+    fun setReading(reading: Boolean) {
+      isReading = reading
+    }
+
+    /** The theme of the page can differ from the system's, and the icons of the system bars must fit it. */
     @JavascriptInterface
     fun setDark(dark: Boolean) = runOnUiThread {
       WindowCompat.getInsetsController(window, window.decorView).run {
@@ -54,6 +60,7 @@ class MainActivity : TauriActivity() {
     }
     val detector = ScaleGestureDetector(this, listener)
     webView.setOnTouchListener { view, event ->
+      if (!isReading && !pinching) return@setOnTouchListener false
       detector.onTouchEvent(event)
       if (!pinching && event.pointerCount > 1) {
         pinching = true
@@ -99,7 +106,7 @@ class MainActivity : TauriActivity() {
     page = webView
     showTarget(intent)
     watchPinch(webView)
-    webView.addJavascriptInterface(ThemeBridge(), "almanaccTheme")
+    webView.addJavascriptInterface(Bridge(), "almanaccAndroid")
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         webView.evaluateJavascript("window.almanaccBack?.() ?? false") { handled ->

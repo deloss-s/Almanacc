@@ -225,6 +225,49 @@ fn set(card: &mut Component, name: &str, value: &str) {
     }
 }
 
+/// Other apps can mark one detail as the preferred one. If a card does so, the mark goes to the
+/// first detail.
+fn prefer_first(new: &mut [Option<String>]) {
+    let is_mark = |name: &str, value: &str| {
+        name.eq_ignore_ascii_case("PREF")
+            || name.eq_ignore_ascii_case("TYPE") && value.eq_ignore_ascii_case("pref")
+    };
+    let mut mark = None;
+    for text in new.iter_mut().flatten() {
+        let line = Line::read(text);
+        let mut own = None;
+        let mut kept = String::new();
+        for (name, value) in line.params() {
+            // `TYPE` can have several values.
+            let quote = if value.starts_with('"') { "\"" } else { "" };
+            let parts = value.trim_matches('"').split(',');
+            let is_type = name.eq_ignore_ascii_case("TYPE");
+            let (marks, others): (Vec<_>, Vec<_>) = if is_type {
+                parts.partition(|part| is_mark(name, part))
+            } else if is_mark(name, value) {
+                (vec![value], Vec::new())
+            } else {
+                (Vec::new(), vec![value.trim_matches('"')])
+            };
+            if let Some(found) = marks.first() {
+                own = Some(format!(";{name}={found}"));
+            }
+            if !others.is_empty() {
+                kept += &format!(";{name}={quote}{}{quote}", others.join(","));
+            }
+        }
+        if own.is_some() {
+            let start = text.len() - line.value.len() - 1 - line.params.len();
+            *text = format!("{}{kept}:{}", &text[..start], line.value);
+            mark = mark.or(own);
+        }
+    }
+    if let (Some(mark), Some(Some(first))) = (mark, new.first_mut()) {
+        let at = first.len() - Line::read(first).value.len() - 1;
+        first.insert_str(at, &mark);
+    }
+}
+
 /// Makes the details called `name` those in `wanted`. Lines of details that stay are not touched.
 fn set_details<T: PartialEq>(
     card: &mut Component,
@@ -300,6 +343,7 @@ fn set_details<T: PartialEq>(
             line
         });
     }
+    prefer_first(&mut new);
     // What was said about a detail goes with it.
     let gone: Vec<_> = left
         .iter()
@@ -612,6 +656,30 @@ mod tests {
             assert!(text.contains(&format!("{line}\r\n")), "{line}\n{text}");
         }
         assert!(!text.contains("Boat") && !text.contains("anna@"), "{text}");
+    }
+
+    #[test]
+    fn another_order_is_written_and_moves_the_mark_of_the_first() {
+        let text = APPLE.replace(
+            "type=CELL;type=VOICE:+46 1",
+            "TYPE=\"cell,pref\":+46 1\r\nTEL:+46 2",
+        );
+        let mut card = Component::parse(&text).unwrap();
+        let before = read(&card).unwrap();
+        let mut after = before.clone();
+        after.emails.reverse();
+        after.phones.reverse();
+        edit(&mut card, &before, &after);
+        assert_eq!(read(&card).unwrap(), after);
+        let text = card.write();
+        for lines in [
+            "EMAIL;type=INTERNET;type=WORK;type=pref:a.berg@example.com\r\n\
+             item1.EMAIL;type=INTERNET:anna@example.com\r\n",
+            "TEL;TYPE=pref:+46 2\r\nTEL;TYPE=\"cell\":+46 1\r\n",
+            "item1.X-ABLabel:Boat\r\n",
+        ] {
+            assert!(text.contains(lines), "{lines}\n{text}");
+        }
     }
 
     #[test]

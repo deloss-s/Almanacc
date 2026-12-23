@@ -7,7 +7,7 @@
   import {
     calendar,
     canEdit,
-    isOn,
+    eventsOn,
     newEvent,
     openDay,
     openPopover,
@@ -30,9 +30,9 @@
   const cells = $derived(
     days.map((day) => {
       // Events of whole days first, so that a long one stays in one line.
-      const events = calendar.events
-        .filter((event) => isOn(event, day))
-        .sort((a, b) => a.time.kind.localeCompare(b.time.kind))
+      const events = [...eventsOn(day)].sort((a, b) =>
+        a.time.kind.localeCompare(b.time.kind),
+      )
       const tasks = app.prefs.tasksInCalendar ? tasksOn(toIso(day)) : []
       const total = events.length + tasks.length
       // The line "more" takes the place of one chip.
@@ -103,6 +103,7 @@
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div
         class={['cell', { target: drag && drag.from !== drag.to && drag.to === index }]}
+        data-day={toIso(day)}
         onclick={(click) => create(click, day)}
         oncontextmenu={(click) => openMenu(click, placeMenu(wholeDay(day), day))}
       >
@@ -110,7 +111,7 @@
           type="button"
           class={{
             number: true,
-            outside: day.getMonth() !== calendar.date.getMonth(),
+            outside: day.getMonth() !== days[14]?.getMonth(),
             today: sameDay(day, calendar.now),
           }}
           aria-label={formats.fullDay(day)}

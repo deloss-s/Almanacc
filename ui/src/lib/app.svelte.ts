@@ -24,6 +24,8 @@ const defaults = {
   tasksWidth: 300,
   calendarView: "week" as CalendarView,
   tasksInCalendar: true,
+  /** Height of an hour in the calendar, in px. */
+  hourHeight: 48,
   undoSendSeconds: 10,
   swipeRight: "archive" as SwipeAction,
   swipeLeft: "trash" as SwipeAction,

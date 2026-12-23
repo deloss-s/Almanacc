@@ -138,7 +138,9 @@ textarea,
   height: 36px;
   border-radius: 50%;
   color: var(--text-2);
-  transition: background 0.15s;
+  transition:
+    background 0.15s,
+    transform 0.15s var(--ease);
 }
 
 .icon-button:hover:enabled {
@@ -159,6 +161,15 @@ textarea,
   border-radius: 18px;
   font-weight: 550;
   white-space: nowrap;
+  transition:
+    background 0.15s,
+    transform 0.15s var(--ease);
+}
+
+.button:active:enabled,
+.new-button:active,
+.icon-button:active:enabled {
+  transform: scale(0.95);
 }
 
 .button.text {
@@ -192,7 +203,9 @@ textarea,
   font-weight: 550;
   font-size: 15px;
   box-shadow: var(--shadow-1);
-  transition: box-shadow 0.2s var(--ease);
+  transition:
+    box-shadow 0.2s var(--ease),
+    transform 0.15s var(--ease);
 }
 
 .new-button:hover {
@@ -391,7 +404,7 @@ select {
 @keyframes pop {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.92);
   }
 }
 
@@ -399,6 +412,25 @@ select {
   from {
     opacity: 0;
     transform: translateY(16px);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes come {
+  from {
+    opacity: 0;
+    transform: translate3d(40px, 0, 0);
+  }
+}
+
+@keyframes sheet {
+  from {
+    transform: translate3d(0, 100%, 0);
   }
 }
 

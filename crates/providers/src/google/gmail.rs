@@ -59,6 +59,9 @@ const BASE64_URL: GeneralPurpose = GeneralPurpose::new(
         .with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
 
+/// How many messages one request deletes.
+const DELETE_BATCH: usize = 1000;
+
 pub struct Gmail {
     api: Arc<Api>,
     /// How far back the first sync goes.
@@ -633,6 +636,16 @@ impl MailProvider for Gmail {
         Ok(Some(place.clone()))
     }
 
+    async fn empty_trash(&self, _database: &Database, _account_id: i64) -> Result<()> {
+        let ids = self.list("", &["TRASH"], true, usize::MAX).await?;
+        for some in ids.chunks(DELETE_BATCH) {
+            let request = Request::new(Method::POST, self.url("messages/batchDelete"))
+                .json(&json!({ "ids": some }));
+            self.api.call(request).await?;
+        }
+        Ok(())
+    }
+
     async fn change_folder(
         &self,
         database: &Database,
@@ -678,7 +691,7 @@ impl MailProvider for Gmail {
         Ok(())
     }
 
-    /// Only drafts are ever deleted: the app moves other messages to the trash.
+    /// Only drafts are deleted one by one. Other messages go to the trash, see `empty_trash`.
     async fn delete_message(&self, (id, _): &Place) -> Result<()> {
         let mut page = String::new();
         loop {

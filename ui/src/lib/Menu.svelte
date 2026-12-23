@@ -121,7 +121,7 @@
     border-radius: 16px;
     background: var(--surface-raised);
     box-shadow: var(--shadow-3);
-    animation: pop 0.12s var(--ease);
+    animation: pop 0.18s var(--ease);
   }
 
   button {

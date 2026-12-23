@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
 import type { Contact } from "../lib/api";
-import { byLetter, matches, titleOf } from "./people";
+import {
+  byLetter,
+  colorFor,
+  initialsOf,
+  matches,
+  moved,
+  numberLink,
+  titleOf,
+} from "./people";
 
 const contact = (values: Partial<Contact>): Contact => ({
   id: 1,
@@ -44,4 +52,22 @@ test("the search finds words and numbers", () => {
   expect(matches(anna, "nord ann")).toBe(true);
   expect(matches(anna, "4670 555")).toBe(true);
   expect(matches(anna, "ben")).toBe(false);
+});
+
+test("a person has initials and always the same color", () => {
+  const anna = contact({ givenName: "Anna", familyName: "berg" });
+  expect(initialsOf(anna)).toBe("AB");
+  expect(initialsOf(contact({ company: "Bakery" }))).toBe("B");
+  expect(initialsOf(contact({}))).toBe("");
+  expect(colorFor(anna)).toBe(colorFor({ ...anna, id: 7, notes: "x" }));
+});
+
+test("an item gets another place", () => {
+  expect(moved(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
+  expect(moved(["a", "b", "c"], 0, 1)).toEqual(["b", "a", "c"]);
+});
+
+test("a number is called without its decoration", () => {
+  expect(numberLink("tel", "+46 (70) 555-01")).toBe("tel:+467055501");
+  expect(numberLink("tel", "*100#")).toBe("tel:*100%23");
 });

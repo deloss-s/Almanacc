@@ -3,13 +3,14 @@
   import * as api from '../lib/api'
   import { account, accountTitle, app, attempt, mailAccounts, hasDrawer, refreshAll } from '../lib/app.svelte'
   import { fromSeconds } from '../lib/dates'
+  import Dialog from '../lib/Dialog.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { dateGroup, t } from '../lib/i18n'
   import { rowAt, rowOffsets } from '../lib/layout'
   import Menu, { type MenuState } from '../lib/Menu.svelte'
   import { moveTargets, threadActions, threadMenu } from './actions'
-  import { key, loadMore, mail, placeName } from './mail.svelte'
+  import { emptyTrash, key, loadMore, mail, placeName } from './mail.svelte'
   import MessageRow from './MessageRow.svelte'
 
   const HEADER = 40
@@ -66,6 +67,8 @@
   })
 
   let menu = $state<MenuState>()
+  /** The question before the trash is emptied. */
+  let asking = $state(false)
 
   function openMenu(event: MouseEvent, thread: api.Conversation) {
     event.preventDefault()
@@ -87,6 +90,15 @@
   function openMove(event: MouseEvent) {
     menu = { x: event.clientX, y: event.clientY, items: moveTargets(checked) }
   }
+
+  /** Whether the list has been on the screen for a moment. A new one just appears. */
+  let settled = $state(false)
+  $effect(() => {
+    void [mail.mailbox, mail.accountId, mail.query, rowHeight]
+    settled = false
+    const timer = setTimeout(() => (settled = true), 400)
+    return () => clearTimeout(timer)
+  })
 
   /** Drafts and waiting messages can only be opened. */
   const local = $derived(['drafts', 'outbox'].includes(mail.mailbox) && !mail.query)
@@ -133,6 +145,12 @@
         {/if}
       </h1>
       <span class="space"></span>
+      {#if mail.mailbox === 'trash' && !mail.query && mail.list.length > 0}
+        <button type="button" class="button empty-trash" onclick={() => (asking = true)}>
+          <Icon name="trash" size={20} />
+          {t('trash.empty')}
+        </button>
+      {/if}
     {/if}
   </header>
   {#if mail.serverSearch}
@@ -161,7 +179,7 @@
     {#if rows.length === 0 && !mail.loading}
       <p class="empty">{t(mail.query ? 'mail.notFound' : 'mail.empty')}</p>
     {/if}
-    <div class="all" role="list" style:height={`${offsets.at(-1)}px`}>
+    <div class={['all', { settled }]} role="list" style:height={`${offsets.at(-1)}px`}>
       {#each visible as row, index (row.id)}
         <div
           class="slot"
@@ -187,7 +205,55 @@
   {#if menu}<Menu {menu} onclose={() => (menu = undefined)} />{/if}
 {/key}
 
+{#if asking}
+  <Dialog label={t('trash.empty')} width={400} onclose={() => (asking = false)}>
+    <div class="question">
+      <h3>{t('trash.question')}</h3>
+      <p>{t('trash.text', { account: accountTitle(account(mail.accountId ?? 0)) })}</p>
+      <footer>
+        <button type="button" class="button text" onclick={() => (asking = false)}
+          >{t('action.cancel')}</button
+        >
+        <button
+          type="button"
+          class="button final"
+          onclick={() => {
+            asking = false
+            void emptyTrash()
+          }}>{t('trash.empty')}</button
+        >
+      </footer>
+    </div>
+  </Dialog>
+{/if}
+
 <style>
+  .empty-trash {
+    padding: 0 14px 0 10px;
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--danger);
+  }
+
+  .question {
+    display: grid;
+    gap: 12px;
+  }
+
+  h3 {
+    font-size: 20px;
+  }
+
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .final {
+    background: var(--danger);
+    color: var(--surface-1);
+  }
+
   .list {
     display: flex;
     flex-direction: column;
@@ -239,6 +305,11 @@
   .slot {
     position: absolute;
     inset: 0 0 auto;
+  }
+
+  /* The others move up into the place of a message that has left. */
+  .settled .slot {
+    transition: transform 0.28s var(--ease);
   }
 
   h2 {

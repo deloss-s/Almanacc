@@ -138,10 +138,11 @@ chosen and say so.
 It sits above Settings and lists every account with its services. *Rejected:* a section in Settings, because
 the accounts are what a user opens most often there.
 
-## 24. Google scopes are `gmail.modify`, `calendar`, `tasks` and `contacts`
+## 24. Google scopes are `mail.google.com`, `calendar`, `tasks` and `contacts`
 
-*Rejected:* `mail.google.com`, which would also allow deleting mail for good. The app only moves mail to
-the trash.
+Only `mail.google.com` allows deleting mail for good, which **Empty trash** does. Accounts from before 0.1.11 have
+`gmail.modify`. Everything else works with it, and emptying the trash asks for a new sign-in. *Rejected:* moving the
+messages out of the trash one by one, because Gmail has no other way to delete them.
 
 ## 25. The other version wins when an event was changed in two places
 
@@ -334,3 +335,23 @@ because it needs a permanent notification and more battery, and push, because it
 
 The buttons of a notification change only the message it is about, not its thread as in the list: nobody sees there what else
 would go. A locked phone asks for the owner before **Delete**.
+
+## 58. Emptying the trash deletes at once
+
+It asks before, needs a connection and does not wait in the outbox: a deletion that cannot be undone should not happen
+hours later. Messages with a waiting move out of the trash stay.
+
+## 59. The pages of the calendar lie side by side
+
+The previous and the next page are really there, so they follow the finger, and arrows and keys use the same movement.
+Moves change only `transform`, not the state of Svelte, and a released page keeps the speed of the finger.
+
+Two fingers apart or together, up and down, change the height of the hours, and the time between them stays in place.
+Sideways, and in the month view, they step through month, week, three days and day. On Android the activity takes two
+fingers for itself only while a message is open, because its frame has no scripts.
+
+## 60. The first number is the main one
+
+The list shows it, and its order can be changed by dragging. Google does not promise to keep an order, but it keeps a
+primary number and a primary address. The app writes the first one there and reads it back as the first. The order of the
+others is sent too, but Google may change it. In a vCard the `PREF` mark moves with the first one.
