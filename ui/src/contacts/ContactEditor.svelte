@@ -5,6 +5,7 @@
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
+  import DatePicker from '../lib/DatePicker.svelte'
   import { birthdayText } from './birthday'
   import { contacts, removeContact, saveContact } from './contacts.svelte'
   import { labelName, LABELS } from './labels'
@@ -114,7 +115,7 @@
         <input type="text" autocomplete="off" maxlength="200" bind:value={contact.middleName} />
       </label>
       <div class="field">
-        <label for="birthday">{t('contacts.birthday')}</label>
+        <span>{t('contacts.birthday')}</span>
         {#if contact.birthday?.startsWith('--')}
           <span class="yearless">
             {birthdayText(contact.birthday)}
@@ -126,12 +127,21 @@
             />
           </span>
         {:else}
-          <input
-            id="birthday"
-            type="date"
-            value={contact.birthday ?? ''}
-            onchange={(event) => (contact.birthday = event.currentTarget.value || null)}
-          />
+          <span class="day">
+            <DatePicker
+              value={contact.birthday}
+              label={t('contacts.birthday')}
+              onchange={(day) => (contact.birthday = day)}
+            />
+            {#if contact.birthday}
+              <IconButton
+                icon="close"
+                size={20}
+                label={t('contacts.remove', { name: t('contacts.birthday') })}
+                onclick={() => (contact.birthday = null)}
+              />
+            {/if}
+          </span>
         {/if}
       </div>
       <label class="field">
@@ -239,6 +249,11 @@
 </Dialog>
 
 <style>
+  .day {
+    display: flex;
+    gap: 4px;
+  }
+
   form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

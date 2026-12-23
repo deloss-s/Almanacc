@@ -1,11 +1,10 @@
 <!-- The card of a task that was clicked in the calendar. -->
 <script lang="ts">
   import { account, accountTitle } from '../lib/app.svelte'
-  import { fromIso, toIso } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
-  import { formats, t } from '../lib/i18n'
-  import { removeTask, tasks, toggleTask } from '../tasks/tasks.svelte'
+  import { t } from '../lib/i18n'
+  import { dueText, isOverdue, removeTask, tasks, toggleTask } from '../tasks/tasks.svelte'
   import { calendar, type TaskPlace } from './calendar.svelte'
   import Popup from './Popup.svelte'
 
@@ -14,9 +13,7 @@
   const task = $derived(tasks.items.find((item) => item.id === place.id))
   const list = $derived(tasks.lists.find((item) => item.id === task?.listId))
   const owner = $derived(list && account(list.accountId))
-  const overdue = $derived(
-    task?.dueDate && !task.completed && task.dueDate < toIso(calendar.now),
-  )
+  const overdue = $derived(task && isOverdue(task, calendar.now))
   const close = () => (calendar.task = undefined)
 </script>
 
@@ -57,7 +54,7 @@
       <div>
         <h2 class={{ done: task.completed }}>{task.title || t('calendar.noTitle')}</h2>
         {#if task.dueDate}
-          <p class={['when', { overdue }]}>{formats.fullDay(fromIso(task.dueDate))}</p>
+          <p class={['when', { overdue }]}>{dueText(task, true)}</p>
         {/if}
       </div>
     </div>

@@ -179,6 +179,7 @@ impl GoogleTasks {
             title: String::new(),
             notes: String::new(),
             due_date: None,
+            due_time: None,
             completed: false,
         };
         let request = Request::new(Method::POST, self.tasks_url(&change.list))
@@ -374,8 +375,10 @@ fn read_task(item: &Value, list_id: i64) -> Option<RemoteTask> {
                 .as_str()
                 .and_then(|due| due.get(..10))
                 .map(str::to_owned),
+            due_time: None,
             completed: item["status"] == "completed",
         },
+        knows_time: false,
     })
 }
 

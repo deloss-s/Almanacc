@@ -476,6 +476,7 @@ async fn tasks_go_both_ways() {
         title: "Milk".into(),
         notes: "Two, please".into(),
         due_date: Some(day(1).to_string()),
+        due_time: None,
         completed: false,
     };
     // Written while the server is away, and only once afterwards.
@@ -490,6 +491,19 @@ async fn tasks_go_both_ways() {
     let there = other.all("/me/a/").await;
     assert_eq!(there.matches("SUMMARY:Milk").count(), 1, "{there}");
     assert_eq!(app.database().tasks().unwrap().len(), 2);
+
+    // A time goes to the server and comes back, and can be taken away again.
+    let mut timed = app.task("Milk");
+    timed.due_time = Some("18:30".into());
+    app.save_task(&timed).await;
+    let there = other.all("/me/a/").await;
+    assert!(there.contains("DUE:") && there.contains("00Z"), "{there}");
+    assert_eq!(app.task("Milk").due_time.as_deref(), Some("18:30"));
+    assert_eq!(app.task("Milk").due_date, Some(day(1).to_string()));
+    timed.due_time = None;
+    app.save_task(&timed).await;
+    assert!(!other.all("/me/a/").await.contains("DUE:"));
+    assert_eq!(app.task("Milk").due_time, None);
 
     let mut done = app.task("Milk");
     done.completed = true;

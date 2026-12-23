@@ -35,6 +35,8 @@ pub struct RemoteTask {
     pub remote_id: String,
     pub etag: String,
     pub task: Task,
+    /// Whether the server keeps the time of a task. If not, the one of this device stays.
+    pub knows_time: bool,
 }
 
 /// What the server must learn.
@@ -305,6 +307,7 @@ impl TaskChange {
             remote_id: self.remote_id.clone(),
             etag: self.etag.clone(),
             task: task.clone(),
+            knows_time: true,
         })
     }
 }
@@ -366,10 +369,16 @@ fn apply(connection: &Connection, list_id: i64, remote: &RemoteTask) -> Result<b
 }
 
 fn write_remote(connection: &Connection, id: i64, remote: &RemoteTask) -> Result<()> {
-    let task = Task {
+    let mut task = Task {
         id: Some(id),
         ..remote.task.clone()
     };
+    if !remote.knows_time {
+        task.due_time =
+            connection.query_row("SELECT due_time FROM tasks WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })?;
+    }
     write_task(connection, &task)?;
     connection.execute(
         "UPDATE tasks SET remote_id = ?2, etag = ?3, change = NULL, base = NULL, attempts = 0,
@@ -380,20 +389,20 @@ fn write_remote(connection: &Connection, id: i64, remote: &RemoteTask) -> Result
 }
 
 fn change(row: &Row<'_>) -> rusqlite::Result<TaskChange> {
-    let remote_id: Option<String> = row.get(7)?;
-    let base: Option<String> = row.get(9)?;
+    let remote_id: Option<String> = row.get(8)?;
+    let base: Option<String> = row.get(10)?;
     Ok(TaskChange {
         task: task(row)?,
         id: row.get(0)?,
-        deleted: row.get(6)?,
+        deleted: row.get(7)?,
         maybe_created: remote_id.as_deref() == Some(""),
         remote_id: remote_id.unwrap_or_default(),
-        etag: row.get(8)?,
+        etag: row.get(9)?,
         base: base.and_then(|json| serde_json::from_str(&json).ok()),
-        list: row.get(10)?,
-        base_list: row.get(11)?,
-        attempts: row.get(12)?,
-        version: row.get(13)?,
+        list: row.get(11)?,
+        base_list: row.get(12)?,
+        attempts: row.get(13)?,
+        version: row.get(14)?,
     })
 }
 

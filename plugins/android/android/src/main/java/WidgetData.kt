@@ -49,6 +49,9 @@ internal value class Day(val number: Long) : Comparable<Day> {
         return write(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
     }
 
+    /** With the day of the week, like `Fri, 2026-05-01`. */
+    fun dated() = "${format("EEE")}, ${iso()}"
+
     fun iso() = write("yyyy-MM-dd", Locale.ROOT)
 
     private fun write(pattern: String, locale: Locale): String {
@@ -118,8 +121,25 @@ internal class Todo(
     val title: String,
     val notes: String,
     val due: Day?,
+    /** `HH:MM`, or null for the whole day. */
+    private val time: String?,
     val completed: Boolean,
-)
+) {
+    fun time(context: Context): String? {
+        val (hours, minutes) = time?.split(":")?.map { it.toInt() } ?: return null
+        val at = Calendar.getInstance()
+        at.set(Calendar.HOUR_OF_DAY, hours)
+        at.set(Calendar.MINUTE, minutes)
+        return DateFormat.getTimeFormat(context).format(at.time)
+    }
+
+    fun isOverdue(): Boolean {
+        val day = due ?: return false
+        val today = Day.today()
+        val clock = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())
+        return !completed && (day < today || (day == today && time != null && time < clock))
+    }
+}
 
 /** What the core knows, before a widget chooses from it. */
 internal class WidgetData(
@@ -162,6 +182,7 @@ internal class WidgetData(
             Todo(
                 task.getLong("id"), list, task.getString("title"), task.getString("notes"),
                 if (task.isNull("dueDate")) null else Day.parse(task.getString("dueDate")),
+                if (task.isNull("dueTime")) null else task.getString("dueTime"),
                 task.getBoolean("completed"),
             )
         }

@@ -10,7 +10,7 @@ use almanacc_core::{
     sync::now,
 };
 use async_trait::async_trait;
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 
 use super::{
     ATTEMPTS, CalDav, Collection, clash, dav::Changes, ics, ics::Component, ics::Moment, is_due,
@@ -27,9 +27,13 @@ const KIND: &str = "VTODO";
 const FIELDS: &[fn(&Task, &Task) -> bool] = &[
     |a, b| a.title == b.title,
     |a, b| a.notes == b.notes,
-    |a, b| a.due_date == b.due_date,
+    is_same_due,
     |a, b| a.completed == b.completed,
 ];
+
+fn is_same_due(a: &Task, b: &Task) -> bool {
+    a.due_date == b.due_date && a.due_time == b.due_time
+}
 
 impl CalDav {
     async fn sync_tasks(
@@ -60,6 +64,7 @@ impl CalDav {
                     remote_id: file.id,
                     etag: file.etag,
                     task,
+                    knows_time: true,
                 }),
                 None => removed.push(file.id),
             }
@@ -90,6 +95,7 @@ impl CalDav {
                 remote_id: id.to_owned(),
                 etag,
                 task,
+                knows_time: true,
             })
         }))
     }
@@ -137,6 +143,7 @@ impl CalDav {
                     remote_id: id.clone(),
                     etag,
                     task: theirs,
+                    knows_time: true,
                 })));
             }
             edit(&mut content, Some(base), &change.task)?;
@@ -176,6 +183,7 @@ impl CalDav {
                     remote_id: id.clone(),
                     etag,
                     task: theirs,
+                    knows_time: true,
                 })));
             }
             if self.dav.delete(&path, &etag).await? {
@@ -285,7 +293,8 @@ fn read(root: &Component, list_id: i64) -> Option<Task> {
             title => title,
         },
         notes: task.text("DESCRIPTION"),
-        due_date: due.map(|due| due.day().to_string()),
+        due_date: due.as_ref().map(|due| due.day().to_string()),
+        due_time: due.and_then(|due| Some(due.clock()?.format("%H:%M").to_string())),
         completed: is_completed(task),
     })
 }
@@ -301,26 +310,8 @@ fn edit(root: &mut Component, base: Option<&Task>, task: &Task) -> Result<()> {
     if differs(|a, b| a.notes == b.notes) {
         component.set_text("DESCRIPTION", &task.notes);
     }
-    if differs(|a, b| a.due_date == b.due_date) {
-        component.remove("DUE");
-        component.remove("DURATION");
-        if let Some(date) = &task.due_date {
-            let day = NaiveDate::parse_from_str(date, "%Y-%m-%d")
-                .map_err(|_| Error::Invalid("the date is not valid"))?;
-            component.add("DUE", ";VALUE=DATE", &day.format("%Y%m%d").to_string());
-            // Both must be days or both be times, and a task cannot be due before it begins.
-            let start = component
-                .get("DTSTART")
-                .and_then(|start| Moment::read(root, start));
-            match start.map(|start| start.when()) {
-                Some(ics::When::Day(start)) if start < day => {}
-                Some(_) if component.get("RRULE").is_some() => {
-                    component.set("DTSTART", ";VALUE=DATE", &day.format("%Y%m%d").to_string());
-                }
-                Some(_) => component.remove("DTSTART"),
-                None => {}
-            }
-        }
+    if differs(is_same_due) {
+        set_due(root, &mut component, task)?;
     }
     let now = now();
     let is_new_state = base.map_or(task.completed, |base| base.completed != task.completed);
@@ -339,5 +330,41 @@ fn edit(root: &mut Component, base: Option<&Task>, task: &Task) -> Result<()> {
     }
     stamp(&mut component, now);
     root.children[index] = component;
+    Ok(())
+}
+
+fn set_due(root: &Component, component: &mut Component, task: &Task) -> Result<()> {
+    let due = task
+        .due_date
+        .as_ref()
+        .map(|date| {
+            let day = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+                .map_err(|_| Error::Invalid("the date is not valid"))?;
+            let Some(time) = &task.due_time else {
+                return Ok::<_, Error>(ics::When::Day(day));
+            };
+            let time = NaiveTime::parse_from_str(time, "%H:%M")
+                .map_err(|_| Error::Invalid("the time is not valid"))?;
+            Ok(ics::on_clock(day.and_time(time)))
+        })
+        .transpose()?;
+    let line = due.map(|due| ics::written_like(root, component.get("DUE"), due));
+    component.remove("DUE");
+    component.remove("DURATION");
+    let (Some(due), Some((params, value))) = (due, line) else {
+        return Ok(());
+    };
+    component.add("DUE", &params, &value);
+    // Both must be days or both be times, and a task cannot be due before it begins.
+    let start = component
+        .get("DTSTART")
+        .and_then(|start| Moment::read(root, start));
+    match (start.map(|start| start.when()), due) {
+        (None, _) => {}
+        (Some(ics::When::Day(start)), ics::When::Day(day)) if start < day => {}
+        (Some(ics::When::At(start)), ics::When::At(at)) if start < at => {}
+        _ if component.get("RRULE").is_some() => component.set("DTSTART", &params, &value),
+        _ => component.remove("DTSTART"),
+    }
     Ok(())
 }

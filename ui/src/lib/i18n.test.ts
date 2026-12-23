@@ -11,10 +11,10 @@ describe("t", () => {
 });
 
 describe("dates in lists", () => {
-  it("shows the time only for today and the year only for other years", () => {
+  it("shows the time only for today, otherwise the day", () => {
     expect(formatDate(new Date(2026, 5, 15, 9), now)).toMatch(/9/);
-    expect(formatDate(new Date(2026, 5, 14, 9), now)).not.toMatch(/2026|:/);
-    expect(formatDate(new Date(2025, 5, 14, 9), now)).toMatch(/2025|25/);
+    expect(formatDate(new Date(2026, 5, 14, 9), now)).toBe("2026-06-14");
+    expect(formatDate(new Date(2025, 5, 14, 9), now)).toBe("2025-06-14");
   });
 
   it("groups by today, yesterday, week and month", () => {

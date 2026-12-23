@@ -278,6 +278,8 @@ export interface Task {
   title: string;
   notes: string;
   dueDate: string | null;
+  /** `HH:MM`, only with a date. */
+  dueTime: string | null;
   completed: boolean;
 }
 

@@ -41,6 +41,43 @@ export function fromIso(iso: string): Date {
   return new Date(year, month - 1, day);
 }
 
+/** `HH:MM`. */
+export function toClock(date: Date): string {
+  const part = (value: number) => String(value).padStart(2, "0");
+  return `${part(date.getHours())}:${part(date.getMinutes())}`;
+}
+
+export function fromClock(day: Date, clock: string): Date {
+  const [hours = 0, minutes = 0] = clock.split(":").map(Number);
+  return atMinutes(day, hours * 60 + minutes);
+}
+
+/** Reads a day that somebody has typed: 2026-05-01, 20260501, 2026.5.1. */
+export function parseDay(text: string): string | undefined {
+  const [, year, month, day] =
+    /^(\d{4})[-./ ]?(\d{1,2})[-./ ]?(\d{1,2})$/.exec(text.trim()) ?? [];
+  if (!year || !month || !day) return undefined;
+  const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  // 31 April would become 1 May.
+  return toIso(fromIso(iso)) === iso ? iso : undefined;
+}
+
+/** Reads a time that somebody has typed: 18:30, 1830, 9, 6:30 pm. */
+export function parseClock(text: string): string | undefined {
+  const [, hour, minute = "0", half] =
+    /^(\d{1,2})(?:[:. ]?(\d{2}))?\s*(?:([ap])\.?m?\.?)?$/i.exec(text.trim()) ??
+    [];
+  if (!hour) return undefined;
+  let hours = Number(hour);
+  if (half) {
+    if (hours < 1 || hours > 12) return undefined;
+    hours = (hours % 12) + (half.toLowerCase() === "p" ? 12 : 0);
+  }
+  const minutes = Number(minute);
+  if (hours > 23 || minutes > 59) return undefined;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
 export const toSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
 export const fromSeconds = (seconds: number) => new Date(seconds * 1000);
 

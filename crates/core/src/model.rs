@@ -375,6 +375,8 @@ pub struct Task {
     pub title: String,
     pub notes: String,
     pub due_date: Option<String>,
+    /// `HH:MM` on the clock of this device. Only with a date.
+    pub due_time: Option<String>,
     pub completed: bool,
 }
 

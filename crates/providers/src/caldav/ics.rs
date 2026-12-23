@@ -497,6 +497,14 @@ impl Moment {
         }
     }
 
+    /// The time on the clock of this device, unless it is a whole day.
+    pub fn clock(&self) -> Option<NaiveTime> {
+        match self.when() {
+            When::Day(_) => None,
+            When::At(at) => Some(Zone::Floating.to_local(at).time()),
+        }
+    }
+
     /// `when` on the clock of this moment.
     fn local_of(&self, when: When) -> NaiveDateTime {
         match (when, &self.zone) {
@@ -769,6 +777,22 @@ pub fn set_time(root: &Component, component: &mut Component, start: When, end: W
     component.remove("DURATION");
     component.set("DTSTART", &first.0, &first.1);
     component.set("DTEND", &last.0, &last.1);
+}
+
+/// A time on the clock of this device.
+pub fn on_clock(local: NaiveDateTime) -> When {
+    When::At(Zone::Floating.to_utc(local))
+}
+
+/// The parameters and the value of `when`, in the time zone of `property` if it has one.
+pub fn written_like(
+    root: &Component,
+    property: Option<Property<'_>>,
+    when: When,
+) -> (String, String) {
+    property
+        .and_then(|property| Some(Moment::read(root, property)?.write(when, property)))
+        .unwrap_or_else(|| fresh(when))
 }
 
 fn fresh(when: When) -> (String, String) {

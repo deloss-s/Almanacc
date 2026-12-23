@@ -313,3 +313,14 @@ choice the list follows its account.
 The browser scrolls the message list only up and down. The first 6 px decide the direction. From then on the message
 keeps the finger: no scrolling, no pulling to refresh, no stretching of the page. A swipe acts after 90 px or a quarter
 of the list, or earlier when it is quick. A second finger, a cancelled touch or a quick way back does nothing.
+
+## 55. The time of a task stays here if the server cannot keep it
+
+CalDAV gets the time with the date in `DUE`. The Google Tasks API drops it, so for Google it stays in the database of
+this device, also when the task comes back from the server, and the editor says so. *Rejected:* hiding the time for
+Google, as the specification says, because the owner asked for it, and writing it into the notes, where every other app would show it.
+
+## 56. Dates are YYYY-MM-DD everywhere
+
+In lists, forms, widgets and messages, whatever the language of the system. Native date fields always use the format of the
+system, so dates and times have pickers of their own. Times and the names of days and months still follow the system.

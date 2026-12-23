@@ -446,11 +446,19 @@ fn all_day(start: NaiveDate, end: NaiveDate) -> EventTime {
     }
 }
 
+/// Title, notes, the day with the time if it has one, and whether it is completed.
+type DemoTask = (
+    &'static str,
+    &'static str,
+    Option<(i64, &'static str)>,
+    bool,
+);
+
 fn add_tasks(
     database: &Database,
     list_id: i64,
     today: NaiveDate,
-    tasks: &[(&str, &str, Option<i64>, bool)],
+    tasks: &[DemoTask],
 ) -> Result<()> {
     for (title, notes, due, completed) in tasks {
         let task = Task {
@@ -458,7 +466,10 @@ fn add_tasks(
             list_id,
             title: (*title).into(),
             notes: (*notes).into(),
-            due_date: due.map(|offset| date(today, offset).to_string()),
+            due_date: due.map(|(offset, _)| date(today, offset).to_string()),
+            due_time: due
+                .map(|(_, time)| time.to_owned())
+                .filter(|time| !time.is_empty()),
             completed: *completed,
         };
         database.save_task(&task, 0)?;
@@ -679,11 +690,11 @@ fn add_personal_plans(database: &Database, account: i64, today: NaiveDate) -> Re
         list,
         today,
         &[
-            ("Renew library books", "Two items", Some(1), false),
-            ("Buy train snacks", "", Some(9), false),
-            ("Water the plants", "", Some(-1), false),
+            ("Renew library books", "Two items", Some((1, "")), false),
+            ("Buy train snacks", "", Some((9, "18:00")), false),
+            ("Water the plants", "", Some((-1, "")), false),
             ("Sort lake photos", "", None, false),
-            ("Pay the electricity bill", "", Some(-3), true),
+            ("Pay the electricity bill", "", Some((-3, "")), true),
         ],
     )
 }
@@ -729,10 +740,20 @@ fn add_work_plans(database: &Database, account: i64, today: NaiveDate) -> Result
         list,
         today,
         &[
-            ("Read section two", "Tomas needs comments", Some(0), false),
-            ("Send the budget table", "Second version", Some(2), false),
+            (
+                "Read section two",
+                "Tomas needs comments",
+                Some((0, "16:30")),
+                false,
+            ),
+            (
+                "Send the budget table",
+                "Second version",
+                Some((2, "")),
+                false,
+            ),
             ("Book a meeting room", "", None, false),
-            ("Update the build image", "", Some(-2), true),
+            ("Update the build image", "", Some((-2, "")), true),
         ],
     )
 }

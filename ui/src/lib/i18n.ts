@@ -1,5 +1,5 @@
 import en from "../locales/en.json";
-import { addDays, sameDay, startOfDay } from "./dates";
+import { addDays, fromClock, sameDay, startOfDay, toIso } from "./dates";
 
 export type MessageKey = keyof typeof en;
 
@@ -18,32 +18,27 @@ const format = (options: Intl.DateTimeFormatOptions) => {
   return (date: Date) => formatter.format(date);
 };
 
-/** Dates and times in the system locale. */
+const time = format({ hour: "numeric", minute: "2-digit" });
+const weekday = format({ weekday: "short" });
+
+/** Days are always YYYY-MM-DD. Times and names follow the system locale. */
 export const formats = {
-  time: format({ hour: "numeric", minute: "2-digit" }),
+  time,
   hour: format({ hour: "numeric" }),
-  day: format({ day: "numeric", month: "short" }),
-  dayWithYear: format({ day: "numeric", month: "short", year: "numeric" }),
-  fullDay: format({ weekday: "long", day: "numeric", month: "long" }),
-  dayAndTime: format({
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  }),
-  full: format({ dateStyle: "medium", timeStyle: "short" }),
+  day: toIso,
+  fullDay: (date: Date) => `${weekday(date)}, ${toIso(date)}`,
+  full: (date: Date) => `${toIso(date)} ${time(date)}`,
   month: format({ month: "long", year: "numeric" }),
-  weekday: format({ weekday: "short" }),
+  weekday,
   weekdayNarrow: format({ weekday: "narrow" }),
 };
 
+/** `HH:MM` as the system writes times. */
+export const clockText = (clock: string) => time(fromClock(new Date(), clock));
+
 /** Formats a time for a list: the time for today, otherwise the date. */
-export function formatDate(date: Date, now = new Date()): string {
-  if (sameDay(date, now)) return formats.time(date);
-  return date.getFullYear() === now.getFullYear()
-    ? formats.day(date)
-    : formats.dayWithYear(date);
-}
+export const formatDate = (date: Date, now = new Date()) =>
+  sameDay(date, now) ? time(date) : toIso(date);
 
 /** Header for a group of messages. */
 export function dateGroup(date: Date, now = new Date()): string {
