@@ -319,6 +319,37 @@ impl Database {
         Ok(before)
     }
 
+    /// Changes one message that a notification has told about. It moves only out of the inbox. The
+    /// thread must fit too, because demo and real data can have the same ids.
+    pub fn change_message(&self, id: i64, thread: &ThreadRef, change: &MailChange) -> Result<()> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+        let message = find_message(&transaction, id)?;
+        if message.account_id != thread.account_id || message.thread_id != thread.thread_id {
+            return Err(Error::NotFound);
+        }
+        let old = MessageState {
+            id,
+            mailbox: message.mailbox,
+            unread: message.unread,
+            starred: message.starred,
+        };
+        let mut new = old.clone();
+        if let Some(target) = &change.mailbox
+            && old.mailbox == mailbox::INBOX
+        {
+            new.mailbox.clone_from(target);
+        }
+        new.unread = change.unread.unwrap_or(old.unread);
+        new.starred = change.starred.unwrap_or(old.starred);
+        if new != old && old.mailbox != mailbox::OUTBOX {
+            write_state(&transaction, &new)?;
+            outbox::add_changes(&transaction, thread.account_id, &old, &new)?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Undoes `change_threads`.
     pub fn restore_messages(&self, states: &[MessageState]) -> Result<()> {
         let mut connection = self.lock();
@@ -944,6 +975,43 @@ mod tests {
             database.conversations("inbox", None, 10, 0).unwrap().len(),
             1
         );
+    }
+
+    #[test]
+    fn a_notification_changes_only_its_own_message() {
+        let (database, account) = with(&[new("1", "t", "inbox", 1), new("2", "t", "inbox", 2)]);
+        let own = thread(account, "t");
+        let messages = database.thread(&own, "inbox").unwrap();
+        let (first, second) = (messages[0].id, messages[1].id);
+        let delete = MailChange {
+            mailbox: Some("trash".into()),
+            ..MailChange::default()
+        };
+        // The same id in other data.
+        assert!(
+            database
+                .change_message(second, &thread(account, "other"), &delete)
+                .is_err()
+        );
+        database.change_message(second, &own, &delete).unwrap();
+        assert_eq!(database.message(second).unwrap().mailbox, "trash");
+        assert_eq!(database.message(first).unwrap().mailbox, "inbox");
+
+        let archive = MailChange {
+            mailbox: Some("archive".into()),
+            ..MailChange::default()
+        };
+        // It is not in the inbox any more.
+        database.change_message(second, &own, &archive).unwrap();
+        assert_eq!(database.message(second).unwrap().mailbox, "trash");
+
+        let read = MailChange {
+            unread: Some(false),
+            ..MailChange::default()
+        };
+        database.change_message(first, &own, &read).unwrap();
+        assert!(!database.message(first).unwrap().unread);
+        assert_eq!(database.message(first).unwrap().mailbox, "inbox");
     }
 
     #[test]

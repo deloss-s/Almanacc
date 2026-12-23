@@ -331,3 +331,6 @@ system, so dates and times have pickers of their own. Times and the names of day
 its running sync does the same. `news.rs` decides for all systems what is worth telling. The app asks for the permission once,
 when there is an account with mail; later only the settings ask. *Rejected:* a service that always keeps a connection open,
 because it needs a permanent notification and more battery, and push, because it needs a server.
+
+The buttons of a notification change only the message it is about, not its thread as in the list: nobody sees there what else
+would go. A locked phone asks for the owner before **Delete**.

@@ -29,6 +29,9 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_tasks" />
         </receiver>
 
+        <!-- The buttons of a notification. -->
+        <receiver android:name=".MailActionReceiver" android:exported="false" />
+
         <activity android:name=".WidgetSettingsActivity" android:excludeFromRecents="true" android:exported="true"
             android:label="@string/widget_settings" android:taskAffinity="" android:theme="@style/WidgetSettings">
             <intent-filter>

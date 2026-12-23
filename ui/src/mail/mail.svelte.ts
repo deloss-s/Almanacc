@@ -161,15 +161,21 @@ export function show(mailbox: string, accountId: number) {
   return attempt(() => refresh());
 }
 
-/** Opens a thread of the inbox, for a notification. */
-export async function openFromInbox(thread: api.ThreadRef) {
+/** Opens a thread of the inbox for a notification, and answers the message `replyTo`. */
+export async function openFromInbox(thread: api.ThreadRef, replyTo?: number) {
   await show("inbox", thread.accountId);
   // Not from `mail.list`: another refresh may be filling it at this moment.
   await attempt(async () => {
     const list = await api.conversations("inbox", thread.accountId, PAGE, 0);
     const found = list.find((item) => key(item) === key(thread));
     // It may have been moved elsewhere meanwhile. Then the inbox is enough.
-    if (found) await open(found);
+    if (!found) return;
+    await open(found);
+    // What is being written already stays.
+    if (replyTo === undefined || mail.composer) return;
+    const messages = await api.thread(thread, "inbox");
+    const message = messages.find((item) => item.id === replyTo);
+    if (message) answer(message, "reply");
   });
 }
 

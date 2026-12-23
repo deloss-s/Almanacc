@@ -340,7 +340,8 @@ Android starts Almanacc about every 15 minutes to check for mail, even when the 
 system decides the exact moment and can wait longer to save battery. If you stop the app with
 **Force stop** in the Android settings, checks stop until you open the app again.
 
-New mail appears in the notifications of the phone; tap one to open the message. Android 13 and later ask
+New mail appears in the notifications of the phone; tap one to open the message, or use
+**Delete**, **Mark as read** and **Reply** below it. **Delete** moves the message to the trash. Android 13 and later ask
 once whether Almanacc may show them. Because of the 15 minutes, a notification can come later than the
 mail. To keep Android from delaying the checks even more, press **Allow** below **Settings →
 Notifications and background**. Notifications and quiet hours are switched there too, and each account

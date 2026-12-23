@@ -6,7 +6,11 @@ use std::{
     sync::{Arc, OnceLock, atomic::Ordering},
 };
 
-use almanacc_core::{Error, Result, model::SyncTrigger, storage::Database};
+use almanacc_core::{
+    Error, Result,
+    model::{MailChange, SyncTrigger, ThreadRef, mailbox},
+    storage::Database,
+};
 use almanacc_providers::{
     hub::{Event, Hub},
     news,
@@ -251,6 +255,41 @@ pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_c
         })?;
         if let Some(hub) = WINDOW.get() {
             hub.task_changed();
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+/// Moves a message to the trash, or marks it as read.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_changeMail<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    data_directory: JString<'local>,
+    id: jlong,
+    account_id: jlong,
+    thread_id: JString<'local>,
+    delete: jboolean,
+) {
+    env.with_env(|env| -> std::result::Result<(), SyncError> {
+        let directory = data_directory.try_to_string(env)?;
+        let thread = ThreadRef {
+            account_id,
+            thread_id: thread_id.try_to_string(env)?,
+        };
+        let change = MailChange {
+            mailbox: delete.then(|| mailbox::TRASH.to_owned()),
+            unread: (!delete).then_some(false),
+            starred: None,
+        };
+        with_data(&directory, |database| {
+            database.change_message(id, &thread, &change)
+        })?;
+        if let Some(hub) = WINDOW.get() {
+            hub.mail_changed();
         }
         Ok(())
     })

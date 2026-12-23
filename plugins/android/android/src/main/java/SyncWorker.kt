@@ -42,7 +42,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(contex
         private val online =
             Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-        /** Sends what was changed in a widget. Some seconds later, in case there is more to come. */
+        /** Sends what was changed in a widget or a notification. Some seconds later, in case there is more to come. */
         fun soon(context: Context) {
             val request = OneTimeWorkRequest.Builder(SyncWorker::class.java)
                 .setInputData(workDataOf(DATA_DIRECTORY to dataDirectory(context)))
