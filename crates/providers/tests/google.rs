@@ -967,6 +967,83 @@ async fn contacts_go_both_ways() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_order_of_numbers_is_kept() {
+    let google = Google::start(0).await;
+    let number = |value: &str| json!({ "value": value, "type": "mobile", "metadata": {} });
+    let mut main = number("+46 2");
+    main["metadata"]["primary"] = json!(true);
+    let names = json!([{ "givenName": "Anna" }]);
+    let anna = json!({ "names": names, "phoneNumbers": [number("+46 1"), main, number("+46 3")] });
+    google.state().put_person("people/c1", &anna);
+    let app = App::start(&google).await;
+    app.sync().await;
+    let contact = || app.database().contacts().unwrap().remove(0);
+    let numbers = || -> Vec<String> {
+        let phones = contact().card.phones.into_iter();
+        phones.map(|phone| phone.value).collect()
+    };
+    assert_eq!(numbers(), ["+46 2", "+46 1", "+46 3"]);
+
+    let mut changed = contact();
+    changed.card.phones.rotate_right(1);
+    app.database().save_contact(&changed, now()).unwrap();
+    app.hub.push();
+    eventually("the order is sent", || {
+        let next = app.database().next_contact_change_at(app.account);
+        next.unwrap().is_none()
+    })
+    .await;
+    let there = google.state().people["people/c1"].1["phoneNumbers"].clone();
+    let there: Vec<_> = there.as_array().unwrap().clone();
+    let first = json!({ "value": "+46 3", "type": "mobile",
+        "metadata": { "sourcePrimary": true, "primary": true } });
+    assert_eq!(there[0], first);
+    assert_eq!(
+        (&there[1]["value"], &there[2]["value"]),
+        (&json!("+46 2"), &json!("+46 1"))
+    );
+    assert!(there[1]["metadata"].is_null());
+    app.sync().await;
+    assert_eq!(numbers(), ["+46 3", "+46 2", "+46 1"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_trash_is_emptied_for_good() {
+    let google = Google::start(0).await;
+    {
+        let mut state = google.state();
+        state.put_letter(&["INBOX"], &letter(1, "Stays"), now() - 500);
+        state.put_letter(&["INBOX"], &letter(2, "Just thrown away"), now() - 400);
+        state.put_letter(&["TRASH"], &letter(3, "In the trash"), now() - 300);
+        // Too old to be here.
+        state.put_letter(&["TRASH"], &letter(4, "Ancient"), now() - 400 * 86_400);
+        state.old_sign_in = true;
+    }
+    let app = App::start(&google).await;
+    app.sync().await;
+    let refused = app.hub.empty_trash(app.account).await;
+    assert!(matches!(refused, Err(Error::SignIn(_))), "{refused:?}");
+    assert_eq!((app.subjects("trash").len(), app.problem()), (1, None));
+
+    google.state().old_sign_in = false;
+    let throw_away = MailChange {
+        mailbox: Some("trash".into()),
+        ..MailChange::default()
+    };
+    app.change("inbox", "Just thrown away", &throw_away);
+    app.hub.empty_trash(app.account).await.unwrap();
+    app.sync().await;
+    assert_eq!(
+        (app.subjects("trash").len(), app.subjects("inbox")),
+        (0, vec!["Stays".into()])
+    );
+    assert_eq!(google.state().letters.len(), 1);
+    // Nothing is left to delete.
+    app.hub.empty_trash(app.account).await.unwrap();
+    assert_eq!(app.problem(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_calendar_file_is_imported() {
     let google = Google::start(0).await;
     let app = App::start(&google).await;

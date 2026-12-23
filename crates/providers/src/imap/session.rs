@@ -190,6 +190,18 @@ impl Connection {
         }
         Ok(())
     }
+
+    /// Deletes everything in the open folder for good.
+    pub async fn delete_all(&mut self) -> Result<()> {
+        let failed = |error| failure(&self.host, error);
+        let change = "+FLAGS.SILENT (\\Deleted)";
+        let stream = self.session.uid_store("1:*", change).await;
+        let stream = stream.map_err(failed)?;
+        stream.try_collect::<Vec<_>>().await.map_err(failed)?;
+        let stream = self.session.expunge().await.map_err(failed)?;
+        stream.try_collect::<Vec<_>>().await.map_err(failed)?;
+        Ok(())
+    }
 }
 
 async fn greeting(client: &mut Client<Stream>, host: &str) -> Result<()> {

@@ -11,7 +11,11 @@ declare global {
     almanaccOpen?: (target: string) => boolean;
     almanaccPinch?: (factor: number) => void;
     /** Set by the Android app. */
-    almanaccTheme?: { setDark(dark: boolean): void };
+    almanaccAndroid?: {
+      setDark(dark: boolean): void;
+      /** Two fingers enlarge a message only while one is open. */
+      setReading(reading: boolean): void;
+    };
   }
 }
 

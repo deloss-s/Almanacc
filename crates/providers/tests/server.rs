@@ -515,6 +515,32 @@ async fn changing_folders() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn emptying_the_trash() {
+    let Some((server, network)) = servers().await else {
+        return;
+    };
+    let mut other = Other::connect(server.port, "tom").await;
+    for (folder, subject) in [("INBOX", "Stays"), ("INBOX", "Goes"), ("Trash", "Old")] {
+        other.put(folder, &mail(subject, subject, "", "Body")).await;
+    }
+    let app = App::start(&network, "tom").await;
+    eventually("the first sync", || {
+        app.subjects("inbox").len() == 2 && app.subjects("trash").len() == 1
+    })
+    .await;
+    app.hub.sync_now(true).await;
+    app.move_to("inbox", "Goes", "trash");
+    app.hub.empty_trash(app.account).await.unwrap();
+    assert!(app.subjects("trash").is_empty());
+    assert_eq!(other.count("Trash", "ALL").await, 0);
+    assert_eq!(other.count("INBOX", "ALL").await, 1);
+    app.hub.sync_now(true).await;
+    app.hub.empty_trash(app.account).await.unwrap();
+    assert_eq!(app.subjects("inbox"), ["Stays"]);
+    assert!(app.subjects("trash").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn going_offline() {
     let Some((server, network)) = servers().await else {
         return;

@@ -26,6 +26,7 @@
     "allow-search-messages",
     "allow-search-servers",
     "allow-change-folder",
+    "allow-empty-trash",
     "allow-change-calendar",
     "allow-export-calendar",
     "allow-export-settings",

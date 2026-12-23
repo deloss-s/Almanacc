@@ -18,7 +18,7 @@ use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
 pub const KIND: &str = "demo";
 
 /// Increase after changing the generated data. Existing demo data is then created again.
-const DATA_VERSION: &str = "5";
+const DATA_VERSION: &str = "6";
 const VERSION_KEY: &str = "demo_data_version";
 
 const HOUR: i64 = 3600;
@@ -354,6 +354,10 @@ impl MailProvider for DemoMail {
         database.change_local_folder(account_id, change)
     }
 
+    async fn empty_trash(&self, _database: &Database, _account_id: i64) -> Result<()> {
+        Ok(())
+    }
+
     /// Brings one new message.
     async fn sync(
         &self,
@@ -618,6 +622,13 @@ fn add_contacts(
             birthday: Some((*birthday).to_owned()).filter(|day| !day.is_empty()),
             ..Card::default()
         };
+        // Somebody with several numbers, to try their order.
+        let mut card = card;
+        if *family == "Lind" {
+            card.phones.push(detail("home", "+46 40 555 07 70".into()));
+            card.phones.push(detail("work", "+46 40 555 08 80".into()));
+            card.emails.push(detail("work", format!("lind@{host}")));
+        }
         let in_lists = lists
             .iter()
             .filter(|(name, _)| wanted.contains(name))

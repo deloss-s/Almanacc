@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** Where the hours were scrolled to last. A new page begins there. */
+  const scroll: { top?: number } = {}
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { CalendarEvent, EventTime, Task } from '../lib/api'
@@ -23,6 +28,7 @@
     colorsOf,
     canEdit,
     eventMenu,
+    eventsOn,
     isOn,
     isPast,
     minutesOn,
@@ -39,10 +45,13 @@
 
   let { days }: { days: Date[] } = $props()
 
-  const HOUR = 48
+  /** Two fingers change it, see gestures.ts. The styles follow `--hour` at once, this one afterwards. */
+  const hour = $derived(app.prefs.hourHeight)
   const SNAP = 15
-  /** Short events still get the height of this many minutes. */
-  const SHORTEST = 24
+  /** Short events still get the height of one line, in minutes. */
+  const shortest = $derived((19 / hour) * 60)
+  /** A place on the scale of the hours. */
+  const down = (minutes: number) => `calc(var(--hour) * ${minutes / 60})`
 
   interface Drag {
     kind: 'create' | 'move' | 'start' | 'end'
@@ -64,14 +73,14 @@
   const hours = daysFrom(startOfDay(new Date()), 1).flatMap((day) =>
     Array.from({ length: 23 }, (_, index) => formats.hour(atMinutes(day, (index + 1) * 60))),
   )
-  const timed = $derived.by(() => {
-    const current = drag
-    const events = calendar.events.filter((event) => event.time.kind === 'timed')
-    if (!current?.moved) return events
-    const preview = { ...current.event, time: current.time }
-    return [...events.filter((event) => event.id !== current.event.id), preview]
-  })
-  const allDay = $derived(calendar.events.filter((event) => event.time.kind === 'allDay'))
+  const timedOn = (day: Date) => {
+    const events = eventsOn(day).filter((event) => event.time.kind === 'timed')
+    if (!drag?.moved) return events
+    const { id } = drag.event
+    const preview = { ...drag.event, time: drag.time }
+    const others = events.filter((event) => event.id !== id)
+    return isOn(preview, day) ? [...others, preview] : others
+  }
   const tasksAt = (day: Date, hasTime: boolean) =>
     app.prefs.tasksInCalendar
       ? tasksOn(toIso(day)).filter((task) => (task.dueTime !== null) === hasTime)
@@ -81,14 +90,12 @@
       placeOverlaps<Item>([
         ...tasksAt(day, true).map((task) => {
           const start = minutesOfDay(fromClock(day, task.dueTime ?? ''))
-          return { task, start, end: start + SHORTEST }
+          return { task, start, end: start + shortest }
         }),
-        ...timed
-          .filter((event) => isOn(event, day))
-          .map((event) => {
+        ...timedOn(day).map((event) => {
             const { start, end } = minutesOn(event.time as Drag['time'], day)
-            return { event, start, end: Math.max(end, start + SHORTEST) }
-          }),
+            return { event, start, end: Math.max(end, start + shortest) }
+        }),
       ]),
     ),
   )
@@ -99,13 +106,18 @@
       .find((part) => part.type === 'timeZoneName')?.value ?? ''
   const nowMinutes = $derived(minutesOfDay(calendar.now))
 
-  onMount(() => scroller?.scrollTo({ top: HOUR * 7.5 }))
+  onMount(() => scroller?.scrollTo({ top: scroll.top ?? hour * 7.5 }))
+
+  function onscroll() {
+    // Pages at the sides only follow.
+    if (scroller && !scroller.closest('[inert]')) scroll.top = scroller.scrollTop
+  }
 
   function locate(pointer: PointerEvent | MouseEvent) {
     const box = grid?.getBoundingClientRect()
     if (!box) return { day: 0, minutes: 0 }
     const day = Math.floor(((pointer.clientX - box.left) / box.width) * days.length)
-    const minutes = ((pointer.clientY - box.top) / HOUR) * 60
+    const minutes = ((pointer.clientY - box.top) / hour) * 60
     return {
       day: Math.max(0, Math.min(days.length - 1, day)),
       minutes: Math.max(0, Math.min(MINUTES_PER_DAY, minutes)),
@@ -210,11 +222,11 @@
   onkeydown={(event) => event.key === 'Escape' && (drag = undefined)}
 />
 
-<div class={['time-grid', { dense: app.narrow && days.length > 3 }]} bind:this={scroller} style:--days={days.length} style:--hour={`${HOUR}px`}>
+<div class={['time-grid', { dense: app.narrow && days.length > 3 }]} bind:this={scroller} style:--days={days.length} style:--hour={`${hour}px`} {onscroll}>
   <div class="head">
     <div class="corner">{zone}</div>
     {#each days as day, index (day.getTime())}
-      <div class="day">
+      <div class="day" data-day={toIso(day)}>
         <button
           type="button"
           class={{ today: sameDay(day, calendar.now) }}
@@ -224,7 +236,7 @@
           {formats.weekday(day)} <span>{day.getDate()}</span>
         </button>
         <div class="all-day">
-          {#each allDay.filter((event) => isOn(event, day)) as event (event.id)}
+          {#each eventsOn(day).filter((event) => event.time.kind === 'allDay') as event (event.id)}
             <EventChip {event} {day} first={index === 0} />
           {/each}
           {#each tasksAt(day, false) as task (task.id)}<TaskChip {task} />{/each}
@@ -235,7 +247,7 @@
   <div class="body">
     <div class="hours" aria-hidden="true">
       {#each hours as hour, index (index)}
-        <span style:top={`${(index + 1) * HOUR}px`}>{hour}</span>
+        <span style:top={down((index + 1) * 60)}>{hour}</span>
       {/each}
     </div>
     <!-- "New event" does the same for the keyboard. -->
@@ -248,14 +260,14 @@
       oncontextmenu={onplacemenu}
     >
       {#each days as day, index (day.getTime())}
-        <div class={['column', { today: sameDay(day, calendar.now) }]}><div class="events">
+        <div class={['column', { today: sameDay(day, calendar.now) }]} data-day={toIso(day)}><div class="events">
           {#each columns[index] ?? [] as { item, column, columns: shared } (item.task ? `task ${item.task.id}` : item.event.id)}
             {#if item.task}
               <!-- The chip has buttons of its own. -->
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div
                 class="task"
-                style:top={`${(item.start / 60) * HOUR}px`}
+                style:top={down(item.start)}
                 style:left={`${(column / shared) * 100}%`}
                 style:width={`${100 / shared}%`}
                 onpointerdown={(pointer) => pointer.stopPropagation()}
@@ -265,12 +277,13 @@
             {:else}
             {const { event } = $derived(item)}
             {const minutes = $derived(item.end - item.start)}
+            {const height = $derived((minutes / 60) * hour)}
             <button
               type="button"
-              class={['event', { low: minutes < 75, short: minutes < 50, past: isPast(event), dragged: drag?.event.id === event.id }]}
+              class={['event', { low: height < 60, short: height < 40, past: isPast(event), dragged: drag?.event.id === event.id }]}
               style={colorsOf(event)}
-              style:top={`${(item.start / 60) * HOUR}px`}
-              style:height={`${(minutes / 60) * HOUR - 2}px`}
+              style:top={down(item.start)}
+              style:height={`calc(${down(minutes)} - 2px)`}
               style:left={`${(column / shared) * 100}%`}
               style:width={`${100 / shared}%`}
               aria-label={`${event.title}, ${timeText(event, true)}`}
@@ -283,7 +296,7 @@
             >
               <strong>{event.title || t('calendar.noTitle')}</strong>
               <span>{timeText(event)}</span>
-              {#if event.location && minutes >= 90}<span>{event.location}</span>{/if}
+              {#if event.location && height >= 72}<span>{event.location}</span>{/if}
               {#if canEdit(event) && event.id !== null}
                 <i class="edge top" onpointerdown={(pointer) => begin(pointer, 'start', event)}></i>
                 <i class="edge" onpointerdown={(pointer) => begin(pointer, 'end', event)}></i>
@@ -296,12 +309,12 @@
             {const span = $derived(minutesOn(calendar.popover.event.time, day))}
             <div
               class="draft"
-              style:top={`${(span.start / 60) * HOUR}px`}
-              style:height={`${((span.end - span.start) / 60) * HOUR - 2}px`}
+              style:top={down(span.start)}
+              style:height={`calc(${down(span.end - span.start)} - 2px)`}
             ></div>
           {/if}
           {#if sameDay(day, calendar.now)}
-            <div class="now" style:top={`${(nowMinutes / 60) * HOUR}px`}></div>
+            <div class="now" style:top={down(nowMinutes)}></div>
           {/if}
         </div>
       {/each}

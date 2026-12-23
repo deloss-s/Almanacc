@@ -3,7 +3,7 @@
   import { sameDay, toIso } from '../lib/dates'
   import { formats, t } from '../lib/i18n'
   import { tasksOn } from '../tasks/tasks.svelte'
-  import { calendar, calendarOf, eventMenu, isOn, openFrom, timeText } from './calendar.svelte'
+  import { calendar, calendarOf, eventMenu, eventsOn, openFrom, timeText } from './calendar.svelte'
   import TaskChip from './TaskChip.svelte'
 
   let { days }: { days: Date[] } = $props()
@@ -12,7 +12,7 @@
     days
       .map((day) => ({
         day,
-        events: calendar.events.filter((event) => isOn(event, day)),
+        events: eventsOn(day),
         tasks: app.prefs.tasksInCalendar && !calendar.query ? tasksOn(toIso(day)) : [],
       }))
       .filter((group) => group.events.length + group.tasks.length > 0),

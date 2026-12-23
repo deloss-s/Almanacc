@@ -4,6 +4,7 @@
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
+  import { dim, slideAside } from '../lib/motion'
   import Resizer from '../lib/Resizer.svelte'
   import Wordmark from './Wordmark.svelte'
 
@@ -19,8 +20,8 @@
 {#if hasDrawer()}
   {#if app.drawerOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="scrim" onclick={() => (app.drawerOpen = false)}></div>
-    <aside class="drawer" aria-label={label}>
+    <div class="scrim" transition:dim onclick={() => (app.drawerOpen = false)}></div>
+    <aside class="drawer" transition:slideAside aria-label={label}>
       <div class="brand"><Wordmark /></div>
       <div class="scroll">{@render children()}</div>
       <!-- On a wider screen the rail has these. -->
@@ -86,16 +87,9 @@
     border-radius: 0 28px 28px 0;
     background: var(--bg);
     box-shadow: var(--shadow-3);
-    animation: drawer 0.2s var(--ease);
   }
 
   .brand {
     padding: 8px 12px 20px;
-  }
-
-  @keyframes drawer {
-    from {
-      transform: translateX(-100%);
-    }
   }
 </style>

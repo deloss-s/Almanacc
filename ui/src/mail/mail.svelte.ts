@@ -49,6 +49,8 @@ export const mail = $state({
   unread: [] as api.UnreadCount[],
   folders: [] as api.Folder[],
   composer: undefined as api.Draft | undefined,
+  /** The trash is being emptied. Until then it looks empty already. */
+  emptying: false,
 });
 
 export function placeName(mailbox: string): string {
@@ -95,7 +97,7 @@ export async function refresh(more = 0) {
   ]);
   // A slower answer to an older request must not replace a newer one.
   if (current !== request) return;
-  mail.list = list;
+  mail.list = mail.emptying && mail.mailbox === "trash" ? [] : list;
   mail.complete = Boolean(query) || list.length < limit;
   mail.unread = counts;
   mail.folders = folders;
@@ -273,16 +275,19 @@ export async function change(
   silent = false,
 ): Promise<void> {
   if (threads.length === 0) return;
-  await attempt(async () => {
+  const moved = new Set(threads.map(key));
+  const index = mail.list.findIndex((item) => moved.has(key(item)));
+  const saved = await attempt(async () => {
     const states: api.MessageState[] = [];
+    // The list closes the gap at once. Starred mail and search results can stay where they are.
+    if (change.mailbox && !mail.query.trim() && mail.mailbox !== "starred")
+      mail.list = mail.list.filter((item) => !moved.has(key(item)));
     for (const thread of threads) {
       states.push(
         ...(await api.changeThreads([thread], await contextOf(thread), change)),
       );
     }
     if (change.mailbox) {
-      const moved = new Set(threads.map(key));
-      const index = mail.list.findIndex((item) => moved.has(key(item)));
       const wasOpen = mail.open && moved.has(key(mail.open));
       mail.checked = [];
       await refresh();
@@ -321,6 +326,41 @@ export async function change(
       };
     if (!silent) mail.checked = [];
   });
+  // What could not be moved is in the list again.
+  if (!saved && change.mailbox) await attempt(() => refresh());
+}
+
+/** Deletes everything in the trash for good. The list is empty at once. */
+export async function emptyTrash() {
+  const owner = account(mail.accountId ?? 0);
+  if (!owner || mail.mailbox !== "trash") return;
+  mail.list = [];
+  mail.checked = [];
+  mail.open = undefined;
+  mail.emptying = true;
+  showSnackbar({ text: t("trash.emptying") }, 120);
+  try {
+    await api.emptyTrash(owner.id);
+    showSnackbar({ text: t("trash.done") }, 4);
+  } catch (reason) {
+    // Accounts from before the app could delete for good lack a permission.
+    const needsSignIn =
+      owner.kind === "google" && String(reason).includes("permission");
+    showSnackbar(
+      needsSignIn
+        ? {
+            text: t("trash.signIn"),
+            action: {
+              label: t("google.again"),
+              run: () => (app.accountOpen = { account: owner }),
+            },
+          }
+        : { text: t("error.title", { reason: String(reason) }) },
+      20,
+    );
+  }
+  mail.emptying = false;
+  await attempt(() => refresh());
 }
 
 export const toggleStar = (thread: api.Conversation) =>

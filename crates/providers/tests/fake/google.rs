@@ -18,7 +18,7 @@ use tokio::{
 
 pub const ADDRESS: &str = "me@example.com";
 pub const CLIENT: &str = r#"{"installed":{"client_id":"1.apps.googleusercontent.com","client_secret":"made-up","redirect_uris":["http://localhost"]}}"#;
-const MAIL: &str = "https://www.googleapis.com/auth/gmail.modify";
+const MAIL: &str = "https://mail.google.com/";
 const CALENDAR: &str = "https://www.googleapis.com/auth/calendar";
 const TASKS: &str = "https://www.googleapis.com/auth/tasks";
 const CONTACTS: &str = "https://www.googleapis.com/auth/contacts";
@@ -63,6 +63,8 @@ pub struct State {
     pub address: String,
     /// The access was taken back.
     pub revoked: bool,
+    /// The user signed in before the app asked for the right to delete mail for good.
+    pub old_sign_in: bool,
     /// Carries out the next upload or new task but does not answer.
     pub lose_answer: bool,
     /// Closes the connection of so many requests without reading them.
@@ -216,6 +218,18 @@ impl State {
                 Some(letter) => (200, show(id, letter, &request.query["format"])),
                 None => (404, json!({})),
             },
+            ("POST", ["messages", "batchDelete"]) => {
+                if self.old_sign_in {
+                    let details = json!([{ "reason": "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }]);
+                    let error = json!({ "message": "insufficient scopes", "details": details });
+                    return (403, json!({ "error": error }));
+                }
+                let body: Value = serde_json::from_slice(&request.body).unwrap();
+                for id in body["ids"].as_array().unwrap() {
+                    self.drop_letter(id.as_str().unwrap());
+                }
+                (204, Value::Null)
+            }
             ("POST", ["messages", id, "modify"]) => {
                 let body: Value = serde_json::from_slice(&request.body).unwrap();
                 if !self.letters.contains_key(*id) {
@@ -566,6 +580,12 @@ impl State {
         for (field, value) in changes.as_object().unwrap() {
             // The real one replaces whole fields, too.
             person[field] = value.clone();
+            // Google shows the first one by this mark and not by the order.
+            for item in person[field].as_array_mut().into_iter().flatten() {
+                if item["metadata"]["sourcePrimary"] == true {
+                    item["metadata"]["primary"] = json!(true);
+                }
+            }
         }
         person["etag"] = json!(format!("%{at}"));
         person["metadata"]["sources"] =

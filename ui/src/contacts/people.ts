@@ -1,4 +1,5 @@
 import type { Contact } from "../lib/api";
+import { COLORS } from "../lib/colors";
 
 /** The name to show, or whatever else identifies the person. The core has the same rule. */
 export const titleOf = (contact: Contact) =>
@@ -9,6 +10,36 @@ export const titleOf = (contact: Contact) =>
   contact.emails[0]?.value ||
   contact.phones[0]?.value ||
   "";
+
+/** Two letters at most. */
+export function initialsOf(contact: Contact): string {
+  const names = [contact.givenName, contact.familyName].filter(Boolean);
+  const words = names.length > 0 ? names : [titleOf(contact)];
+  // Not `charAt`, which would cut an emoji in two.
+  return words.map((word) => [...word][0]?.toUpperCase() ?? "").join("");
+}
+
+/** A color for a person, the same on every device. */
+export function colorFor(contact: Contact): string {
+  let sum = 0;
+  for (const letter of titleOf(contact))
+    sum = (sum * 31 + (letter.codePointAt(0) ?? 0)) % 1_000_003;
+  return COLORS[sum % COLORS.length] ?? "#546e7a";
+}
+
+/** A list in which one item has another place. */
+export function moved<T>(items: T[], from: number, to: number): T[] {
+  const rest = items.filter((_, index) => index !== from);
+  return [
+    ...rest.slice(0, to),
+    ...items.slice(from, from + 1),
+    ...rest.slice(to),
+  ];
+}
+
+/** The address that calls a number, or writes to it. */
+export const numberLink = (scheme: "tel" | "sms", number: string) =>
+  `${scheme}:${encodeURIComponent(number.replace(/[^\d+*#,;]/g, "")).replace(/%2B/g, "+")}`;
 
 const digits = (text: string) => text.replace(/\D/g, "");
 

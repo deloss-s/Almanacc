@@ -287,7 +287,7 @@
     border-radius: 28px;
     background: var(--surface-raised);
     box-shadow: var(--shadow-3);
-    animation: rise 0.2s var(--ease);
+    animation: rise 0.26s var(--ease);
   }
 
   form.dragging {

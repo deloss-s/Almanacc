@@ -576,6 +576,23 @@ impl MailProvider for ImapMail {
         }
     }
 
+    async fn empty_trash(&self, database: &Database, account_id: i64) -> Result<()> {
+        self.list_folders(database, account_id).await?;
+        let folders = database.remote_folders(account_id)?;
+        let trash = folders.iter().find(|one| one.mailbox == mailbox::TRASH);
+        let Some(trash) = trash else { return Ok(()) };
+        if self.find_uids(&trash.path, "ALL").await?.is_empty() {
+            return Ok(());
+        }
+        let mut borrowed = self.borrow().await?;
+        let result = async {
+            borrowed.connection.select(&trash.path).await?;
+            borrowed.connection.delete_all().await
+        }
+        .await;
+        borrowed.finish(result)
+    }
+
     async fn change_folder(
         &self,
         database: &Database,

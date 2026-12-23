@@ -3,7 +3,7 @@ import { attempt, showSnackbar } from "../lib/app.svelte";
 import type { MenuItem } from "../lib/Menu.svelte";
 import { chooseFiles, exportFile, importFiles } from "../lib/files";
 import { t } from "../lib/i18n";
-import { byLetter, matches } from "./people";
+import { byLetter, matches, moved } from "./people";
 
 export const contacts = $state({
   lists: [] as api.ContactList[],
@@ -86,6 +86,27 @@ export const saveContact = (contact: api.Contact) =>
     await refreshContacts();
     if (contacts.items.some((item) => item.id === id)) contacts.open = id;
   });
+
+/** Moves a number or an address of a contact. The first one is the main one, for the server too. */
+export async function reorder(
+  contact: api.Contact,
+  kind: "phones" | "emails",
+  from: number,
+  to: number,
+) {
+  const changed = {
+    ...$state.snapshot(contact),
+    [kind]: moved($state.snapshot(contact)[kind], from, to),
+  };
+  contacts.items = contacts.items.map((item) =>
+    item.id === contact.id ? changed : item,
+  );
+  const saved = await attempt(() => api.saveContact(changed));
+  await attempt(refreshContacts);
+  const first = changed[kind][0]?.value;
+  if (saved && first && (from === 0 || to === 0))
+    showSnackbar({ text: t("contacts.nowMain", { value: first }) }, 3);
+}
 
 export async function removeContact(contact: api.Contact) {
   const { id } = contact;

@@ -489,6 +489,18 @@ impl Database {
             .ok_or(Error::NotFound)
     }
 
+    /// Forgets what the server has just deleted from the trash. What was put there in the meantime
+    /// still has to be moved on the server, so it stays.
+    pub fn empty_trash(&self, account_id: i64) -> Result<()> {
+        self.lock().execute(
+            "DELETE FROM messages WHERE account_id = ?1 AND mailbox = 'trash'
+             AND NOT EXISTS (SELECT 1 FROM outbox o
+                             WHERE o.message = messages.id AND o.kind = 'move')",
+            [account_id],
+        )?;
+        Ok(())
+    }
+
     pub fn delete_draft(&self, id: i64, now: Timestamp) -> Result<()> {
         let mut guard = self.lock();
         let transaction = guard.transaction()?;

@@ -21,6 +21,7 @@ fn main() {
         "search_messages",
         "search_servers",
         "change_folder",
+        "empty_trash",
         "change_calendar",
         "export_calendar",
         "export_settings",

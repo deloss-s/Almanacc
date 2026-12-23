@@ -394,6 +394,9 @@ export type FolderChange =
   | { kind: "create"; name: string }
   | { kind: "rename"; name: string; to: string }
   | { kind: "delete"; name: string };
+/** Deletes the mail in the trash of an account for good. */
+export const emptyTrash = (accountId: number) =>
+  invoke("empty_trash", { accountId });
 export const changeFolder = (accountId: number, change: FolderChange) =>
   invoke("change_folder", { accountId, change });
 export const fetchMessage = (id: number) => invoke("fetch_message", { id });

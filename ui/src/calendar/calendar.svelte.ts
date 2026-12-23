@@ -67,19 +67,35 @@ export const calendarView = (): CalendarView =>
 export function visibleDays(): Date[] {
   if (calendar.query.trim())
     return days(addDays(startOfDay(calendar.now), -365), 730);
+  return daysFrom(calendar.date);
+}
+
+/** The days of the page with this date. */
+function daysFrom(date: Date): Date[] {
   switch (calendarView()) {
     case "day":
-      return [calendar.date];
+      return [date];
     case "week":
-      return days(startOfWeek(calendar.date, weekStart), 7);
+      return days(startOfWeek(date, weekStart), 7);
     case "threeDays":
-      return days(calendar.date, 3);
+      return days(date, 3);
     case "month":
-      return monthDays(calendar.date, weekStart);
+      return monthDays(date, weekStart);
     case "agenda":
-      return days(calendar.date, AGENDA_DAYS);
+      return days(date, AGENDA_DAYS);
   }
 }
+
+/** The page on the screen and its neighbours, which wait at the sides. */
+export const pages = () =>
+  ([-1, 0, 1] as const).map((place) => {
+    const shown = daysFrom(place ? shifted(place) : calendar.date);
+    return {
+      place,
+      days: shown,
+      key: `${calendarView()} ${toIso(shown[0] ?? calendar.date)}`,
+    };
+  });
 
 export function title(): string {
   if (calendar.query.trim()) return t("mail.results");
@@ -91,7 +107,9 @@ let request = 0;
 
 export async function refreshCalendar() {
   const current = ++request;
-  const shown = visibleDays();
+  const shown = calendar.query.trim()
+    ? visibleDays()
+    : pages().flatMap((page) => page.days);
   const from = shown[0] ?? calendar.date;
   const to = addDays(shown.at(-1) ?? from, 1);
   const [calendars, events] = await Promise.all([
@@ -108,13 +126,28 @@ export async function refreshCalendar() {
   );
 }
 
-export function move(direction: 1 | -1) {
+function shifted(direction: 1 | -1): Date {
   const view = calendarView();
   const steps = { day: 1, threeDays: 3, week: 7, agenda: AGENDA_DAYS };
-  calendar.date =
-    view === "month"
-      ? addMonths(calendar.date, direction)
-      : addDays(calendar.date, steps[view] * direction);
+  return view === "month"
+    ? addMonths(calendar.date, direction)
+    : addDays(calendar.date, steps[view] * direction);
+}
+
+export const move = (direction: 1 | -1) =>
+  void (calendar.date = shifted(direction));
+
+/** Shows fewer days (1) or more (-1), around `day`. Returns false at the end. */
+export function stepView(direction: 1 | -1, day: string | undefined): boolean {
+  const views: CalendarView[] = app.narrow
+    ? ["month", "week", "threeDays", "day"]
+    : ["month", "week", "day"];
+  const index = views.indexOf(calendarView());
+  const next = index < 0 ? undefined : views[index + direction];
+  if (!next) return false;
+  if (day && direction > 0) calendar.date = fromIso(day);
+  app.prefs.calendarView = next;
+  return true;
 }
 
 export const goToday = () => (calendar.date = startOfDay(new Date()));
@@ -142,6 +175,32 @@ export function isOn(event: api.CalendarEvent, day: Date): boolean {
     startsAt < toSeconds(addDays(day, 1)) && (endsAt > from || startsAt >= from)
   );
 }
+
+/** The events by day. Months and their neighbours have many cells, and each asks for its own. */
+const byDay = $derived.by(() => {
+  const found = new Map<string, api.CalendarEvent[]>();
+  const shown = calendar.query.trim()
+    ? visibleDays()
+    : pages().flatMap((page) => page.days);
+  const [first, last] = [shown[0], shown.at(-1)];
+  if (!first || !last) return found;
+  for (const event of calendar.events) {
+    const begin =
+      event.time.kind === "allDay"
+        ? fromIso(event.time.startDate)
+        : startOfDay(fromSeconds(event.time.startsAt));
+    let day = begin < first ? first : begin;
+    for (; day <= last && isOn(event, day); day = addDays(day, 1)) {
+      const iso = toIso(day);
+      const others = found.get(iso);
+      if (others) others.push(event);
+      else found.set(iso, [event]);
+    }
+  }
+  return found;
+});
+
+export const eventsOn = (day: Date) => byDay.get(toIso(day)) ?? [];
 
 /** The part of a timed event on a day, in minutes. */
 export function minutesOn(

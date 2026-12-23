@@ -4,12 +4,14 @@
   import Dialog from '../lib/Dialog.svelte'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
+  import Sortable from '../lib/Sortable.svelte'
+  import Avatar from './Avatar.svelte'
   import { t } from '../lib/i18n'
   import DatePicker from '../lib/DatePicker.svelte'
   import { birthdayText } from './birthday'
   import { contacts, removeContact, saveContact } from './contacts.svelte'
   import { labelName, LABELS } from './labels'
-  import { titleOf } from './people'
+  import { colorFor, moved, titleOf } from './people'
 
   let { contact }: { contact: Contact } = $props()
 
@@ -54,8 +56,13 @@
   kinds: readonly string[],
 )}
   <fieldset>
-    <legend>{title}</legend>
-    {#each items as item, index (item)}
+    <legend><Icon name={type === 'tel' ? 'phone' : 'mail'} size={18} />{title}</legend>
+    <Sortable
+      {items}
+      name={(item) => item.value || title}
+      onmove={(from, to) => items.splice(0, items.length, ...moved(items, from, to))}
+    >
+      {#snippet row(item, index)}
       <div class="detail">
         <input
           {type}
@@ -74,7 +81,8 @@
           onclick={() => items.splice(index, 1)}
         />
       </div>
-    {/each}
+      {/snippet}
+    </Sortable>
     <button
       type="button"
       class="button text"
@@ -88,12 +96,19 @@
   <!-- Servers have addresses of many forms, so the browser does not judge them. -->
   <form
     novalidate
+    style:--person={colorFor(contact)}
     onsubmit={(event) => {
       event.preventDefault()
       if (!isEmpty) void saveContact(contact)
     }}
   >
-    <h2>{label}</h2>
+    <header>
+      <Avatar {contact} size={64} />
+      <div>
+        <h2>{label}</h2>
+        <p>{titleOf(contact)}</p>
+      </div>
+    </header>
     <div class="columns">
       <label class="field">
         {t('contacts.givenName')}
@@ -160,7 +175,7 @@
       'other',
     ])}
     <fieldset>
-      <legend>{t('contacts.addresses')}</legend>
+      <legend><Icon name="place" size={18} />{t('contacts.addresses')}</legend>
       {#each contact.addresses as item, index (item)}
         <div class="address">
           <input type="text" placeholder={t('contacts.street')} aria-label={t('contacts.street')} maxlength="500" bind:value={item.street} />
@@ -211,7 +226,7 @@
     {#if main}
       {#if lists.length > 1}
         <fieldset>
-          <legend>{t('contacts.labels')}</legend>
+          <legend><Icon name="people" size={18} />{t('contacts.labels')}</legend>
           <div class="labels">
             {#each lists.filter((list) => !list.isMain) as list (list.id)}
               <label>
@@ -260,8 +275,32 @@
     gap: 16px;
   }
 
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: -20px -20px 0;
+    padding: 20px;
+    background: linear-gradient(
+      120deg,
+      color-mix(in srgb, var(--person) 26%, var(--surface-raised)),
+      color-mix(in srgb, var(--person) 6%, var(--surface-raised))
+    );
+  }
+
+  header > div {
+    min-width: 0;
+  }
+
   h2 {
     font-size: 22px;
+  }
+
+  p {
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* The date would be wider than its column on a phone. */
@@ -291,14 +330,24 @@
     gap: 8px;
     min-width: 0;
     margin: 0;
-    padding: 0;
+    padding: 12px;
     border: 0;
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--text) 4%, transparent);
   }
 
   legend {
-    padding: 0 0 4px;
-    color: var(--text-2);
-    font-size: 12px;
+    display: flex;
+    float: left;
+    align-items: center;
+    gap: 8px;
+    color: color-mix(in srgb, var(--person) 55%, var(--text));
+    font-weight: 650;
+    font-size: 13px;
+  }
+
+  .detail {
+    padding: 4px 0;
   }
 
   .detail,

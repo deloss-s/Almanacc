@@ -19,7 +19,8 @@ use super::{
     api::{self, http},
 };
 
-const MAIL: &str = "https://www.googleapis.com/auth/gmail.modify";
+/// All of the mail. Only this one lets the app empty the trash.
+const MAIL: &str = "https://mail.google.com/";
 const CALENDAR: &str = "https://www.googleapis.com/auth/calendar";
 const TASKS: &str = "https://www.googleapis.com/auth/tasks";
 const CONTACTS: &str = "https://www.googleapis.com/auth/contacts";
