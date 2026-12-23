@@ -214,6 +214,10 @@ impl Hub {
         self.workers().insert(account.id, Worker { context, tasks });
     }
 
+    pub fn profile(&self) -> &Profile {
+        &self.profile
+    }
+
     /// The data that is in use now.
     pub fn store(&self) -> Result<&Arc<Store>> {
         self.profile.active()

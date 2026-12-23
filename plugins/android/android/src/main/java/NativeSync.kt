@@ -27,6 +27,10 @@ internal object NativeSync {
         dataDirectory: String, from: Long, to: Long, fromDate: String, toDate: String,
     ): String
 
+    /** What to remind of now, and when the next one comes, as JSON. */
+    @JvmStatic
+    external fun readReminders(dataDirectory: String): String
+
     @JvmStatic
     external fun completeTask(dataDirectory: String, id: Long, completed: Boolean)
 

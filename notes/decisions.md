@@ -355,3 +355,29 @@ fingers for itself only while a message is open, because its frame has no script
 The list shows it, and its order can be changed by dragging. Google does not promise to keep an order, but it keeps a
 primary number and a primary address. The app writes the first one there and reads it back as the first. The order of the
 others is sent too, but Google may change it. In a vCard the `PREF` mark moves with the first one.
+
+## 61. Addresses in events are links
+
+The place, the description and the title of an event, and the notes of a task in the calendar, show addresses as links.
+The system opens them in the app that it has for them, or in the browser. An invitation can come from anybody, so only
+web, mail and phone addresses and a few meeting apps work; the list is in `links.ts` and `app.rs`. Google's descriptions
+are HTML: the app writes the address of a link after its words, because it shows them as plain text. The script of the
+opener plugin is off, because it stopped every click on a link in the window. macOS and Android ask about a clicked link
+as a navigation, and Windows as a new window, so both places open links.
+
+## 62. Reminders ring on Android
+
+`reminders.rs` decides what is due and when the next one comes; `Reminders.kt` shows it and sets one exact alarm for the
+next. It looks again after each change, sync, restart, app update and clock change. What was shown is remembered by its
+key until it is over, so nothing rings twice, and a phone that was off catches up. Several reminders of one event share
+a notification: the later one takes the place of the earlier one and rings again. `USE_EXACT_ALARM` is meant for
+calendars and needs no question. Computers do not ring yet.
+
+An event has a list of reminders in minutes before the start, at most five because of Google. For whole days they count
+from midnight. 0 means the morning of the day, at the time in the settings. CalDAV gets `PT9H` for it, as phones write
+it. Google's API knows no time after midnight, so its own apps ring at midnight. Google does not tell either what whole
+days ring with when they use the default of the calendar; the app rings in the morning if the calendar reminds at all.
+Reminders by mail stay as they are on the server.
+
+The reminders for new events are a setting of the app, not of the calendar on the server. Events from elsewhere without
+reminders stay silent.

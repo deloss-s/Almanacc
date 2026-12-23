@@ -9,6 +9,7 @@ pub mod imap;
 pub mod local;
 pub mod news;
 pub mod profile;
+pub mod reminders;
 pub mod secrets;
 mod smtp;
 mod tls;

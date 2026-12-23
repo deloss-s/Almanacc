@@ -6,11 +6,10 @@
   import Dialog from '../lib/Dialog.svelte'
   import { t } from '../lib/i18n'
   import TimePicker from '../lib/TimePicker.svelte'
-  import { calendar, edit, remove, save } from './calendar.svelte'
+  import { calendar, defaultReminders, edit, remove, save } from './calendar.svelte'
+  import ReminderList from './ReminderList.svelte'
 
   let { event }: { event: CalendarEvent } = $props()
-
-  const REMINDERS = [0, 5, 10, 30, 60, 1440]
 
   // The form edits a copy, which starts from the event once.
   // svelte-ignore state_referenced_locally
@@ -25,6 +24,15 @@
   })
 
   let allDay = $state(time.kind === 'allDay')
+
+  /** Minutes mean something else for whole days, so each kind has its own. */
+  // svelte-ignore state_referenced_locally
+  const wanted = event.id === null || event.reminders.length > 0
+  // svelte-ignore state_referenced_locally
+  let reminders = $state({
+    timed: time.kind === 'timed' ? event.reminders : wanted ? defaultReminders(false) : [],
+    day: time.kind === 'allDay' ? event.reminders : wanted ? defaultReminders(true) : [],
+  })
   let startDate = $state(time.kind === 'allDay' ? time.startDate : toIso(from))
   let endDate = $state(time.kind === 'allDay' ? time.endDate : toIso(to))
   let startTime = $state(toClock(from))
@@ -50,6 +58,7 @@
     if (!complete || reversed) return
     void save({
       ...event,
+      reminders: allDay ? reminders.day : reminders.timed,
       time: allDay
         ? { kind: 'allDay', startDate, endDate }
         : {
@@ -102,7 +111,7 @@
       {/if}
     </div>
     {#if complete && reversed}<p class="error" role="alert">{t('calendar.reversed')}</p>{/if}
-    <div class="pair">
+    <div>
       <label class="field">
         {t('calendar.calendar')}
         <select bind:value={event.calendarId}>
@@ -111,15 +120,14 @@
           {/each}
         </select>
       </label>
-      <label class="field">
-        {t('calendar.reminder')}
-        <select bind:value={event.reminderMinutes}>
-          <option value={null}>{t('calendar.noReminder')}</option>
-          {#each REMINDERS as minutes (minutes)}
-            <option value={minutes}>{t('calendar.minutesBefore', { count: minutes })}</option>
-          {/each}
-        </select>
-      </label>
+    </div>
+    <div class="field">
+      <span>{t('reminder.title')}</span>
+      <ReminderList
+        isDay={allDay}
+        reminders={allDay ? reminders.day : reminders.timed}
+        onchange={(changed) => (reminders[allDay ? 'day' : 'timed'] = changed)}
+      />
     </div>
     <label class="field">
       {t('calendar.location')}<input type="text" bind:value={event.location} />

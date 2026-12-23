@@ -15,9 +15,11 @@ use almanacc_providers::{
     hub::{Event, Hub},
     news,
     profile::Profile,
+    reminders,
     secrets::Secrets,
     widgets,
 };
+use chrono::Local;
 use jni::{
     Env, EnvUnowned, JavaVM,
     errors::ThrowRuntimeExAndDefault,
@@ -95,6 +97,9 @@ fn call(
 
 /// Shows new mail in the notifications of the phone, whether there is a window or not.
 pub fn notify(profile: &Profile, event: &Event) {
+    if matches!(event, Event::CalendarChanged | Event::TasksChanged) {
+        plans_changed();
+    }
     let Event::NewMail { messages } = event else {
         return;
     };
@@ -105,6 +110,13 @@ pub fn notify(profile: &Profile, event: &Event) {
     let json = serde_json::to_string(&news).expect("news are plain values");
     if let Err(error) = call(&NOTIFIER, jni_str!("announce"), &[&json]) {
         eprintln!("a notification could not be shown: {error}");
+    }
+}
+
+/// Lets `Reminders.kt` look again at what is due.
+pub fn plans_changed() {
+    if let Err(error) = call(&NOTIFIER, jni_str!("plansChanged"), &[""]) {
+        eprintln!("reminders could not be set: {error}");
     }
 }
 
@@ -201,6 +213,28 @@ pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_r
             let ui_started = UI_STARTED.load(Ordering::Relaxed);
             Ok(hub.sync_once(SyncTrigger::Background, ui_started).await?)
         })
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+/// What to remind of now, and when the next one comes, as JSON.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_readReminders<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    data_directory: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> std::result::Result<JString<'local>, SyncError> {
+        let directory = data_directory.try_to_string(env)?;
+        let now = Local::now();
+        let found = match WINDOW.get() {
+            Some(hub) => reminders::at(hub.profile(), &now)?,
+            None => reminders::at(&Profile::open(Path::new(&directory))?, &now)?,
+        };
+        let json = serde_json::to_string(&found).expect("plain values");
+        Ok(JString::new(env, json)?)
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }

@@ -11,7 +11,7 @@ use std::{
 
 use almanacc_core::{
     Error, Result, mime,
-    model::{Event, EventTime},
+    model::{Event, EventTime, reminders},
     provider::{CalendarProvider, Pushed},
     storage::{Database, EventChange, Imported, NewCalendar, RemoteCalendar, RemoteEvent},
     sync::now,
@@ -37,6 +37,8 @@ const DAYS_AHEAD: i64 = 730;
 /// After this time everything is compared again, which also moves the kept part along.
 const COMPARE_AFTER: i64 = 14 * 24 * 3600;
 const COLOR: &str = "#0b57d0";
+/// Google allows no more for one event. The UI has the same limit.
+const MOST_REMINDERS: usize = 5;
 
 pub struct GoogleCalendar {
     api: Arc<Api>,
@@ -91,7 +93,7 @@ impl GoogleCalendar {
         &self,
         database: &Database,
         mut calendar: RemoteCalendar,
-        reminder: Option<i64>,
+        reminders: &Defaults,
     ) -> Result<bool> {
         let now = now();
         let is_recent = calendar
@@ -129,7 +131,7 @@ impl GoogleCalendar {
                 answer => answer?,
             };
             for item in list(&answer["items"]) {
-                match read_event(item, calendar.id, reminder) {
+                match read_event(item, calendar.id, reminders) {
                     Some(event) => events.push(event),
                     None => removed.push(text(&item["id"])),
                 }
@@ -297,7 +299,7 @@ impl GoogleCalendar {
     /// The server's version of an event, if somebody has changed anything that the app knows.
     fn is_conflict(&self, change: &EventChange, item: &Value) -> Option<RemoteEvent> {
         let base = change.base.as_ref()?;
-        let server = read_event(item, base.calendar_id, base.reminder_minutes)?;
+        let server = read_event(item, base.calendar_id, &Defaults::same(&base.reminders))?;
         let same = Event {
             id: base.id,
             ..server.event.clone()
@@ -349,9 +351,9 @@ impl GoogleCalendar {
         let guests = [base.guests.as_str(), event.guests.as_str()];
         let mut etag = change.etag.clone();
         let mut calendar = change.base_calendar.as_str();
-        // The list of guests replaces the old one, so what is known about them has to be kept.
+        // These lists replace the old ones, so what else is known about them has to be kept.
         let mut current = Value::Null;
-        if base.guests != event.guests {
+        if base.guests != event.guests || base.reminders != event.reminders {
             current = match self.fetch(calendar, change).await? {
                 Some(item) => item,
                 None => return Ok(Pushed::Conflict(None)),
@@ -419,11 +421,12 @@ impl CalendarProvider for GoogleCalendar {
         let mut changed = database.set_remote_calendars(account_id, &list)?;
         let mut first_error = None;
         for calendar in database.remote_calendars(account_id)? {
-            let reminder = found
+            let reminders = found
                 .iter()
                 .find(|found| found.calendar.remote_id == calendar.remote_id)
-                .and_then(|found| found.reminder);
-            match self.sync_events(database, calendar, reminder).await {
+                .map(|found| found.reminders.clone())
+                .unwrap_or_default();
+            match self.sync_events(database, calendar, &reminders).await {
                 Ok(any) => changed |= any,
                 // Google lists some public calendars that do not exist any more.
                 Err(Error::NotFound) => {}
@@ -525,9 +528,9 @@ impl CalendarProvider for GoogleCalendar {
             .api
             .call(Request::get(self.entry_url(remote_id)))
             .await?;
-        let reminder = first_reminder(&entry["defaultReminders"]);
+        let reminders = Defaults::read(&entry["defaultReminders"]);
         let items = self.everything(remote_id).await?;
-        Ok(export::file(name, components(&items, reminder)?))
+        Ok(export::file(name, components(&items, &reminders)?))
     }
 
     async fn import_calendar(&self, remote_id: &str, text: &str) -> Result<Imported> {
@@ -554,10 +557,10 @@ impl CalendarProvider for GoogleCalendar {
 }
 
 /// Google's events in the words of iCalendar.
-fn components(items: &[Value], reminder: Option<i64>) -> Result<Vec<Component>> {
+fn components(items: &[Value], reminders: &Defaults) -> Result<Vec<Component>> {
     let mut found = Vec::new();
     for item in items {
-        let Some(event) = read_event(item, 0, reminder) else {
+        let Some(event) = read_event(item, 0, reminders) else {
             continue;
         };
         let id = &event.remote_id;
@@ -664,7 +667,7 @@ fn copy(root: &Component, component: &Component) -> Result<Option<Map<String, Va
         event.description += &format!("{space}Guests: {guests}");
     }
     // Google allows no more than four weeks.
-    event.reminder_minutes = event.reminder_minutes.map(|minutes| minutes.min(40_320));
+    event.reminders = reminders(event.reminders.iter().map(|minutes| *minutes.min(&40_320)));
     let mut body = differences(None, &event, &Value::Null);
     if matches!(event.time, EventTime::Timed { .. }) {
         let zone = ics::zone_of(root, component).ok_or_else(unknown_zone)?;
@@ -735,7 +738,7 @@ struct Found {
     calendar: NewCalendar,
     is_primary: bool,
     /// Minutes before an event, unless the event says otherwise.
-    reminder: Option<i64>,
+    reminders: Defaults,
 }
 
 impl Found {
@@ -758,7 +761,7 @@ impl Found {
                 read_only: role != "owner" && role != "writer",
             },
             is_primary: item["primary"] == true,
-            reminder: first_reminder(&item["defaultReminders"]),
+            reminders: Defaults::read(&item["defaultReminders"]),
         }
     }
 }
@@ -766,7 +769,7 @@ impl Found {
 fn saved(item: &Value, change: &EventChange) -> Result<Pushed> {
     let event = &change.event;
     // Whether the event uses the reminder of its calendar was not asked, but it did not change it.
-    let read = read_event(item, event.calendar_id, event.reminder_minutes);
+    let read = read_event(item, event.calendar_id, &Defaults::same(&event.reminders));
     Ok(read.map_or(Pushed::Conflict(None), Pushed::Saved))
 }
 
@@ -789,8 +792,38 @@ fn updates(guests: &[&str]) -> &'static str {
     }
 }
 
+/// Writes the address of a link after its words, because the app shows descriptions as plain text.
+fn with_addresses(html: &str) -> String {
+    // Same length as the original, so that positions fit both.
+    let lower = html.to_ascii_lowercase();
+    let mut result = String::with_capacity(html.len());
+    let mut done = 0;
+    while let Some(start) = lower[done..].find("<a ").map(|at| done + at) {
+        let Some(opened) = lower[start..].find('>').map(|at| start + at + 1) else {
+            break;
+        };
+        let Some(end) = lower[opened..].find("</a>").map(|at| opened + at) else {
+            break;
+        };
+        result.push_str(&html[done..end]);
+        done = end;
+        let address = lower[start..opened].find("href=").and_then(|at| {
+            let value = &html[start + at + 5..opened - 1];
+            let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+            value[1..].split(quote).next()
+        });
+        if let Some(address) = address.filter(|address| !address.is_empty())
+            && !html[opened..end].contains(address.trim_end_matches('/'))
+        {
+            result.push_str(&format!(" ({address})"));
+        }
+    }
+    result.push_str(&html[done..]);
+    result
+}
+
 /// Returns `None` for events that are deleted or not worth showing.
-fn read_event(item: &Value, calendar_id: i64, reminder: Option<i64>) -> Option<RemoteEvent> {
+fn read_event(item: &Value, calendar_id: i64, defaults: &Defaults) -> Option<RemoteEvent> {
     // Google lists the place of work of every day as an event.
     if item["status"] == "cancelled" || item["eventType"] == "workingLocation" {
         return None;
@@ -826,7 +859,8 @@ fn read_event(item: &Value, calendar_id: i64, reminder: Option<i64>) -> Option<R
         .map(|guest| text(&guest["email"]))
         .filter(|address| !address.is_empty())
         .collect();
-    let reminders = &item["reminders"];
+    let own = &item["reminders"];
+    let is_day = matches!(time, EventTime::AllDay { .. });
     Some(RemoteEvent {
         remote_id: text(&item["id"]),
         etag: text(&item["etag"]),
@@ -838,29 +872,56 @@ fn read_event(item: &Value, calendar_id: i64, reminder: Option<i64>) -> Option<R
             location: text(&item["location"]),
             // Google's own pages write simple HTML here.
             description: if description.contains("</") || description.contains("<br") {
-                mime::plain_lines(&description).trim().to_owned()
+                mime::plain_lines(&with_addresses(&description))
+                    .trim()
+                    .to_owned()
             } else {
                 description
             },
             guests: guests.join(", "),
-            reminder_minutes: if reminders["useDefault"] == true {
-                reminder
+            reminders: if own["useDefault"] != true {
+                minutes_of(&own["overrides"])
+            } else if is_day {
+                defaults.days.clone()
             } else {
-                first_reminder(&reminders["overrides"])
+                defaults.timed.clone()
             },
         },
     })
 }
 
-fn first_reminder(list_of_reminders: &Value) -> Option<i64> {
-    list(list_of_reminders)
-        .filter(|reminder| reminder["method"] == "popup")
-        .filter_map(|reminder| reminder["minutes"].as_i64())
-        .max()
+/// The reminders of events that have none of their own.
+#[derive(Debug, Clone, Default)]
+struct Defaults {
+    timed: Vec<i64>,
+    days: Vec<i64>,
+}
+
+impl Defaults {
+    /// Google does not tell what whole days have. Those of a calendar that reminds at all ring on
+    /// their day.
+    fn read(item: &Value) -> Self {
+        let timed = minutes_of(item);
+        let days = if timed.is_empty() { vec![] } else { vec![0] };
+        Self { timed, days }
+    }
+
+    fn same(minutes: &[i64]) -> Self {
+        Self {
+            timed: minutes.to_vec(),
+            days: minutes.to_vec(),
+        }
+    }
+}
+
+/// The app has nothing to do with reminders by mail.
+fn minutes_of(found: &Value) -> Vec<i64> {
+    let shown = list(found).filter(|reminder| reminder["method"] == "popup");
+    reminders(shown.filter_map(|reminder| reminder["minutes"].as_i64()))
 }
 
 /// The fields that the user has changed. Everything else on the server stays as it is. `current` is
-/// what the server has, if the guests are different.
+/// what the server has, if the guests or reminders are different.
 fn differences(base: Option<&Event>, event: &Event, current: &Value) -> Map<String, Value> {
     let mut body = Map::new();
     let differs = |same: fn(&Event, &Event) -> bool| base.is_none_or(|base| !same(base, event));
@@ -913,12 +974,15 @@ fn differences(base: Option<&Event>, event: &Event, current: &Value) -> Map<Stri
             body.insert("attendees".into(), json!(guests));
         }
     }
-    if differs(|a, b| a.reminder_minutes == b.reminder_minutes) {
-        let overrides: Vec<_> = event
-            .reminder_minutes
+    if differs(|a, b| a.reminders == b.reminders) {
+        let shown = event
+            .reminders
             .iter()
-            .map(|minutes| json!({ "method": "popup", "minutes": minutes }))
-            .collect();
+            .map(|minutes| json!({ "method": "popup", "minutes": minutes }));
+        let by_mail = list(&current["reminders"]["overrides"])
+            .filter(|reminder| reminder["method"] == "email")
+            .cloned();
+        let overrides: Vec<_> = by_mail.chain(shown).take(MOST_REMINDERS).collect();
         let reminders = json!({ "useDefault": false, "overrides": overrides });
         body.insert("reminders".into(), reminders);
     }
@@ -933,6 +997,10 @@ fn date_time(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn defaults() -> Defaults {
+        Defaults::read(&json!([{ "method": "popup", "minutes": 30 }]))
+    }
 
     #[test]
     fn a_series_is_exported_with_its_exceptions() {
@@ -950,7 +1018,7 @@ mod tests {
                     "summary": "Late yoga", "originalStartTime": at(4, 9), "start": at(4, 11),
                     "end": at(4, 12) }),
         ];
-        let text = export::file("Mia", components(&items, Some(30)).unwrap());
+        let text = export::file("Mia", components(&items, &defaults()).unwrap());
         assert_eq!(text.matches("UID:a@google.com").count(), 2);
         assert!(text.contains("EXDATE;TZID=Europe/Berlin:20260303T090000"));
         assert!(text.contains("TRIGGER:-PT30M"));
@@ -966,20 +1034,62 @@ mod tests {
     }
 
     #[test]
+    fn an_event_keeps_its_reminders_by_mail() {
+        let item = json!({
+            "id": "a", "etag": "\"1\"", "start": { "dateTime": "2026-03-01T10:00:00Z" },
+            "end": { "dateTime": "2026-03-01T11:00:00Z" },
+            "reminders": { "useDefault": false, "overrides": [
+                { "method": "popup", "minutes": 60 }, { "method": "email", "minutes": 5 },
+                { "method": "popup", "minutes": 10 },
+            ] },
+        });
+        let base = read_event(&item, 7, &Defaults::default()).unwrap().event;
+        assert_eq!(base.reminders, [10, 60]);
+        let event = Event {
+            reminders: vec![30],
+            ..base.clone()
+        };
+        let body = differences(Some(&base), &event, &item);
+        let expected = json!({ "useDefault": false, "overrides": [
+            { "method": "email", "minutes": 5 }, { "method": "popup", "minutes": 30 },
+        ] });
+        assert_eq!(body["reminders"], expected);
+    }
+
+    #[test]
     fn whole_days_end_on_the_last_day_here_and_on_the_next_one_at_google() {
         let item = json!({
             "id": "a", "etag": "\"1\"", "summary": "Trip",
             "start": { "date": "2026-03-01" }, "end": { "date": "2026-03-04" },
             "reminders": { "useDefault": true },
         });
-        let event = read_event(&item, 7, Some(30)).unwrap().event;
+        let event = read_event(&item, 7, &defaults()).unwrap().event;
         let days = EventTime::AllDay {
             start_date: "2026-03-01".into(),
             end_date: "2026-03-03".into(),
         };
-        assert_eq!((&event.time, event.reminder_minutes), (&days, Some(30)));
+        assert_eq!((&event.time, event.reminders.as_slice()), (&days, &[0][..]));
         let body = differences(None, &event, &Value::Null);
         assert_eq!(body["end"]["date"], "2026-03-04");
+    }
+
+    #[test]
+    fn links_in_a_description_keep_their_address() {
+        for (html, text) in [
+            (
+                r#"<A class="x" HREF="https://example.com/a?b=1&amp;c=2">Приём</A> now"#,
+                "Приём (https://example.com/a?b=1&amp;c=2) now",
+            ),
+            (
+                r#"<a href='https://example.com/a'>https://example.com/a</a><br>"#,
+                "<a href='https://example.com/a'>https://example.com/a</a><br>",
+            ),
+            ("<a name=x>Here</a>", "<a name=x>Here</a>"),
+            ("<abbr>A</abbr> <a href=", "<abbr>A</abbr> <a href="),
+        ] {
+            let shown = |html: &str| mime::plain_lines(html).trim().to_owned();
+            assert_eq!(shown(&with_addresses(html)), shown(text), "{html}");
+        }
     }
 
     #[test]
@@ -990,7 +1100,7 @@ mod tests {
             "end": { "dateTime": "2026-03-01T13:00:00+01:00", "timeZone": "Europe/Berlin" },
             "attendees": [{ "email": "Anna@example.com", "responseStatus": "accepted" }],
         });
-        let base = read_event(&item, 7, None).unwrap().event;
+        let base = read_event(&item, 7, &Defaults::default()).unwrap().event;
         assert_eq!(base.description, "Menu\nSoup");
         assert!(differences(Some(&base), &base, &item).is_empty());
         let mut event = base.clone();

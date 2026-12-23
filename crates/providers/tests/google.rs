@@ -185,7 +185,7 @@ fn appointment(calendar_id: i64, title: &str) -> Appointment {
         location: String::new(),
         description: String::new(),
         guests: String::new(),
-        reminder_minutes: Some(10),
+        reminders: vec![10],
     }
 }
 
@@ -514,7 +514,7 @@ async fn events_go_both_ways() {
     // A new event, an edited one, and one that moves to another calendar.
     let new = app.save(&appointment(app.calendar("Mia").id, "Dentist"));
     let mut event = app.all_events().remove(1);
-    assert_eq!(event.reminder_minutes, Some(30));
+    assert_eq!(event.reminders, [30]);
     event.title = "Late lunch".into();
     event.guests += ", ben@example.com";
     event.calendar_id = app.calendar("Work").id;

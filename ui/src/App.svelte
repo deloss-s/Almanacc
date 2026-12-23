@@ -7,7 +7,7 @@
   import ContactEditor from './contacts/ContactEditor.svelte'
   import ContactsSection from './contacts/ContactsSection.svelte'
   import * as api from './lib/api'
-  import { app, attempt, currentSection, loadApp, mailAccounts, onHubEvent, openSection, reload, sections, type CalendarView } from './lib/app.svelte'
+  import { app, attempt, currentSection, loadApp, onHubEvent, openSection, reload, sections, type CalendarView } from './lib/app.svelte'
   import { t } from './lib/i18n'
   import { threadActions } from './mail/actions'
   import Composer from './mail/Composer.svelte'
@@ -85,8 +85,8 @@
     })
   })
 
-  // On Android, new mail can be shown only if the user allows it. The app asks once.
-  const wantsNews = $derived(ready && app.info?.desktop === false && mailAccounts().length > 0)
+  // On Android, new mail and reminders can be shown only if the user allows it. The app asks once.
+  const wantsNews = $derived(ready && app.info?.desktop === false && app.accounts.length > 0)
   $effect(() => {
     if (wantsNews) void attempt(() => api.backgroundAccess('once'))
   })

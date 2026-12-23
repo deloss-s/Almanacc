@@ -354,7 +354,7 @@ async fn events_go_both_ways_without_losses() {
     // Only what was changed is different on the server.
     let mut event = app.event("Lunch");
     event.title = "Late lunch".into();
-    event.reminder_minutes = Some(10);
+    event.reminders = vec![10];
     app.save(&event).await;
     let there = other.all("/me/a/").await;
     for line in [
@@ -398,7 +398,7 @@ async fn events_go_both_ways_without_losses() {
         location: "Mitte, Berlin".into(),
         description: "Zeile 1\nZeile 2".into(),
         guests: "Ben <ben@example.com>".into(),
-        reminder_minutes: None,
+        reminders: Vec::new(),
     };
     app.save(&new).await;
     app.sync().await;

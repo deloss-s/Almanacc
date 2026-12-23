@@ -136,6 +136,12 @@ pub fn watch(watcher: State<'_, Watcher>, channel: Channel<HubEvent>) {
     }
 }
 
+/// Reminders of Android have to fit what the user has just changed.
+fn plans_changed() {
+    #[cfg(target_os = "android")]
+    crate::android::plans_changed();
+}
+
 /// Defines commands that pass their arguments to a method of the active database.
 macro_rules! database_commands {
     ($($name:ident($($argument:ident: $kind:ty),*) -> $output:ty = $call:expr;)*) => {
@@ -157,6 +163,7 @@ macro_rules! server_commands {
             let call: fn(&Database, $($kind),*) -> almanacc_core::Result<$output> = $call;
             let output = call(&profile.active()?.database, $($argument),*)?;
             hub.push();
+            plans_changed();
             Ok(output)
         })*
     };
@@ -241,7 +248,9 @@ pub fn app_settings(profile: ProfileState<'_>) -> CommandResult<AppSettings> {
 
 #[tauri::command(async)]
 pub fn set_app_settings(profile: ProfileState<'_>, settings: AppSettings) -> CommandResult<()> {
-    Ok(profile.set_app_settings(&settings)?)
+    profile.set_app_settings(&settings)?;
+    plans_changed();
+    Ok(())
 }
 
 /// What the phone allows for new mail. See `access` of the Android plugin.

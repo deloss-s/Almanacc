@@ -49,4 +49,8 @@
     <string name="mail_delete">Delete</string>
     <string name="mail_read">Mark as read</string>
     <string name="mail_reply">Reply</string>
+    <string name="reminder_channel">Events and tasks</string>
+    <string name="reminder_tomorrow">Tomorrow</string>
+    <string name="reminder_done">Mark as done</string>
+    <string name="reminder_no_title">(no title)</string>
 </resources>

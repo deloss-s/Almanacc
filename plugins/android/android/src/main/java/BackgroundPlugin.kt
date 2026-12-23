@@ -61,12 +61,14 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
         val window = (activity as? LifecycleOwner)?.lifecycle
         MailNotifier.isWatched = window?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
         if (MailNotifier.isWatched) MailNotifier.clear(activity)
+        Reminders.checkSoon(activity)
     }
 
     /** The home screen comes back, perhaps with a widget that shows what was changed here. */
     override fun onStop() {
         MailNotifier.isWatched = false
         Widgets.refreshSoon(activity)
+        Reminders.checkSoon(activity)
     }
 
     /** What the notifications said is on the screen now. */

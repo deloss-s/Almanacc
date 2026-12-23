@@ -115,14 +115,14 @@ the file has everything that the server has, including photos. From Google it ha
 shows. **Import contacts** adds the contacts of a `.vcf` file to a list and skips those that are the same there
 already. The app does not show photos, but they stay on the server. Google accepts imported contacts one after
 another, so a thousand take about a quarter of an hour. You can use the app meanwhile.
-- **On a phone:** swipe a message to the right to archive it, or to the left to delete it. **Settings → Swipes on
+- **On a phone:** swipe a message to the right to archive it, or to the left to delete it. **Settings → Mail → Swipes on
   messages** has other actions for each direction: read or unread, star, spam, move to a folder or nothing.
 - **Menu of an event, a task or a contact:** click it with the right button or with two fingers, or hold it on a
   touch screen, to edit or delete it. Events and tasks can also be duplicated. On an empty place of the calendar the menu creates something new.
 - **Refresh:** the button at the top right of every section asks all accounts for news.
 - **Keyboard:** press `?` to see all shortcuts.
 
-Not there yet: creating repeating events, and reminders that ring. Repeating events from Google appear, but a
+Not there yet: creating repeating events, and reminders that ring on a computer. Repeating events from Google appear, but a
 change applies only to the one date that you edit. Google gives apps only the day of a task, not its
 time, so a time that you set for a Google task stays on that device.
 Subtasks appear as ordinary tasks, and completed tasks disappear from the app after 90 days.
@@ -348,9 +348,19 @@ system decides the exact moment and can wait longer to save battery. If you stop
 New mail appears in the notifications of the phone; tap one to open the message, or use
 **Delete**, **Mark as read** and **Reply** below it. **Delete** moves the message to the trash. Android 13 and later ask
 once whether Almanacc may show them. Because of the 15 minutes, a notification can come later than the
-mail. To keep Android from delaying the checks even more, press **Allow** below **Settings →
-Notifications and background**. Notifications and quiet hours are switched there too, and each account
-has a switch of its own in **Accounts**.
+mail. To keep Android from delaying the checks even more, press **Allow** below **Settings → General →
+Notifications**. Quiet hours are there too. The notifications themselves are switched in **Settings → Mail**, and each
+account has a switch of its own in **Accounts**.
+
+Events and tasks ring to the minute, also when the app is closed and after the phone restarts. Hidden calendars and
+lists stay silent. In quiet hours these notifications come without a sound. Something new in your calendar has to reach
+the phone first, with one of the checks.
+
+- **An event** can have up to five notifications. Add and remove them on its card: click the event.
+- **New events** begin with the ones that you choose in **Settings → Calendar & tasks**, separately for whole days.
+  Events that exist already keep theirs.
+- **A task** rings at its time, or earlier if you want that. Whole days and tasks without a time ring at 9:00; you can
+  change this too. **Mark as done** in the notification completes the task.
 
 ## 9. Where data is stored
 
@@ -375,7 +385,7 @@ has a switch of its own in **Accounts**.
 
 ### Move to another device
 
-1. Open **Settings → Move to another device → Export** and choose a password for the file. The app saves
+1. Open **Settings → General → Move to another device → Export** and choose a password for the file. The app saves
    `almanacc-settings.json` where you choose.
 2. Copy the file to the other device. There choose **Import** in the same place, or **Import settings and accounts
    from another device** on the first screen, and enter the password.
@@ -400,7 +410,7 @@ delete the app and the folder above. On Android, uninstalling is enough.
 | macOS asks for access to the keychain after an update | The app is not signed by a registered developer, so every new build looks like another app. Allow it, or remove the account and add it again. |
 | "The message may or may not have arrived" | The connection broke before the server confirmed it, and the message is not in Sent. The app never repeats it by itself and puts it back in Drafts. Ask the recipient, or send it again. |
 | Android says "No connection" for a server at home | Android 17 lets apps use your own network only with your permission. Allow **Nearby devices** in the Android settings under **Apps → Almanacc → Permissions**. Outside your home you also need your VPN. |
-| No notifications on Android | Open **Settings → Notifications and background** in the app and press every **Allow** that you see there. On a Samsung phone, also check in the Android settings under **Apps → Almanacc → Battery** that it says **Unrestricted**. |
+| No notifications on Android | Open **Settings → General** in the app and press every **Allow** that you see there. On a Samsung phone, also check in the Android settings under **Apps → Almanacc → Battery** that it says **Unrestricted**. |
 | New demo mail does not appear on Android | Open the app once after installing it. Android starts background checks only after that. |
 
 ## 11. Development

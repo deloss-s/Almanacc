@@ -1,5 +1,5 @@
 import * as api from "../lib/api";
-import { attempt, showSnackbar } from "../lib/app.svelte";
+import { app, attempt, showSnackbar } from "../lib/app.svelte";
 import type { MenuItem } from "../lib/Menu.svelte";
 import { chooseFiles, exportFile, importFiles } from "../lib/files";
 import { t } from "../lib/i18n";
@@ -37,6 +37,7 @@ export const shownContacts = () =>
         (contacts.only === undefined || item.lists.includes(contacts.only)) &&
         matches(item, contacts.query.trim()),
     ),
+    app.prefs.contactsByFamilyName,
   );
 
 /** Opens the next or previous contact. */
@@ -47,11 +48,12 @@ export function stepContact(direction: 1 | -1) {
   if (next?.id) contacts.open = next.id;
 }
 
-const editable = () => contacts.lists.filter((list) => !list.readOnly);
+export const editable = () => contacts.lists.filter((list) => !list.readOnly);
 
 /** An empty contact, or `undefined` if there is no list for it. */
 export function newContact(
   list = editable().find((item) => item.id === contacts.only) ??
+    editable().find((item) => item.id === app.prefs.contactsList) ??
     editable().find((item) => item.visible) ??
     editable()[0],
 ): api.Contact | undefined {

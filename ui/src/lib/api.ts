@@ -72,6 +72,10 @@ export type AccountResult =
 
 export interface AppSettings {
   notifications: boolean;
+  reminders: boolean;
+  /** `HH:MM`, for what has no time of its own. */
+  remindAt: string;
+  taskMinutes: number;
   quietHours: boolean;
   quietFrom: string;
   quietTo: string;
@@ -259,7 +263,8 @@ export interface CalendarEvent {
   location: string;
   description: string;
   guests: string;
-  reminderMinutes: number | null;
+  /** Minutes before the start, or before the midnight with which a whole day begins. */
+  reminders: number[];
 }
 
 export interface TaskList {

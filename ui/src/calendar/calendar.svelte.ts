@@ -256,6 +256,23 @@ export function shiftDays(
   };
 }
 
+export const defaultReminders = (isDay: boolean): number[] => [
+  ...(isDay ? app.prefs.dayReminders : app.prefs.timedReminders),
+];
+
+/** Changes the reminders of an event while its card stays open. */
+export async function setReminders(
+  event: api.CalendarEvent,
+  reminders: number[],
+) {
+  const before = event.reminders;
+  event.reminders = reminders;
+  if (event.id === null) return;
+  const saved = await attempt(() => api.saveEvent($state.snapshot(event)));
+  if (!saved) event.reminders = before;
+  await attempt(refreshCalendar);
+}
+
 export function newEvent(time?: api.EventTime): api.CalendarEvent | undefined {
   const target = calendar.calendars.find(
     (item) =>
@@ -279,7 +296,7 @@ export function newEvent(time?: api.EventTime): api.CalendarEvent | undefined {
     location: "",
     description: "",
     guests: "",
-    reminderMinutes: 10,
+    reminders: defaultReminders(time?.kind === "allDay"),
   };
 }
 

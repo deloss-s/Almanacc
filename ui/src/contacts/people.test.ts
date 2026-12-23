@@ -43,6 +43,16 @@ test("contacts are sorted under their letters", () => {
   expect(groups[1]?.contacts).toHaveLength(2);
 });
 
+test("contacts can be sorted by their last names", () => {
+  const list = [
+    contact({ givenName: "Zoe", familyName: "Berg" }),
+    contact({ givenName: "Anna", familyName: "Olsen" }),
+    contact({ company: "Nordlicht" }),
+  ];
+  const letters = byLetter(list, true).map((group) => group.letter);
+  expect(letters).toEqual(["B", "N", "O"]);
+});
+
 test("the search finds words and numbers", () => {
   const anna = contact({
     givenName: "Anna",

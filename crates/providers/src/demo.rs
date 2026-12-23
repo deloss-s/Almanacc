@@ -18,7 +18,7 @@ use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
 pub const KIND: &str = "demo";
 
 /// Increase after changing the generated data. Existing demo data is then created again.
-const DATA_VERSION: &str = "6";
+const DATA_VERSION: &str = "7";
 const VERSION_KEY: &str = "demo_data_version";
 
 const HOUR: i64 = 3600;
@@ -424,7 +424,7 @@ fn event(calendar_id: i64, title: &str, time: EventTime, location: &str) -> Even
         location: location.into(),
         description: String::new(),
         guests: String::new(),
-        reminder_minutes: Some(10),
+        reminders: vec![10],
     }
 }
 
@@ -679,12 +679,14 @@ fn add_personal_plans(database: &Database, account: i64, today: NaiveDate) -> Re
     );
     dinner.guests = "maya@example.com".into();
     database.import_event(&dinner)?;
-    database.import_event(&event(
+    let mut dentist = event(
         home,
         "Dentist",
         timed(today, (8, 30), 45),
-        "Main street 12",
-    ))?;
+        "https://example.com/visits",
+    );
+    dentist.description = "Main street 12. The way there: example.com/map".into();
+    database.import_event(&dentist)?;
     let trip = all_day(date(monday, 10), date(monday, 13));
     database.import_event(&event(home, "Trip to Gothenburg", trip, ""))?;
     let new_year = |year| NaiveDate::from_ymd_opt(year, 1, 1).expect("1 January exists");

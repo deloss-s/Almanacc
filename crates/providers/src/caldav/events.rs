@@ -5,7 +5,7 @@ use std::{collections::HashSet, time::Duration};
 
 use almanacc_core::{
     Error, Result, mime,
-    model::{Event, EventTime},
+    model::{Event, EventTime, reminders},
     provider::{CalendarProvider, Pushed},
     storage::{Database, EventChange, Imported, NewCalendar, RemoteCalendar, RemoteEvent},
     sync::now,
@@ -25,6 +25,8 @@ const DAYS_AHEAD: i64 = 730;
 /// After this time everything is compared again, which also moves the kept part along.
 const COMPARE_AFTER: i64 = 14 * 24 * 3600;
 pub(super) const KIND: &str = "VEVENT";
+/// When a whole day rings on the day itself, as calendars of phones write it.
+const MORNING: &str = "PT9H";
 
 const FIELDS: &[fn(&Event, &Event) -> bool] = &[
     |a, b| a.title == b.title,
@@ -32,7 +34,7 @@ const FIELDS: &[fn(&Event, &Event) -> bool] = &[
     |a, b| a.location == b.location,
     |a, b| a.description == b.description,
     |a, b| a.guests == b.guests,
-    |a, b| a.reminder_minutes == b.reminder_minutes,
+    |a, b| a.reminders == b.reminders,
 ];
 
 /// The file of an event, and which part of a series it is.
@@ -351,10 +353,8 @@ pub(crate) fn read(
         .filter(|guest| !is_thing(*guest))
         .filter_map(|guest| address_of(guest.value))
         .collect();
-    let reminders = component
-        .children
-        .iter()
-        .filter_map(|alarm| reminder(root, alarm, occurrence));
+    let alarms = component.children.iter();
+    let minutes = alarms.filter_map(|alarm| reminder(root, alarm, occurrence));
     Some(Event {
         id: None,
         calendar_id,
@@ -366,7 +366,7 @@ pub(crate) fn read(
         location: component.text("LOCATION"),
         description: component.text("DESCRIPTION"),
         guests: guests.join(", "),
-        reminder_minutes: reminders.max(),
+        reminders: reminders(minutes),
     })
 }
 
@@ -401,7 +401,8 @@ fn is_reminder(alarm: &Component) -> bool {
     alarm.name == "VALARM" && !alarm.text("ACTION").eq_ignore_ascii_case("EMAIL")
 }
 
-/// How many minutes before the event an alarm goes off.
+/// How many minutes before the event an alarm goes off. Many apps let whole days ring in the morning
+/// of the day, which is 0 here.
 fn reminder(root: &Component, alarm: &Component, occurrence: Occurrence<'_>) -> Option<i64> {
     if !is_reminder(alarm) {
         return None;
@@ -420,7 +421,11 @@ fn reminder(root: &Component, alarm: &Component, occurrence: Occurrence<'_>) -> 
             at - occurrence.start.seconds()
         }
     };
-    (seconds <= 0).then_some(-seconds / 60)
+    let is_day = matches!(occurrence.start, When::Day(_));
+    match seconds {
+        1..86_400 if is_day => Some(0),
+        _ => (seconds <= 0).then_some(-seconds / 60),
+    }
 }
 
 /// Puts the fields of `event` that differ from `base` into the file.
@@ -501,13 +506,19 @@ pub(super) fn edit(
             component.add("ATTENDEE", &name, &format!("mailto:{address}"));
         }
     }
-    if differs(|a, b| a.reminder_minutes == b.reminder_minutes) {
+    let is_day = |event: &Event| matches!(event.time, EventTime::AllDay { .. });
+    if base.is_none_or(|base| base.reminders != event.reminders || is_day(base) != is_day(event)) {
         component.children.retain(|child| !is_reminder(child));
-        if let Some(minutes) = event.reminder_minutes {
+        for minutes in &event.reminders {
             let mut alarm = Component::new("VALARM");
             alarm.add("ACTION", "", "DISPLAY");
             alarm.set_text("DESCRIPTION", &event.title);
-            alarm.add("TRIGGER", "", &format!("-PT{minutes}M"));
+            let trigger = if *minutes == 0 && is_day(event) {
+                MORNING.into()
+            } else {
+                format!("-PT{minutes}M")
+            };
+            alarm.add("TRIGGER", "", &trigger);
             component.children.push(alarm);
         }
     }
@@ -519,6 +530,32 @@ pub(super) fn edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_days_ring_in_the_morning() {
+        let text = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Trip\r\n\
+            DTSTART;VALUE=DATE:20260301\r\nDTEND;VALUE=DATE:20260302\r\n\
+            BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:PT8H\r\nEND:VALARM\r\n\
+            BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15H\r\nEND:VALARM\r\n\
+            END:VEVENT\r\nEND:VCALENDAR\r\n";
+        let mut root = Component::parse(text).unwrap();
+        let base = remote(&root, "a", String::new(), 7).unwrap().event;
+        assert_eq!(base.reminders, [0, 900]);
+        let event = Event {
+            reminders: vec![0],
+            ..base.clone()
+        };
+        edit(&mut root, None, Some(&base), &event).unwrap();
+        let written = root.write();
+        assert!(written.contains("TRIGGER:PT9H") && !written.contains("-PT15H"));
+        assert_eq!(
+            remote(&root, "a", String::new(), 7)
+                .unwrap()
+                .event
+                .reminders,
+            [0]
+        );
+    }
 
     #[test]
     fn only_what_was_changed_is_replaced() {
@@ -533,7 +570,7 @@ mod tests {
         let base = remote(&root, "a", String::new(), 7).unwrap().event;
         assert_eq!(base.title, "Lunch, late");
         assert_eq!(base.guests, "Anna@example.com");
-        assert_eq!(base.reminder_minutes, Some(15));
+        assert_eq!(base.reminders, [15]);
         let EventTime::Timed { starts_at, ends_at } = base.time else {
             panic!("this is no day");
         };
@@ -543,7 +580,7 @@ mod tests {
                 starts_at: starts_at + 3600,
                 ends_at: ends_at + 3600,
             },
-            reminder_minutes: Some(5),
+            reminders: vec![5, 60],
             ..base.clone()
         };
         edit(&mut root, None, Some(&base), &event).unwrap();
@@ -556,6 +593,7 @@ mod tests {
             "ATTENDEE;CN=\"Ben\":mailto:ben@example.com",
             "TRIGGER:-P1D",
             "TRIGGER:-PT5M",
+            "TRIGGER:-PT60M",
             "SUMMARY:Lunch\\, late",
         ] {
             assert!(

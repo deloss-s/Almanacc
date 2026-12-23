@@ -74,10 +74,16 @@ export function matches(contact: Contact, query: string) {
 }
 
 /** Sorts contacts and puts them under the first letter of their names. */
-export function byLetter(contacts: Contact[]) {
+export function byLetter(contacts: Contact[], byFamilyName = false) {
+  const sortedAs = (contact: Contact) =>
+    byFamilyName && contact.familyName
+      ? [contact.familyName, contact.givenName, contact.middleName]
+          .filter(Boolean)
+          .join(" ")
+      : titleOf(contact);
   const { compare } = new Intl.Collator(undefined, { sensitivity: "base" });
   const sorted = contacts
-    .map((contact) => ({ contact, title: titleOf(contact) }))
+    .map((contact) => ({ contact, title: sortedAs(contact) }))
     .sort((a, b) => compare(a.title, b.title));
   const groups: { letter: string; contacts: Contact[] }[] = [];
   const others: Contact[] = [];
