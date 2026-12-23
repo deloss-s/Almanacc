@@ -7,7 +7,7 @@
   import ContactEditor from './contacts/ContactEditor.svelte'
   import ContactsSection from './contacts/ContactsSection.svelte'
   import * as api from './lib/api'
-  import { app, attempt, currentSection, loadApp, onHubEvent, openSection, reload, sections, type CalendarView } from './lib/app.svelte'
+  import { app, attempt, currentSection, loadApp, onHubEvent, openSection, openSettings, reload, sections, type CalendarView } from './lib/app.svelte'
   import { t } from './lib/i18n'
   import { threadActions } from './mail/actions'
   import Composer from './mail/Composer.svelte'
@@ -16,7 +16,6 @@
   import MailSection from './mail/MailSection.svelte'
   import AccountEditor from './shell/AccountEditor.svelte'
   import AccountKinds from './shell/AccountKinds.svelte'
-  import Accounts from './shell/Accounts.svelte'
   import Mark from './shell/Mark.svelte'
   import Menu from './lib/Menu.svelte'
   import { openTarget } from './shell/target'
@@ -123,13 +122,13 @@
     '2': () => sections().calendar && openSection('calendar'),
     '3': () => sections().tasks && openSection('tasks'),
     '4': () => sections().contacts && openSection('contacts'),
-    '5': () => openSection('accounts'),
+    '5': () => openSettings('accounts'),
     '/': () => {
       if (section === 'calendar') calendar.searching = true
       document.querySelector<HTMLInputElement>('[data-search]')?.focus()
     },
     '[': () => (app.prefs.panelOpen = !app.prefs.panelOpen),
-    ',': () => (app.settingsOpen = true),
+    ',': () => openSettings(),
     '?': () => (app.shortcutsOpen = true),
   }
   const inMail: Record<string, () => unknown> = {
@@ -180,7 +179,9 @@
     if (event.metaKey || event.ctrlKey || event.altKey || !ready) return
     if (target.closest('input, textarea, select, [contenteditable], [role=separator], dialog')) return
     const here =
-      { mail: inMail, calendar: inCalendar, tasks: inTasks, contacts: inContacts }[section as string] ?? {}
+      (section &&
+        { mail: inMail, calendar: inCalendar, tasks: inTasks, contacts: inContacts }[section]) ??
+      {}
     const action = anywhere[event.key] ?? here[event.key]
     if (!action) return
     event.preventDefault()
@@ -236,10 +237,15 @@
       <CalendarSection />
     {:else if section === 'contacts'}
       <ContactsSection />
-    {:else if section === 'accounts'}
-      <Accounts />
-    {:else}
+    {:else if section === 'tasks'}
       <TasksSection />
+    {:else}
+      <main class="section nothing">
+        <p>{t('account.allOff')}</p>
+        <button type="button" class="button filled" onclick={() => openSettings('accounts')}>
+          {t('settings.accounts')}
+        </button>
+      </main>
     {/if}
   </div>
   {#if mail.composer}
@@ -249,7 +255,7 @@
   {#if contacts.editing}
     {#key contacts.editing}<ContactEditor contact={contacts.editing} />{/key}
   {/if}
-  {#if app.settingsOpen}<Settings />{/if}
+  {#if app.settings}<Settings page={app.settings} />{/if}
   {#if app.shortcutsOpen}<Shortcuts />{/if}
 {/if}
 {#if settingsFile}
@@ -309,6 +315,14 @@
     right: 16px;
     bottom: 16px;
     z-index: 5;
+  }
+
+  .app > .nothing {
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    text-align: center;
   }
 
   .welcome {

@@ -1,6 +1,6 @@
 <!-- Leads from a side panel to the place where its lists are created, exported and so on. -->
 <script lang="ts">
-  import { app, openSection } from '../lib/app.svelte'
+  import { app, openSettings } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
 
@@ -8,7 +8,7 @@
     const [only, ...others] = app.accounts
     app.drawerOpen = false
     if (only && others.length === 0) app.accountOpen = { account: only }
-    else openSection('accounts')
+    else openSettings('accounts')
   }
 </script>
 

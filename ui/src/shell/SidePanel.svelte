@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { app, openSection, hasDrawer } from '../lib/app.svelte'
+  import { app, openSettings, hasDrawer } from '../lib/app.svelte'
   import Icon from '../lib/Icon.svelte'
   import { t } from '../lib/i18n'
   import { backCloses } from '../lib/layers.svelte'
@@ -24,20 +24,9 @@
     <aside class="drawer" transition:slideAside aria-label={label}>
       <div class="brand"><Wordmark /></div>
       <div class="scroll">{@render children()}</div>
-      <!-- On a wider screen the rail has these. -->
+      <!-- On a wider screen the rail has this. -->
       {#if app.narrow}
-      <button type="button" class="nav-item" onclick={() => openSection('accounts')}>
-        <Icon name="people" size={20} />
-        <span class="label">{t('settings.accounts')}</span>
-      </button>
-      <button
-        type="button"
-        class="nav-item"
-        onclick={() => {
-          app.drawerOpen = false
-          app.settingsOpen = true
-        }}
-      >
+      <button type="button" class="nav-item" onclick={() => openSettings()}>
         <Icon name="settings" size={20} />
         <span class="label">{t('settings.title')}</span>
       </button>

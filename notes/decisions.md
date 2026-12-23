@@ -133,10 +133,10 @@ The owner asked for it. Gmail, Google Calendar and Google Tasks are done, CalDAV
 account kinds already shows Microsoft and self-hosted calendars, as the owner wanted, but they cannot be
 chosen and say so.
 
-## 23. Accounts have a page of their own
+## 23. Accounts are the second page of the settings
 
-It sits above Settings and lists every account with its services. *Rejected:* a section in Settings, because
-the accounts are what a user opens most often there.
+They used to have a page of their own above Settings. The owner wanted them in the settings, after General. With all
+services of all accounts switched off there is no section to show, so the window leads to this page.
 
 ## 24. Google scopes are `mail.google.com`, `calendar`, `tasks` and `contacts`
 

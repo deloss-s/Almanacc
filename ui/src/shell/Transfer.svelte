@@ -48,7 +48,7 @@
         await loadApp()
         const text = t(skipped > 0 ? 'transfer.doneSome' : 'transfer.done', { added, skipped })
         showSnackbar({ text }, 10)
-        app.settingsOpen = false
+        app.settings = undefined
       }
       start(undefined)
     } catch (reason) {
