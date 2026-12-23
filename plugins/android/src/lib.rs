@@ -11,6 +11,9 @@ const PACKAGE: &str = "io.github.deloss_s.almanacc.background";
 #[cfg(target_os = "android")]
 struct Android<R: Runtime>(tauri::plugin::PluginHandle<R>);
 
+#[cfg(target_os = "android")]
+static ASKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Whether the app may connect to servers in the user's own network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 pub struct LocalNetwork {
@@ -29,10 +32,47 @@ pub async fn allow_local_network<R: Runtime>(_app: &AppHandle<R>) -> LocalNetwor
     {
         use tauri::Manager;
 
+        let _turn = ASKING.lock().await;
         let handle = &_app.state::<Android<R>>().inner().0;
         // Without an answer the connection itself will show what is wrong.
         handle
             .run_mobile_plugin_async("allowLocalNetwork", ())
+            .await
+            .unwrap_or(usual)
+    }
+    #[cfg(not(target_os = "android"))]
+    usual
+}
+
+/// What Android allows for new mail. Other systems have no such limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Access {
+    pub notifications: bool,
+    /// Saving battery does not delay the background checks.
+    pub battery: bool,
+}
+
+/// Tells what is allowed. `ask` first asks the user: `once` for notifications, if that has never
+/// been done, `notifications` or `battery` in any case.
+pub async fn access<R: Runtime>(_app: &AppHandle<R>, _ask: Option<&str>) -> Access {
+    let usual = Access {
+        notifications: true,
+        battery: true,
+    };
+    #[cfg(target_os = "android")]
+    {
+        use tauri::Manager;
+
+        #[derive(serde::Serialize)]
+        struct Ask<'a> {
+            ask: Option<&'a str>,
+        }
+
+        // Android drops a question that comes while another one is open.
+        let _turn = ASKING.lock().await;
+        let handle = &_app.state::<Android<R>>().inner().0;
+        handle
+            .run_mobile_plugin_async("access", Ask { ask: _ask })
             .await
             .unwrap_or(usual)
     }

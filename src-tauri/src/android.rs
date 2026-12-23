@@ -1,5 +1,5 @@
 //! Native side of the Kotlin plugin: background checks, which WorkManager starts with or without a
-//! running UI, and passwords.
+//! running UI, notifications and passwords.
 
 use std::{
     path::Path,
@@ -7,7 +7,13 @@ use std::{
 };
 
 use almanacc_core::{Error, Result, model::SyncTrigger, storage::Database};
-use almanacc_providers::{hub::Hub, profile::Profile, secrets::Secrets, widgets};
+use almanacc_providers::{
+    hub::{Event, Hub},
+    news,
+    profile::Profile,
+    secrets::Secrets,
+    widgets,
+};
 use jni::{
     Env, EnvUnowned, JavaVM,
     errors::ThrowRuntimeExAndDefault,
@@ -31,8 +37,14 @@ enum SyncError {
     Io(#[from] std::io::Error),
 }
 
-/// `SecretStore.kt`, and the machine that runs it.
-static STORE: OnceLock<(JavaVM, Global<JObject<'static>>)> = OnceLock::new();
+/// An object of Kotlin, and the machine that runs it.
+type Service = OnceLock<(JavaVM, Global<JObject<'static>>)>;
+
+/// `SecretStore.kt`.
+static STORE: Service = OnceLock::new();
+
+/// `MailNotifier.kt`.
+static NOTIFIER: Service = OnceLock::new();
 
 /// Held while a background check runs, and while the window starts its own work.
 static TURN: Mutex<()> = Mutex::const_new(());
@@ -48,35 +60,58 @@ pub async fn take_over(hub: &Arc<Hub>) -> MutexGuard<'static, ()> {
     turn
 }
 
+/// Calls a method that takes one or two texts and returns a text or null.
+fn call(
+    service: &Service,
+    method: &'static JNIStr,
+    arguments: &[&str],
+) -> std::result::Result<Option<String>, String> {
+    let (machine, object) = service.get().ok_or("it is not ready")?;
+    machine
+        .attach_current_thread(|env: &mut Env| -> jni::errors::Result<Option<String>> {
+            let texts = arguments
+                .iter()
+                .map(|text| JString::new(env, text))
+                .collect::<jni::errors::Result<Vec<_>>>()?;
+            let values: Vec<_> = texts.iter().map(|text| JValue::Object(text)).collect();
+            let signature = if values.len() == 2 {
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;")
+            } else {
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/String;")
+            };
+            let answer = env.call_method(object, method, signature, &values)?.l()?;
+            if answer.is_null() {
+                return Ok(None);
+            }
+            let answer = env.cast_local::<JString>(answer)?;
+            Ok(Some(answer.try_to_string(env)?))
+        })
+        .map_err(|error| error.to_string())
+}
+
+/// Shows new mail in the notifications of the phone, whether there is a window or not.
+pub fn notify(profile: &Profile, event: &Event) {
+    let Event::NewMail { messages } = event else {
+        return;
+    };
+    let news = news::of(profile, messages).unwrap_or_default();
+    if news.is_empty() {
+        return;
+    }
+    let json = serde_json::to_string(&news).expect("news are plain values");
+    if let Err(error) = call(&NOTIFIER, jni_str!("announce"), &[&json]) {
+        eprintln!("a notification could not be shown: {error}");
+    }
+}
+
 /// Passwords, encrypted with a key in the Android Keystore.
 pub struct KeystoreSecrets;
 
 impl KeystoreSecrets {
-    /// Calls a method of `SecretStore`. All of them take texts and return a text or null.
+    /// Calls a method of `SecretStore`.
     fn call(method: &'static JNIStr, arguments: &[&str]) -> Result<Option<String>> {
-        let failed =
-            |reason: &str| Error::Provider(format!("the system's password storage: {reason}"));
-        let (machine, store) = STORE.get().ok_or_else(|| failed("it is not ready"))?;
-        machine
-            .attach_current_thread(|env: &mut Env| -> jni::errors::Result<Option<String>> {
-                let texts = arguments
-                    .iter()
-                    .map(|text| JString::new(env, text))
-                    .collect::<jni::errors::Result<Vec<_>>>()?;
-                let values: Vec<_> = texts.iter().map(|text| JValue::Object(text)).collect();
-                let signature = if values.len() == 2 {
-                    jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;")
-                } else {
-                    jni_sig!("(Ljava/lang/String;)Ljava/lang/String;")
-                };
-                let answer = env.call_method(store, method, signature, &values)?.l()?;
-                if answer.is_null() {
-                    return Ok(None);
-                }
-                let answer = env.cast_local::<JString>(answer)?;
-                Ok(Some(answer.try_to_string(env)?))
-            })
-            .map_err(|error| failed(&error.to_string()))
+        call(&STORE, method, arguments)
+            .map_err(|reason| Error::Provider(format!("the system's password storage: {reason}")))
     }
 
     fn change(method: &'static JNIStr, arguments: &[&str]) -> Result<()> {
@@ -117,16 +152,18 @@ impl Secrets for KeystoreSecrets {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_provideSecrets<
-    'local,
->(
+pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_provide<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     store: JObject<'local>,
+    notifier: JObject<'local>,
 ) {
     env.with_env(|env| -> jni::errors::Result<()> {
         if STORE.get().is_none() {
             let _ = STORE.set((env.get_java_vm()?, env.new_global_ref(&store)?));
+        }
+        if NOTIFIER.get().is_none() {
+            let _ = NOTIFIER.set((env.get_java_vm()?, env.new_global_ref(&notifier)?));
         }
         Ok(())
     })
@@ -152,7 +189,11 @@ pub extern "system" fn Java_io_github_deloss_1s_almanacc_background_NativeSync_r
                 return Ok(0);
             }
             let profile = Arc::new(Profile::open(Path::new(&directory))?);
-            let hub = Hub::new(profile, Arc::new(KeystoreSecrets), Arc::new(|_| {}));
+            let listener = {
+                let profile = Arc::clone(&profile);
+                Arc::new(move |event| notify(&profile, &event))
+            };
+            let hub = Hub::new(profile, Arc::new(KeystoreSecrets), listener);
             let ui_started = UI_STARTED.load(Ordering::Relaxed);
             Ok(hub.sync_once(SyncTrigger::Background, ui_started).await?)
         })

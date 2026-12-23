@@ -158,7 +158,19 @@ export function show(mailbox: string, accountId: number) {
     serverSearch: undefined,
   });
   app.drawerOpen = false;
-  void attempt(() => refresh());
+  return attempt(() => refresh());
+}
+
+/** Opens a thread of the inbox, for a notification. */
+export async function openFromInbox(thread: api.ThreadRef) {
+  await show("inbox", thread.accountId);
+  // Not from `mail.list`: another refresh may be filling it at this moment.
+  await attempt(async () => {
+    const list = await api.conversations("inbox", thread.accountId, PAGE, 0);
+    const found = list.find((item) => key(item) === key(thread));
+    // It may have been moved elsewhere meanwhile. Then the inbox is enough.
+    if (found) await open(found);
+  });
 }
 
 /** Keeps the folder on the screen when it has a new name, or leaves it when it is deleted. */

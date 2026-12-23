@@ -7,7 +7,7 @@ use crate::{
     files::Files,
     model::{SyncTrigger, Timestamp},
     outbox,
-    provider::{MailProvider, Services},
+    provider::{MailProvider, Services, Synced},
     storage::Database,
     tasks,
 };
@@ -33,7 +33,8 @@ pub async fn push(
     Ok(any)
 }
 
-/// Syncs the given accounts once and records the run.
+/// Syncs the given accounts once and records the run. `tell` learns of new messages at once, so that
+/// a later account that fails or hangs cannot hold them back.
 ///
 /// One failing account does not stop the others. Returns the number of new messages, or the first
 /// error after every account was tried.
@@ -43,6 +44,7 @@ pub async fn sync_once(
     accounts: &[(i64, Services)],
     trigger: SyncTrigger,
     ui_started: bool,
+    tell: &(dyn Fn(&[i64]) + Sync),
 ) -> Result<i64> {
     let run = database.start_sync_run(trigger, ui_started, now())?;
     let mut added = 0;
@@ -50,7 +52,10 @@ pub async fn sync_once(
     for (account_id, services) in accounts {
         if let Some(mail) = &services.mail {
             match sync_mail(database, files, *account_id, mail.as_ref()).await {
-                Ok(count) => added += count as i64,
+                Ok(synced) => {
+                    added += synced.added as i64;
+                    tell(&synced.new);
+                }
                 Err(error) => {
                     first_error.get_or_insert(error);
                 }
@@ -96,7 +101,7 @@ async fn sync_mail(
     files: &Files,
     account_id: i64,
     provider: &dyn MailProvider,
-) -> Result<usize> {
+) -> Result<Synced> {
     push(database, files, provider, account_id).await?;
-    Ok(provider.sync(database, account_id, &|| {}).await?.added)
+    provider.sync(database, account_id, &|| {}).await
 }

@@ -30,7 +30,7 @@ use tauri::{
     AppHandle, State,
     ipc::{Channel, InvokeBody, Request},
 };
-use tauri_plugin_almanacc_android::allow_local_network;
+use tauri_plugin_almanacc_android::{Access, access, allow_local_network};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{app::MAIL_SCHEME, attachments, mail_frame};
@@ -242,6 +242,12 @@ pub fn app_settings(profile: ProfileState<'_>) -> CommandResult<AppSettings> {
 #[tauri::command(async)]
 pub fn set_app_settings(profile: ProfileState<'_>, settings: AppSettings) -> CommandResult<()> {
     Ok(profile.set_app_settings(&settings)?)
+}
+
+/// What the phone allows for new mail. See `access` of the Android plugin.
+#[tauri::command]
+pub async fn background_access(app: AppHandle, ask: Option<String>) -> Access {
+    access(&app, ask.as_deref()).await
 }
 
 /// Saves all settings and accounts, encrypted, where the user wants them. Returns the place.

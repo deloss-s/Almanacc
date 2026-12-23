@@ -67,6 +67,7 @@ fn main() {
         "set_ui_state",
         "app_settings",
         "set_app_settings",
+        "background_access",
         "message_frame",
         "sync_now",
         "sync_runs",

@@ -108,6 +108,8 @@ fn secrets(_name: &str) -> Arc<dyn Secrets> {
 fn on_mail_event(app: &AppHandle, event: Event) {
     #[cfg(desktop)]
     desktop::notify(app, &event);
+    #[cfg(target_os = "android")]
+    crate::android::notify(&app.state::<Arc<Profile>>(), &event);
     app.state::<Watcher>().tell(event);
 }
 
@@ -191,6 +193,7 @@ pub fn run() {
             commands::set_ui_state,
             commands::app_settings,
             commands::set_app_settings,
+            commands::background_access,
             commands::message_frame,
             commands::sync_now,
             commands::sync_runs,

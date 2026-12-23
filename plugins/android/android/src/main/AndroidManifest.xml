@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- A short tick when a swipe has gone far enough. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- New mail. Android 13 and later ask the user, see BackgroundPlugin.kt. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Lets the settings ask that saving battery does not delay the checks. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application>
         <receiver android:name=".MonthAgendaWidget" android:exported="false" android:label="@string/widget_month_agenda">
             <intent-filter>

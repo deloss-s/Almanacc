@@ -34,7 +34,7 @@ class WidgetTapActivity : Activity() {
     private fun complete(task: Long, completed: Boolean) {
         val context = applicationContext
         Widgets.run {
-            NativeSync.provideSecrets(SecretStore(context))
+            NativeSync.prepare(context)
             NativeSync.completeTask(dataDirectory(context), task, completed)
             if (completed) WidgetPlace.noteCompleted(context, task)
             Widgets.refresh(context)

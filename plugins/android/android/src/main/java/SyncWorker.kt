@@ -18,7 +18,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(contex
     override fun doWork(): Result {
         val directory = inputData.getString(DATA_DIRECTORY) ?: return Result.failure()
         return try {
-            NativeSync.provideSecrets(SecretStore(applicationContext))
+            NativeSync.prepare(applicationContext)
             val added = NativeSync.run(directory)
             Log.i(TAG, "Background sync finished, new messages: $added")
             Result.success()

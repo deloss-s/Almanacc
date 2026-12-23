@@ -42,4 +42,8 @@
     <string name="widget_theme_dark">Black</string>
     <string name="widget_week_start">First day of the week</string>
     <string name="widget_save">Save</string>
+
+    <string name="mail_channel">New mail</string>
+    <string name="mail_many">%d new messages</string>
+    <string name="mail_no_subject">(no subject)</string>
 </resources>

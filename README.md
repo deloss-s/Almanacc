@@ -32,7 +32,7 @@ Download the file for your system from [Releases](https://github.com/deloss-s/Al
 |---|---|---|
 | `Almanacc-<version>-macOS.dmg` | Macs with an Apple chip | works |
 | `Almanacc-<version>-Windows-setup.exe` | 64-bit Windows | builds, but has never been started on Windows |
-| `Almanacc-<version>-Android.apk` | 64-bit phones | new: accounts work, but were tried only on an emulator. No notifications yet |
+| `Almanacc-<version>-Android.apk` | 64-bit phones | new: accounts work, but were tried only on an emulator |
 
 The files are not signed by a registered developer, so the system warns when you open them. On macOS, try to open
 the app once, then choose **System Settings → Privacy & Security → Open Anyway**. On Windows choose **More info →
@@ -331,6 +331,12 @@ Android starts Almanacc about every 15 minutes to check for mail, even when the 
 system decides the exact moment and can wait longer to save battery. If you stop the app with
 **Force stop** in the Android settings, checks stop until you open the app again.
 
+New mail appears in the notifications of the phone; tap one to open the message. Android 13 and later ask
+once whether Almanacc may show them. Because of the 15 minutes, a notification can come later than the
+mail. To keep Android from delaying the checks even more, press **Allow** below **Settings →
+Notifications and background**. Notifications and quiet hours are switched there too, and each account
+has a switch of its own in **Accounts**.
+
 ## 9. Where data is stored
 
 | System | Folder |
@@ -379,6 +385,7 @@ delete the app and the folder above. On Android, uninstalling is enough.
 | macOS asks for access to the keychain after an update | The app is not signed by a registered developer, so every new build looks like another app. Allow it, or remove the account and add it again. |
 | "The message may or may not have arrived" | The connection broke before the server confirmed it, and the message is not in Sent. The app never repeats it by itself and puts it back in Drafts. Ask the recipient, or send it again. |
 | Android says "No connection" for a server at home | Android 17 lets apps use your own network only with your permission. Allow **Nearby devices** in the Android settings under **Apps → Almanacc → Permissions**. Outside your home you also need your VPN. |
+| No notifications on Android | Open **Settings → Notifications and background** in the app and press every **Allow** that you see there. On a Samsung phone, also check in the Android settings under **Apps → Almanacc → Battery** that it says **Unrestricted**. |
 | New demo mail does not appear on Android | Open the app once after installing it. Android starts background checks only after that. |
 
 ## 11. Development

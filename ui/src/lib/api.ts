@@ -309,6 +309,15 @@ export const notices = () => invoke<Notice[]>("notices");
 export const appSettings = () => invoke<AppSettings>("app_settings");
 export const setAppSettings = (settings: AppSettings) =>
   invoke("set_app_settings", { settings });
+/** What Android allows for new mail. On a computer everything is allowed. */
+export interface Access {
+  notifications: boolean;
+  /** Saving battery does not delay the background checks. */
+  battery: boolean;
+}
+export const backgroundAccess = (
+  ask: "once" | "notifications" | "battery" | null = null,
+) => invoke<Access>("background_access", { ask });
 export const launchAtLogin = () => invoke<boolean>("launch_at_login");
 export const setLaunchAtLogin = (enabled: boolean) =>
   invoke("set_launch_at_login", { enabled });

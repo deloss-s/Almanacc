@@ -1,14 +1,21 @@
 package io.github.deloss_s.almanacc.background
 
+import android.content.Context
+
 /** Entry point into the Rust core. It needs no Activity and no WebView. */
 internal object NativeSync {
     init {
         System.loadLibrary("almanacc_lib")
     }
 
-    /** Must come before everything else that needs passwords. */
+    /** Must come before everything else that needs passwords or can bring new mail. */
+    fun prepare(context: Context) {
+        val application = context.applicationContext
+        provide(SecretStore(application), MailNotifier(application))
+    }
+
     @JvmStatic
-    external fun provideSecrets(store: SecretStore)
+    private external fun provide(store: SecretStore, notifier: MailNotifier)
 
     /** Syncs all accounts and returns the number of new messages. Throws when sync fails. */
     @JvmStatic

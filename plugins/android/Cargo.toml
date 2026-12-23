@@ -7,6 +7,7 @@ publish.workspace = true
 links = "tauri-plugin-almanacc-android"
 
 [dependencies]
+tokio.workspace = true
 serde.workspace = true
 tauri = "2.13"
 

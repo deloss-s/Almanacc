@@ -72,6 +72,7 @@
     "allow-set-ui-state",
     "allow-app-settings",
     "allow-set-app-settings",
+    "allow-background-access",
     "allow-message-frame",
     "allow-sync-now",
     "allow-sync-runs",

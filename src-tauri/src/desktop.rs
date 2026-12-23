@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use almanacc_core::{APP_NAME, model::Message};
-use almanacc_providers::{hub::Event, profile::Profile};
+use almanacc_core::APP_NAME;
+use almanacc_providers::{hub::Event, news, profile::Profile};
 use tauri::{
     AppHandle, Manager, WindowEvent,
     image::Image,
@@ -100,34 +100,24 @@ pub fn notify(app: &AppHandle, event: &Event) {
     let Event::NewMail { messages } = event else {
         return;
     };
-    let profile = app.state::<Arc<Profile>>();
-    let allowed = profile
-        .app_settings()
-        .is_ok_and(|settings| settings.may_notify(chrono::Local::now().time()));
     // While the user looks at the list, a notification would only repeat it.
     let is_watched = app
         .get_webview_window("main")
         .is_some_and(|window| window.is_focused().unwrap_or(false));
-    if !allowed || is_watched {
+    if is_watched {
         return;
     }
-    let Ok(store) = profile.active() else { return };
+    let profile = app.state::<Arc<Profile>>();
+    let news = news::of(&profile, messages).unwrap_or_default();
     let show = |title: &str, body: &str| {
         let _ = app.notification().builder().title(title).body(body).show();
     };
-    if messages.len() > SINGLE_NOTIFICATIONS {
-        show(&format!("{} new messages", messages.len()), "");
+    if news.len() > SINGLE_NOTIFICATIONS {
+        show(&format!("{} new messages", news.len()), "");
         return;
     }
-    for id in messages {
-        if let Ok(Message {
-            sender_name,
-            subject,
-            ..
-        }) = store.database.message(*id)
-        {
-            show(&sender_name, &subject);
-        }
+    for one in news {
+        show(&one.sender, &one.subject);
     }
 }
 
