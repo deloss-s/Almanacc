@@ -46,4 +46,7 @@
     <string name="mail_channel">New mail</string>
     <string name="mail_many">%d new messages</string>
     <string name="mail_no_subject">(no subject)</string>
+    <string name="mail_delete">Delete</string>
+    <string name="mail_read">Mark as read</string>
+    <string name="mail_reply">Reply</string>
 </resources>

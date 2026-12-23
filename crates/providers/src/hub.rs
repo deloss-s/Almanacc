@@ -225,6 +225,12 @@ impl Hub {
         self.push();
     }
 
+    /// A button of a notification has changed a message.
+    pub fn mail_changed(&self) {
+        (self.listener)(Event::MailChanged);
+        self.push();
+    }
+
     /// Local changes are waiting to be sent.
     pub fn push(&self) {
         for worker in self.workers().values() {

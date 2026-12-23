@@ -59,6 +59,7 @@
   "mail.list": "Messages",
   "mail.open": "Open: {name}, {subject}",
   "mail.to": "To: {name}",
+  "mail.unread": "Unread",
   "mail.noSubject": "(no subject)",
   "mail.attachment": "Has attachments",
   "mail.attachments": "Attachments",

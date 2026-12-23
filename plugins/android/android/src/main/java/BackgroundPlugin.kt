@@ -60,6 +60,7 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
         // The window can be on the screen before this plugin exists, and then `onResume` was missed.
         val window = (activity as? LifecycleOwner)?.lifecycle
         MailNotifier.isWatched = window?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true
+        if (MailNotifier.isWatched) MailNotifier.clear(activity)
     }
 
     /** The home screen comes back, perhaps with a widget that shows what was changed here. */

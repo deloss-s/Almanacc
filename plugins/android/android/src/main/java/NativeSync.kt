@@ -29,4 +29,10 @@ internal object NativeSync {
 
     @JvmStatic
     external fun completeTask(dataDirectory: String, id: Long, completed: Boolean)
+
+    /** Moves a message to the trash, or marks it as read. */
+    @JvmStatic
+    external fun changeMail(
+        dataDirectory: String, id: Long, accountId: Long, threadId: String, delete: Boolean,
+    )
 }

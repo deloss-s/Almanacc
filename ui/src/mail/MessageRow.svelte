@@ -123,6 +123,7 @@
       <div class="top">
         <span class="name">{name}</span>
         {#if thread.messageCount > 1}<span class="messages">{thread.messageCount}</span>{/if}
+        {#if thread.unread}<span class="dot" role="img" aria-label={t('mail.unread')}></span>{/if}
         <time datetime={date.toISOString()} title={formats.full(date)}>{formatDate(date)}</time>
       </div>
       <div class="subject">
@@ -169,15 +170,20 @@
     height: 100%;
     padding: 10px 12px 0;
     border-radius: 16px;
-    background: var(--surface-1);
+    --card: var(--surface-1);
+    background: var(--card);
   }
 
   .row:not(.moving) .card {
     transition: transform 0.2s var(--ease);
   }
 
+  .unread .card {
+    --card: color-mix(in srgb, var(--primary) 14%, var(--surface-1));
+  }
+
   .card:hover {
-    background: linear-gradient(var(--hover), var(--hover)), var(--surface-1);
+    background: linear-gradient(var(--hover), var(--hover)), var(--card);
   }
 
   .checked .card {
@@ -257,6 +263,19 @@
     font-size: 12px;
   }
 
+  .dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+
+  .dot + time {
+    margin-left: 0;
+  }
+
   time {
     flex: none;
     margin-left: auto;
@@ -281,6 +300,10 @@
 
   .card[data-current='true'] :is(.snippet, time, .messages) {
     color: inherit;
+  }
+
+  .row:not(.unread) .card:not([data-current='true']) :is(.name, .subject) {
+    color: var(--text-2);
   }
 
   .unread :is(.name, .subject, time) {

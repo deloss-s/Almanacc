@@ -27,7 +27,8 @@ interface Target {
     | "task"
     | "newTask"
     | "mail"
-    | "message";
+    | "message"
+    | "reply";
   id?: number;
   /** An ISO date. */
   day?: string;
@@ -71,10 +72,13 @@ export function openTarget(json: string) {
     });
     return;
   }
-  if (kind === "mail" || kind === "message") {
+  if (["mail", "message", "reply"].includes(kind)) {
     openSection("mail");
     if (accountId !== undefined && threadId !== undefined)
-      void openFromInbox({ accountId, threadId });
+      void openFromInbox(
+        { accountId, threadId },
+        kind === "reply" ? id : undefined,
+      );
     return;
   }
   openSection("tasks");
