@@ -27,6 +27,12 @@ const defaults = {
   /** Height of an hour in the calendar, in px. */
   hourHeight: 48,
   undoSendSeconds: 10,
+  /** Reminders of new events, in minutes before the start. */
+  timedReminders: [10] as number[],
+  dayReminders: [0] as number[],
+  contactsByFamilyName: false,
+  /** The list for new contacts. 0 is the first one that is visible. */
+  contactsList: 0,
   swipeRight: "archive" as SwipeAction,
   swipeLeft: "trash" as SwipeAction,
   /** Signature text by account address. */
@@ -63,6 +69,8 @@ const dark = window.matchMedia("(prefers-color-scheme: dark)");
 export const app = $state({
   info: undefined as api.AppInfo | undefined,
   accounts: [] as api.Account[],
+  /** When whole days ring, as `HH:MM`. */
+  remindAt: "09:00",
   prefs: structuredClone(defaults),
   narrow: narrow.matches,
   medium: medium.matches,
@@ -148,7 +156,12 @@ export async function loadApp() {
 }
 
 export async function reload() {
-  const [info, accounts] = await Promise.all([api.appInfo(), api.accounts()]);
+  const [info, accounts, settings] = await Promise.all([
+    api.appInfo(),
+    api.accounts(),
+    api.appSettings(),
+  ]);
+  app.remindAt = settings.remindAt;
   app.info = info;
   app.accounts = accounts;
   app.revision += 1;

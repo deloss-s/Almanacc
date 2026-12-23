@@ -3,12 +3,12 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{Database, remote_calendar};
 use crate::{
     Error, Result,
-    model::{Calendar, Event, EventTime, Timestamp},
+    model::{Calendar, Event, EventTime, Timestamp, reminders},
 };
 
 /// Columns of an `Event` in the table alias `e`.
 pub(super) const EVENT_COLUMNS: &str = "e.id, e.calendar_id, e.title, e.starts_at, e.ends_at, e.start_date, e.end_date, e.location, \
-     e.description, e.guests, e.reminder_minutes";
+     e.description, e.guests, e.reminders";
 
 /// Undo is possible for a few seconds. The server learns of a deletion only after that.
 pub(super) const DELETE_DELAY: i64 = 8;
@@ -252,16 +252,21 @@ pub(super) fn write_event(connection: &Connection, event: &Event) -> Result<i64>
         } if end_date >= start_date => (None, None, Some(start_date), Some(end_date)),
         _ => return Err(Error::Invalid("the event ends before it starts")),
     };
+    let written: Vec<_> = reminders(event.reminders.iter().copied())
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let written = written.join(",");
     Ok(connection.query_row(
         "INSERT INTO events (id, calendar_id, title, starts_at, ends_at, start_date, end_date,
-                             location, description, guests, reminder_minutes)
+                             location, description, guests, reminders)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT (id) DO UPDATE SET
              calendar_id = excluded.calendar_id, title = excluded.title,
              starts_at = excluded.starts_at, ends_at = excluded.ends_at,
              start_date = excluded.start_date, end_date = excluded.end_date,
              location = excluded.location, description = excluded.description,
-             guests = excluded.guests, reminder_minutes = excluded.reminder_minutes
+             guests = excluded.guests, reminders = excluded.reminders
          RETURNING id",
         params![
             event.id,
@@ -274,7 +279,7 @@ pub(super) fn write_event(connection: &Connection, event: &Event) -> Result<i64>
             event.location,
             event.description,
             event.guests,
-            event.reminder_minutes,
+            written,
         ],
         |row| row.get(0),
     )?)
@@ -291,6 +296,7 @@ pub(super) fn event(row: &Row<'_>) -> rusqlite::Result<Event> {
             end_date: row.get(6)?,
         },
     };
+    let written: String = row.get(10)?;
     Ok(Event {
         id: row.get(0)?,
         calendar_id: row.get(1)?,
@@ -299,7 +305,7 @@ pub(super) fn event(row: &Row<'_>) -> rusqlite::Result<Event> {
         location: row.get(7)?,
         description: row.get(8)?,
         guests: row.get(9)?,
-        reminder_minutes: row.get(10)?,
+        reminders: written.split(',').flat_map(str::parse).collect(),
     })
 }
 
@@ -318,7 +324,7 @@ mod tests {
             location: String::new(),
             description: String::new(),
             guests: String::new(),
-            reminder_minutes: Some(10),
+            reminders: vec![10],
         }
     }
 
@@ -394,7 +400,9 @@ mod tests {
         );
         lunch.id = Some(database.save_event(&lunch, 0).unwrap());
         lunch.time = all_day("2026-03-02", "2026-03-02");
+        lunch.reminders = vec![1440, 0, 10, 10];
         database.save_event(&lunch, 0).unwrap();
+        lunch.reminders = vec![0, 10, 1440];
         assert_eq!(database.events((0, 0), DATES).unwrap(), [lunch]);
     }
 

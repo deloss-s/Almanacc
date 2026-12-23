@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
@@ -340,6 +342,12 @@ pub enum EventTime {
     },
 }
 
+/// Brings reminders into their usual order, so that the same ones are equal.
+pub fn reminders(minutes: impl IntoIterator<Item = i64>) -> Vec<i64> {
+    let sorted: BTreeSet<_> = minutes.into_iter().filter(|one| *one >= 0).collect();
+    sorted.into_iter().collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
@@ -351,7 +359,9 @@ pub struct Event {
     pub location: String,
     pub description: String,
     pub guests: String,
-    pub reminder_minutes: Option<i64>,
+    /// Minutes before the start, or before the midnight with which a whole day begins. See
+    /// `reminders`.
+    pub reminders: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

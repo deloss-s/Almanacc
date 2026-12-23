@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { account, accountTitle } from '../lib/app.svelte'
+  import { account, accountTitle, app } from '../lib/app.svelte'
   import { fromSeconds, toClock, toIso } from '../lib/dates'
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
+  import LinkedText from '../lib/LinkedText.svelte'
   import { dueText, newTask, saveTask, tasks } from '../tasks/tasks.svelte'
   import {
     calendar,
@@ -12,15 +13,19 @@
     edit,
     remove,
     save,
+    setReminders,
     timeText,
     type Popover,
   } from './calendar.svelte'
   import Popup from './Popup.svelte'
+  import ReminderList from './ReminderList.svelte'
+  import { reminderText } from './reminders'
 
   let { popover }: { popover: Popover } = $props()
 
   const { event } = $derived(popover)
   const own = $derived(calendarOf(event))
+  const isDay = $derived(event.time.kind === 'allDay')
   const close = () => (calendar.popover = undefined)
 
   const lists = $derived(tasks.lists.filter((list) => list.visible))
@@ -90,6 +95,11 @@
             {/each}
           </select>
         </label>
+        <ReminderList
+          {isDay}
+          reminders={event.reminders}
+          onchange={(reminders) => setReminders(event, reminders)}
+        />
       {/if}
       <footer>
         {#if !asTask}
@@ -111,18 +121,27 @@
     <div class="line">
       <span class="square" style:background={own?.color}></span>
       <div>
-        <h2>{event.title}</h2>
+        <h2><LinkedText text={event.title} /></h2>
         <p class="when">{timeText(event, true)}</p>
       </div>
     </div>
-    {#if event.location}<p class="line"><Icon name="place" size={20} />{event.location}</p>{/if}
+    {#if event.location}<p class="line"><Icon name="place" size={20} /><LinkedText text={event.location} /></p>{/if}
     {#if event.guests}<p class="line"><Icon name="people" size={20} />{event.guests}</p>{/if}
-    {#if event.description}<p class="line"><Icon name="notes" size={20} />{event.description}</p>{/if}
-    {#if event.reminderMinutes !== null}
+    {#if event.description}<p class="line"><Icon name="notes" size={20} /><LinkedText text={event.description} /></p>{/if}
+    {#if canEdit(event)}
+      <div class="line">
+        <Icon name="bell" size={20} />
+        <ReminderList
+          {isDay}
+          reminders={event.reminders}
+          onchange={(reminders) => setReminders(event, reminders)}
+        />
+      </div>
+    {:else if event.reminders.length > 0}
       <p class="line">
-        <Icon name="bell" size={20} />{t('calendar.minutesBefore', {
-          count: event.reminderMinutes,
-        })}
+        <Icon name="bell" size={20} />{event.reminders
+          .map((minutes) => reminderText(minutes, isDay, app.remindAt))
+          .join('\n')}
       </p>
     {/if}
     <p class="line">

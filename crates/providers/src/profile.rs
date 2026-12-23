@@ -23,7 +23,14 @@ const APP_SETTINGS: &str = "app_settings";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
+    /// About new mail.
     pub notifications: bool,
+    /// About events and tasks. Only Android has them so far.
+    pub reminders: bool,
+    /// `HH:MM`, for what has no time of its own.
+    pub remind_at: String,
+    /// How long before its time a task rings.
+    pub task_minutes: i64,
     pub quiet_hours: bool,
     /// Local time as `HH:MM`.
     pub quiet_from: String,
@@ -36,6 +43,9 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             notifications: true,
+            reminders: true,
+            remind_at: "09:00".into(),
+            task_minutes: 0,
             quiet_hours: false,
             quiet_from: "22:00".into(),
             quiet_to: "07:00".into(),
@@ -45,8 +55,12 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
-    /// Whether notifications may be shown at a local time.
+    /// Whether new mail may be announced at a local time.
     pub fn may_notify(&self, at: NaiveTime) -> bool {
+        self.notifications && !self.is_quiet(at)
+    }
+
+    pub fn is_quiet(&self, at: NaiveTime) -> bool {
         let time = |text: &str| NaiveTime::parse_from_str(text, "%H:%M").ok();
         let quiet = match (time(&self.quiet_from), time(&self.quiet_to)) {
             (Some(from), Some(to)) if from <= to => from <= at && at < to,
@@ -54,7 +68,7 @@ impl AppSettings {
             (Some(from), Some(to)) => at >= from || at < to,
             _ => false,
         };
-        self.notifications && !(self.quiet_hours && quiet)
+        self.quiet_hours && quiet
     }
 }
 

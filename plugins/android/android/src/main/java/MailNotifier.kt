@@ -27,6 +27,12 @@ internal class MailNotifier(private val context: Context) {
         return null
     }
 
+    /** Events, tasks or their settings are different now. */
+    fun plansChanged(@Suppress("UNUSED_PARAMETER") unused: String): String? {
+        Reminders.checkSoon(context)
+        return null
+    }
+
     private fun one(mail: JSONObject): NotificationCompat.Builder {
         val subject = mail.getString("subject").ifBlank { context.getString(R.string.mail_no_subject) }
         // Much mail begins with its subject once more.
@@ -106,7 +112,11 @@ internal class MailNotifier(private val context: Context) {
         /** More new messages than this are announced together. */
         private const val MOST = 5
 
-        fun clear(context: Context) = NotificationManagerCompat.from(context).cancelAll()
+        /** Only mail: a reminder still matters when the app is open. */
+        fun clear(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            for (shown in manager.activeNotifications) if (shown.id == MAIL) manager.cancel(shown.tag, MAIL)
+        }
 
         fun clear(context: Context, message: Long) =
             NotificationManagerCompat.from(context).cancel(message.toString(), MAIL)

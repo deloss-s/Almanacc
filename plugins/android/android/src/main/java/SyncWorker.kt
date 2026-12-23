@@ -28,6 +28,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(contex
         } finally {
             // Even a sync that failed may have brought something.
             Widgets.refreshSoon(applicationContext)
+            Reminders.checkSoon(applicationContext)
         }
     }
 

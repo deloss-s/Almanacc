@@ -4,6 +4,7 @@
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
+  import LinkedText from '../lib/LinkedText.svelte'
   import { dueText, isOverdue, removeTask, tasks, toggleTask } from '../tasks/tasks.svelte'
   import { calendar, type TaskPlace } from './calendar.svelte'
   import Popup from './Popup.svelte'
@@ -25,16 +26,17 @@
         icon="edit"
         label={t('tasks.edit')}
         onclick={() => {
-          close()
+          // Without the card there is no task here any more.
           tasks.editing = { ...task }
+          close()
         }}
       />
       <IconButton
         icon="trash"
         label={t('action.delete')}
         onclick={() => {
-          close()
           void removeTask(task)
+          close()
         }}
       />
       <IconButton icon="close" label={t('action.close')} onclick={close} />
@@ -58,7 +60,7 @@
         {/if}
       </div>
     </div>
-    {#if task.notes}<p class="line"><Icon name="notes" size={20} />{task.notes}</p>{/if}
+    {#if task.notes}<p class="line"><Icon name="notes" size={20} /><LinkedText text={task.notes} /></p>{/if}
     <p class="line">
       <Icon name="list" size={20} />
       <span>

@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Lets the settings ask that saving battery does not delay the checks. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Reminders to the minute, also after a restart. A calendar gets this without a question. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application>
         <receiver android:name=".MonthAgendaWidget" android:exported="false" android:label="@string/widget_month_agenda">
             <intent-filter>
@@ -31,6 +35,16 @@
 
         <!-- The buttons of a notification. -->
         <receiver android:name=".MailActionReceiver" android:exported="false" />
+
+        <!-- Reminders. Android forgets alarms when it restarts or the app is updated. -->
+        <receiver android:name=".ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <activity android:name=".WidgetSettingsActivity" android:excludeFromRecents="true" android:exported="true"
             android:label="@string/widget_settings" android:taskAffinity="" android:theme="@style/WidgetSettings">

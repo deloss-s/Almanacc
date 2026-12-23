@@ -72,17 +72,29 @@ async fn serve_mail(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u
     }
 }
 
-/// Opens an address in the system browser, or a number in the app for calls or messages.
+/// Apps that a link in an event may open directly. ui/src/lib/links.ts has the same list. An
+/// invitation can come from anybody, so no other scheme gets through.
+const APP_SCHEMES: [&str; 8] = [
+    "tel",
+    "sms",
+    "zoommtg",
+    "zoomus",
+    "msteams",
+    "tg",
+    "facetime",
+    "facetime-audio",
+];
+
+/// Opens an address in the app that the system has for it, which is mostly the browser.
 fn open_externally(app: &AppHandle, url: &Url) {
     // Links of messages never have such a scheme, see `sanitize`. Nothing is dialed without the user.
-    let is_number = matches!(url.scheme(), "tel" | "sms");
-    if is_number || is_openable(url.as_str()) {
+    if APP_SCHEMES.contains(&url.scheme()) || is_openable(url.as_str()) {
         let app = app.clone();
         let url = url.to_string();
         // Android answers on the UI thread, which is the one that calls this function.
         tauri::async_runtime::spawn_blocking(move || {
             if app.opener().open_url(url, None::<&str>).is_err() {
-                eprintln!("no app could open a link from a message");
+                eprintln!("no app could open a link");
             }
         });
     }
@@ -120,7 +132,13 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = desktop::plugins(builder).on_window_event(desktop::on_window_event);
     let app = builder
-        .plugin(tauri_plugin_opener::init())
+        // Its script would stop clicks on links and ask for a right that the page does not have.
+        // `open_externally` opens them instead.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_almanacc_android::init())
         .register_asynchronous_uri_scheme_protocol(MAIL_SCHEME, |context, request, responder| {
             let app = context.app_handle().clone();
@@ -233,8 +251,8 @@ pub fn run() {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .on_navigation(move |url| {
                     let internal = is_internal(url);
-                    // Android reports a clicked link here, other systems report it as a new window.
-                    if !internal && cfg!(target_os = "android") {
+                    // Android and macOS report a clicked link here, Windows reports it as a new window.
+                    if !internal && cfg!(any(target_os = "android", target_os = "macos")) {
                         open_externally(&navigation_app, url);
                     }
                     internal
