@@ -81,23 +81,15 @@ export function parseClock(text: string): string | undefined {
 export const toSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
 export const fromSeconds = (seconds: number) => new Date(seconds * 1000);
 
-type LocaleWithWeek = Intl.Locale & {
-  getWeekInfo?: () => { firstDay: number };
-  weekInfo?: { firstDay: number };
-};
+/** Days since Monday. A week begins with it in every language. */
+export const dayOfWeek = (weekday: number) => (weekday + 6) % 7;
 
-/** First day of the week in the system locale, 0 for Sunday. */
-export function firstDayOfWeek(locale = navigator.language): number {
-  const info = new Intl.Locale(locale) as LocaleWithWeek;
-  return ((info.getWeekInfo?.() ?? info.weekInfo)?.firstDay ?? 1) % 7;
-}
-
-export const startOfWeek = (date: Date, firstDay: number) =>
-  addDays(date, -((date.getDay() - firstDay + 7) % 7));
+export const startOfWeek = (date: Date) =>
+  addDays(date, -dayOfWeek(date.getDay()));
 
 export const days = (start: Date, count: number) =>
   Array.from({ length: count }, (_, index) => addDays(start, index));
 
 /** The weeks that a month view shows, as days. Always six, so that the height never jumps. */
-export const monthDays = (date: Date, firstDay: number) =>
-  days(startOfWeek(startOfMonth(date), firstDay), 42);
+export const monthDays = (date: Date) =>
+  days(startOfWeek(startOfMonth(date)), 42);

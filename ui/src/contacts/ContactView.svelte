@@ -4,11 +4,10 @@
   import Icon from '../lib/Icon.svelte'
   import IconButton from '../lib/IconButton.svelte'
   import { t } from '../lib/i18n'
-  import Sortable from '../lib/Sortable.svelte'
   import { composeTo } from '../mail/mail.svelte'
   import Avatar from './Avatar.svelte'
   import { birthdayHint, birthdayText } from './birthday'
-  import { contacts, editContact, removeContact, reorder } from './contacts.svelte'
+  import { contacts, editContact, removeContact } from './contacts.svelte'
   import { labelName } from './labels'
   import { colorFor, numberLink, titleOf } from './people'
 
@@ -78,14 +77,9 @@
     {#if contact.phones.length > 0}
       <section>
         <h2><Icon name="phone" size={18} />{t('contacts.phones')}</h2>
-        <Sortable
-          items={contact.phones}
-          name={(item) => item.value}
-          fixed={readOnly}
-          onmove={(from, to) => void reorder(contact, 'phones', from, to)}
-        >
-          {#snippet row(item, index)}
-            <div class="item">
+        <ul>
+          {#each contact.phones as item, index (index)}
+            <li class="item">
               <span class="value">
                 <a href={numberLink('tel', item.value)} target="_blank" rel="noopener noreferrer"
                   >{item.value}</a
@@ -106,22 +100,17 @@
                 label={t('contacts.copy', { text: item.value })}
                 onclick={() => copy(item.value)}
               />
-            </div>
-          {/snippet}
-        </Sortable>
+            </li>
+          {/each}
+        </ul>
       </section>
     {/if}
     {#if contact.emails.length > 0}
       <section>
         <h2><Icon name="mail" size={18} />{t('contacts.emails')}</h2>
-        <Sortable
-          items={contact.emails}
-          name={(item) => item.value}
-          fixed={readOnly}
-          onmove={(from, to) => void reorder(contact, 'emails', from, to)}
-        >
-          {#snippet row(item, index)}
-            <div class="item">
+        <ul>
+          {#each contact.emails as item, index (index)}
+            <li class="item">
               <span class="value">
                 <span>{item.value}</span>
                 {@render kind(item.label, index, contact.emails.length)}
@@ -140,9 +129,9 @@
                 label={t('contacts.copy', { text: item.value })}
                 onclick={() => copy(item.value)}
               />
-            </div>
-          {/snippet}
-        </Sortable>
+            </li>
+          {/each}
+        </ul>
       </section>
     {/if}
     {#if contact.addresses.length > 0}

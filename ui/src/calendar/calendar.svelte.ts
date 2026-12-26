@@ -11,7 +11,6 @@ import {
   addMonths,
   atMinutes,
   days,
-  firstDayOfWeek,
   fromIso,
   fromSeconds,
   MINUTES_PER_DAY,
@@ -28,7 +27,6 @@ import type { MenuItem } from "../lib/Menu.svelte";
 import { createTask, tasks } from "../tasks/tasks.svelte";
 import { followRule } from "./repeat";
 
-export const weekStart = firstDayOfWeek();
 const AGENDA_DAYS = 30;
 
 export interface Popover {
@@ -87,11 +85,11 @@ function daysFrom(date: Date): Date[] {
     case "day":
       return [date];
     case "week":
-      return days(startOfWeek(date, weekStart), 7);
+      return days(startOfWeek(date), 7);
     case "threeDays":
       return days(date, 3);
     case "month":
-      return monthDays(date, weekStart);
+      return monthDays(date);
     case "agenda":
       return days(date, AGENDA_DAYS);
   }

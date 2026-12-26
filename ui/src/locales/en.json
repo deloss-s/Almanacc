@@ -418,7 +418,6 @@
   "contacts.messageTo": "Send a message to {number}",
   "contacts.mail": "Email",
   "contacts.main": "Main",
-  "contacts.nowMain": "Main: {value}",
   "contacts.more": "More numbers: {count}",
   "contacts.about": "About",
   "contacts.letters": "Go to a letter",

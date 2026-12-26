@@ -1,5 +1,5 @@
 /** How an event repeats. The app keeps the value of an `RRULE`, and the form edits a `Repeat`. */
-import { addDays, addMonths, fromIso, toIso } from "../lib/dates";
+import { addDays, addMonths, dayOfWeek, fromIso, toIso } from "../lib/dates";
 import { formats, t, type MessageKey } from "../lib/i18n";
 
 export type Unit = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
@@ -31,6 +31,9 @@ const daily: Repeat = {
 /** Which of its kind in the month a day is: the first Friday, the second… */
 const place = (day: Date) => Math.ceil(day.getDate() / 7);
 const isLast = (day: Date) => addDays(day, 7).getMonth() !== day.getMonth();
+
+export const sortDays = (weekdays: number[]) =>
+  weekdays.sort((a, b) => dayOfWeek(a) - dayOfWeek(b));
 
 const same = (a: number[], b: number[]) => a.join() === b.join();
 
@@ -105,7 +108,7 @@ export function readRule(rule: string, day: Date): Repeat | undefined {
   if (days.length === 0) return repeat;
   const plain = days.map((one) => DAYS.indexOf(one));
   if (repeat.unit === "WEEKLY" && !plain.includes(-1)) {
-    repeat.weekdays = plain.sort((a, b) => a - b);
+    repeat.weekdays = sortDays(plain);
     return repeat;
   }
   const [, number, name = ""] = /^(-?\d)(\w\w)$/.exec(days.join()) ?? [];
@@ -123,9 +126,7 @@ export function followRule(rule: string, from: Date, to: Date): string {
   const repeat = readRule(rule, from);
   if (!repeat) return rule;
   const turn = (to.getDay() - from.getDay() + 7) % 7;
-  repeat.weekdays = repeat.weekdays
-    .map((day) => (day + turn) % 7)
-    .sort((a, b) => a - b);
+  repeat.weekdays = sortDays(repeat.weekdays.map((day) => (day + turn) % 7));
   if (repeat.monthly === "lastWeekday" && !isLast(to))
     repeat.monthly = "weekday";
   if (repeat.monthly === "weekday" && place(to) === 5)

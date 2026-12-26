@@ -62,7 +62,7 @@ test("a rule follows the day of its event", () => {
   const follow = (rule: string) => followRule(rule, day, next);
   expect(follow("FREQ=WEEKLY;BYDAY=FR")).toBe("FREQ=WEEKLY;BYDAY=SA");
   expect(follow("FREQ=WEEKLY;BYDAY=FR,SA;COUNT=4")).toBe(
-    "FREQ=WEEKLY;BYDAY=SU,SA;COUNT=4",
+    "FREQ=WEEKLY;BYDAY=SA,SU;COUNT=4",
   );
   expect(follow("FREQ=MONTHLY;BYMONTHDAY=25;UNTIL=20270301T205959Z")).toBe(
     "FREQ=MONTHLY;BYMONTHDAY=26;UNTIL=20270301T205959Z",

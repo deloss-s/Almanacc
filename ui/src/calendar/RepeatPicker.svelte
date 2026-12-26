@@ -1,15 +1,15 @@
 <!-- How an event repeats: a list of common rules, and a form for others. -->
 <script lang="ts">
   import DatePicker from '../lib/DatePicker.svelte'
-  import { addDays } from '../lib/dates'
+  import { addDays, days } from '../lib/dates'
   import Dialog from '../lib/Dialog.svelte'
   import { formats, t } from '../lib/i18n'
-  import { weekStart } from './calendar.svelte'
   import {
     monthlyText,
     ownRepeat,
     presets,
     ruleText,
+    sortDays,
     suggestedEnd,
     writeRule,
     type Repeat,
@@ -36,8 +36,8 @@
   const offered = $derived(presets(day))
   const isOther = $derived(rule !== '' && !offered.includes(rule))
   const value = $derived(rule || (irregular ? IRREGULAR : ''))
-  // 4 January 2026 was a Sunday.
-  const week = Array.from({ length: 7 }, (_, index) => addDays(new Date(2026, 0, 4 + weekStart), index))
+  // 5 January 2026 was a Monday.
+  const week = days(new Date(2026, 0, 5), 7)
   const isLast = $derived(addDays(day, 7).getMonth() !== day.getMonth())
   const units: Unit[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']
   const unitKeys = {
@@ -68,7 +68,7 @@
     if (!own) return
     const others = own.weekdays.filter((one) => one !== weekday)
     if (others.length === own.weekdays.length) others.push(weekday)
-    if (others.length > 0) own.weekdays = others.sort((a, b) => a - b)
+    if (others.length > 0) own.weekdays = sortDays(others)
   }
 
   function finish() {

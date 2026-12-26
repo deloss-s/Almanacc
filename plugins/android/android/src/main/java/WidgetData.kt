@@ -27,7 +27,7 @@ internal value class Day(val number: Long) : Comparable<Day> {
     val ofWeek get() = calendar().get(Calendar.DAY_OF_WEEK)
 
     fun startOfMonth() = this - (ofMonth - 1)
-    fun startOfWeek(first: Int) = this - (ofWeek - first + 7) % 7
+    fun startOfWeek() = this - (ofWeek - Calendar.MONDAY + 7) % 7
     fun plusMonths(months: Int): Day {
         val calendar = startOfMonth().calendar()
         calendar.add(Calendar.MONTH, months)

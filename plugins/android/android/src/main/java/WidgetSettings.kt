@@ -2,7 +2,6 @@ package io.github.deloss_s.almanacc.background
 
 import android.content.Context
 import android.content.SharedPreferences
-import java.util.Calendar
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,13 +13,9 @@ internal data class WidgetSettings(
     val lists: Set<Long>? = null,
     val completed: Boolean = false,
     val theme: String = SYSTEM,
-    /** As in `Calendar`, or 0 for the usual one. */
-    val weekStart: Int = Calendar.MONDAY,
     /** The size of everything in the widget, in percent. */
     val scale: Int = 100,
 ) {
-    val firstDay get() = if (weekStart == 0) Calendar.getInstance().firstDayOfWeek else weekStart
-
     fun save(context: Context, id: Int) {
         val json = JSONObject()
             .put("view", view)
@@ -28,7 +23,6 @@ internal data class WidgetSettings(
             .put("lists", lists?.let { JSONArray(it) })
             .put("completed", completed)
             .put("theme", theme)
-            .put("weekStart", weekStart)
             .put("scale", scale)
         store(context).edit().putString("$id", json.toString()).apply()
     }
@@ -56,7 +50,7 @@ internal data class WidgetSettings(
             }
             return WidgetSettings(
                 json.optString("view", AGENDA), ids("calendars"), ids("lists"),
-                json.optBoolean("completed"), json.optString("theme", SYSTEM), json.optInt("weekStart", Calendar.MONDAY),
+                json.optBoolean("completed"), json.optString("theme", SYSTEM),
                 json.optInt("scale", 100).coerceIn(SMALLEST, LARGEST),
             )
         }

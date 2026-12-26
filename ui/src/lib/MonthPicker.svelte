@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { addMonths, firstDayOfWeek, monthDays, sameDay, startOfMonth } from './dates'
+  import { addMonths, monthDays, sameDay, startOfMonth } from './dates'
   import IconButton from './IconButton.svelte'
   import { formats, t } from './i18n'
 
@@ -12,11 +12,10 @@
   }
 
   let { selected, onpick, now = new Date(), marked = [] }: Props = $props()
-  const weekStart = firstDayOfWeek()
 
   /** Follows the selected day, but can look at other months on its own. */
   let month = $derived(startOfMonth(selected))
-  const shown = $derived(monthDays(month, weekStart))
+  const shown = $derived(monthDays(month))
   const active = $derived(new Set(marked.map((day) => day.toDateString())))
 </script>
 

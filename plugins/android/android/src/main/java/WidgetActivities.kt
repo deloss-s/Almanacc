@@ -18,7 +18,6 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
-import java.util.Calendar
 
 /** Receives a tap on a row of a widget and is gone at once. */
 class WidgetTapActivity : Activity() {
@@ -122,15 +121,6 @@ class WidgetSettingsActivity : Activity() {
             ),
             settings.theme,
         ) { old, value -> old.copy(theme = value) }
-        if (!isTasks) {
-            // 4 January 1970 was a Sunday.
-            val day = { number: Int -> "$number" to Day(2L + number).format("EEEE") }
-            choice(
-                R.string.widget_week_start,
-                listOf(day(Calendar.MONDAY), day(Calendar.SUNDAY), "0" to getString(R.string.widget_theme_system)),
-                "${settings.weekStart}",
-            ) { old, value -> old.copy(weekStart = value.toInt()) }
-        }
         page.addView(Button(this).apply {
             setText(R.string.widget_save)
             setOnClickListener { save() }

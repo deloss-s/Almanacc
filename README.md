@@ -100,8 +100,8 @@ What you can try in the demo:
   date appear in the calendar with a round box. A click on the box completes the task, a click on the title opens it.
   A task can have a time and then stands at its hour.
 - **Contacts:** the people of all accounts in one list, with a search by name, company, address or number.
-  The list shows the first number. In a contact with several numbers or addresses, drag one by its dots to another
-  place. The first one is the main one, in Google Contacts too. Google may change the order of the others.
+  The list shows the first number. To put the numbers or addresses of a contact in another order, press
+  **Edit** and drag one by its dots. The first one is the main one, in Google Contacts too. Google may change the order of the others.
 
 **Contact lists.** Choose a list in the side panel to see only its contacts. You manage the lists in the account.
 
@@ -342,8 +342,8 @@ Hold an empty place of the home screen, choose **Widgets** and then **Almanacc**
 - **Calendar:** a schedule, three days, a week or a month. Before Android 12 only the schedule and the month.
 - **Tasks:** your lists with checkboxes. A completed task stays for ten minutes, so that you can take it back.
 
-Each widget has settings of its own: which calendars and task lists it shows, a light or a black background, the
-first day of the week and, from Android 12, the scale from 80 to 180 %. They open when you add the widget. Later, hold the widget and tap the pencil; before
+Each widget has settings of its own: which calendars and task lists it shows, a light or a black background
+and, from Android 12, the scale from 80 to 180 %. They open when you add the widget. Later, hold the widget and tap the pencil; before
 Android 12, add it again. A widget changes when you leave the app, after each background check and at midnight.
 
 Android starts Almanacc about every 15 minutes to check for mail, even when the app is closed. The
