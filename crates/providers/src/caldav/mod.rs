@@ -9,6 +9,7 @@ pub(crate) mod events;
 pub(crate) mod export;
 pub(crate) mod ics;
 pub(crate) mod import;
+mod series;
 mod tasks;
 pub(crate) mod vcard;
 
@@ -85,7 +86,7 @@ fn is_due(
 }
 
 /// A new file with one event or task.
-fn new_file(id: &str, kind: &str) -> Component {
+pub(crate) fn new_file(id: &str, kind: &str) -> Component {
     let mut root = Component::new("VCALENDAR");
     root.add("VERSION", "", "2.0");
     root.add("PRODID", "", "-//Almanacc//EN");

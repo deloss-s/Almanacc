@@ -100,8 +100,8 @@ size of a personal mailbox. QRESYNC would add a second path that needs its own t
 ## 17. The mail test uses the Dovecot program, not a container
 
 It starts in a second, needs no Docker and can be cut off from the network. On macOS, Dovecot dropped TLS
-connections by itself, so the test puts its own TLS proxy in front. CI has a separate job for it, because
-Dovecot must not run as root there. *That job has never run yet.*
+connections by itself, so the test puts its own TLS proxy in front. Dovecot must
+not run as root.
 
 ## 18. Sections without a function are hidden for real accounts
 
@@ -180,10 +180,10 @@ which would change the color in every other app of the user.
 `ics.rs` keeps every line that it does not understand, so that alarms, attachments and private fields of other
 programs survive. *Rejected:* writing the file anew from the fields of the app.
 
-## 32. A CalDAV change applies to one date of a series
+## 32. A single date of a series is an exception
 
-A changed date becomes an override and a deleted one an exception, as with Google in this app. Choosing "this and
-following" or "all" comes later. A single date cannot move to another calendar.
+A changed date becomes an override and a deleted one an exception, as with Google in this app. A single date cannot
+move to another calendar. Decision 63 is about all dates and the following ones.
 
 ## 33. No invitations over CalDAV
 
@@ -388,3 +388,25 @@ Reminders by mail stay as they are on the server.
 
 The reminders for new events are a setting of the app, not of the calendar on the server. Events from elsewhere without
 reminders stay silent.
+
+## 63. A series changes on the server, and the app reads it again
+
+Every date stays a row of its own in `events`. A change of all dates, or of one and the following, goes into the queue
+`series_changes`. Until the server has it, the app shows rows of its own (`made_by`) and hides the old ones
+(`hidden_by`). A refusal or "Undo" brings those back. After success the calendar is read completely, and the server's
+dates take the place of the app's. *Rejected:* working out every row on the device, because the server decides about
+exceptions.
+
+"This and following" ends the old series before that date and begins a new one, as Google does. A mark in the new
+one (`X-ALMANACC-CHANGE`, or a private property at Google) keeps a repeated attempt from making it twice. When a
+Google series is cut, later dates that had been changed on their own lose those changes; deleted ones stay deleted.
+With CalDAV both are kept.
+
+A date cannot be edited while its series is on the way. A series moves only within its account. Rules that the form
+does not know are shown as "own rule" and stay as they are. If the event moves to another day, a rule that names the day
+moves with it.
+
+## 64. No checks on the git server
+
+The owner had the Forgejo workflow removed. Every one of its runs had failed, and each built everything from nothing.
+The same checks run on the Mac before a release. This departs from `SPEC.md`, which asks for CI.

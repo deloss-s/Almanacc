@@ -15,10 +15,12 @@ use almanacc_core::{
 use async_trait::async_trait;
 use chrono::{Datelike, Days, Local, NaiveDate, TimeZone};
 
+use crate::series;
+
 pub const KIND: &str = "demo";
 
 /// Increase after changing the generated data. Existing demo data is then created again.
-const DATA_VERSION: &str = "7";
+const DATA_VERSION: &str = "8";
 const VERSION_KEY: &str = "demo_data_version";
 
 const HOUR: i64 = 3600;
@@ -425,7 +427,19 @@ fn event(calendar_id: i64, title: &str, time: EventTime, location: &str) -> Even
         description: String::new(),
         guests: String::new(),
         reminders: vec![10],
+        series: None,
+        repeat: String::new(),
     }
+}
+
+const WEEKLY: &str = "FREQ=WEEKLY";
+
+fn add_series(database: &Database, event: Event, repeat: &str) -> Result<()> {
+    let event = Event {
+        repeat: repeat.into(),
+        ..event
+    };
+    series::save(database, &event, false, true, sync::now()).map(|_| ())
 }
 
 fn timed(day: NaiveDate, (hour, minute): (u32, u32), minutes: i64) -> EventTime {
@@ -650,26 +664,13 @@ fn add_personal_plans(database: &Database, account: i64, today: NaiveDate) -> Re
     let sport = database.add_calendar(account, "Sport", "#e37400", false)?;
     let holidays = database.add_calendar(account, "Holidays", "#8430ce", true)?;
     let monday = date(today, -i64::from(today.weekday().num_days_from_monday()));
-    for week in -4..=8 {
-        let day = |weekday: i64| date(monday, week * 7 + weekday);
-        database.import_event(&event(
-            sport,
-            "Swimming",
-            timed(day(1), (18, 30), 60),
-            "City pool",
-        ))?;
-        database.import_event(&event(
-            sport,
-            "Running",
-            timed(day(5), (9, 0), 45),
-            "River park",
-        ))?;
-        database.import_event(&event(
-            home,
-            "Call with parents",
-            timed(day(6), (17, 0), 30),
-            "",
-        ))?;
+    let day = |weekday: i64| date(monday, -28 + weekday);
+    for (calendar, title, time, location) in [
+        (sport, "Swimming", timed(day(1), (18, 30), 60), "City pool"),
+        (sport, "Running", timed(day(5), (9, 0), 45), "River park"),
+        (home, "Call with parents", timed(day(6), (17, 0), 30), ""),
+    ] {
+        add_series(database, event(calendar, title, time, location), WEEKLY)?;
     }
     let mut dinner = event(
         home,
@@ -716,30 +717,24 @@ fn add_work_plans(database: &Database, account: i64, today: NaiveDate) -> Result
     let work = database.add_calendar(account, "Work", "#1e8e3e", false)?;
     let team = database.add_calendar(account, "Team", "#d01884", false)?;
     let monday = date(today, -i64::from(today.weekday().num_days_from_monday()));
-    for week in -4..=8 {
-        let day = |weekday: i64| date(monday, week * 7 + weekday);
-        for weekday in 0..5 {
-            let time = timed(day(weekday), (9, 30), 15);
-            database.import_event(&event(team, "Daily check-in", time, "Video call"))?;
-        }
-        let mut planning = event(work, "Planning", timed(day(0), (11, 0), 90), "Room 3.2");
-        planning.guests = "priya@work.example, omar@work.example".into();
-        planning.description = "Decide what goes into the next release.".into();
-        database.import_event(&planning)?;
-        database.import_event(&event(
-            team,
-            "Team lunch",
-            timed(day(2), (12, 30), 60),
-            "Canteen",
-        ))?;
-        database.import_event(&event(
-            work,
-            "Review with Tomas",
-            timed(day(3), (14, 0), 60),
-            "",
-        ))?;
-        database.import_event(&event(work, "Focus time", timed(day(3), (14, 30), 120), ""))?;
-    }
+    let day = |weekday: i64| date(monday, -28 + weekday);
+    let check_in = event(
+        team,
+        "Daily check-in",
+        timed(day(0), (9, 30), 15),
+        "Video call",
+    );
+    add_series(database, check_in, "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR")?;
+    let mut planning = event(work, "Planning", timed(day(0), (11, 0), 90), "Room 3.2");
+    planning.guests = "priya@work.example, omar@work.example".into();
+    planning.description = "Decide what goes into the next release.".into();
+    add_series(database, planning, WEEKLY)?;
+    let time = timed(day(2), (12, 30), 60);
+    add_series(database, event(team, "Team lunch", time, "Canteen"), WEEKLY)?;
+    let time = timed(day(3), (14, 0), 60);
+    add_series(database, event(work, "Review with Tomas", time, ""), WEEKLY)?;
+    let time = timed(day(3), (14, 30), 120);
+    add_series(database, event(work, "Focus time", time, ""), WEEKLY)?;
     database.import_event(&event(
         work,
         "Budget draft",

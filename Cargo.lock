@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "almanacc"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "almanacc-core",
  "almanacc-providers",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "almanacc-core"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "ammonia",
  "async-trait",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "almanacc-providers"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "almanacc-core",
  "async-imap",
@@ -99,6 +99,7 @@ dependencies = [
  "chrono-tz",
  "futures-util",
  "hickory-resolver",
+ "iana-time-zone",
  "keyring",
  "lettre",
  "rcgen",
@@ -4689,7 +4690,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-almanacc-android"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "serde",
  "tauri",

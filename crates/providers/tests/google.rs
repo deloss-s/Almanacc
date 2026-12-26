@@ -21,6 +21,7 @@ use almanacc_providers::{
     hub::{Event, Hub, WantedServices},
     profile::{Profile, Store},
     secrets::MemorySecrets,
+    series,
 };
 use fake::{ADDRESS, CLIENT, Google, group};
 use serde_json::json;
@@ -186,6 +187,8 @@ fn appointment(calendar_id: i64, title: &str) -> Appointment {
         description: String::new(),
         guests: String::new(),
         reminders: vec![10],
+        series: None,
+        repeat: String::new(),
     }
 }
 
@@ -600,6 +603,125 @@ async fn events_go_both_ways() {
     .await;
     app.sync().await;
     assert_eq!(app.titles(), ["Free day"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whole_series_are_created_changed_and_deleted() {
+    let google = Google::start(0).await;
+    let app = App::start(&google).await;
+    let masters = || {
+        let state = google.state();
+        let found = state.events.values().map(|(_, item)| item);
+        let found = found.filter(|i| i["status"] != "cancelled" && !i["recurrence"].is_null());
+        found.cloned().collect::<Vec<_>>()
+    };
+    let shown = |title: &str| {
+        let mut events = app.all_events();
+        events.retain(|event| event.title == title);
+        events
+    };
+    let sent = || {
+        let left = app.database().next_event_change_at(app.account).unwrap();
+        left.is_none()
+    };
+
+    let mut course = appointment(app.calendar("Mia").id, "Course");
+    course.repeat = "FREQ=DAILY;COUNT=6".into();
+    series::save(app.database(), &course, false, true, now()).unwrap();
+    assert_eq!(shown("Course").len(), 6);
+    // It is not there yet, so there is nothing that could be changed.
+    let early = shown("Course")[2].clone();
+    assert!(app.database().save_event(&early, now()).is_err());
+    app.hub.push();
+    eventually("the series arrives", || masters().len() == 1 && sent()).await;
+    app.sync().await;
+    let dates = shown("Course");
+    assert_eq!(dates.len(), 6);
+    assert_eq!(dates[0].repeat, "FREQ=DAILY;COUNT=6");
+    assert!(masters()[0]["start"]["timeZone"].is_string());
+
+    // One date is left out, and one gets another title.
+    app.database()
+        .delete_event(dates[4].id.unwrap(), now() - 60)
+        .unwrap();
+    let mut exam = dates[1].clone();
+    exam.title = "Exam".into();
+    app.save(&exam);
+    eventually("both arrive", sent).await;
+    app.sync().await;
+    assert_eq!((shown("Course").len(), shown("Exam").len()), (4, 1));
+
+    // From the fourth on it is somewhere else and an hour later.
+    let before = shown("Course")[2].clone();
+    let EventTime::Timed { starts_at, ends_at } = before.time else {
+        panic!("this is no day");
+    };
+    let mut after = before.clone();
+    after.location = "Room 2".into();
+    after.time = EventTime::Timed {
+        starts_at: starts_at + 3600,
+        ends_at: ends_at + 3600,
+    };
+    let there = |place: &str| {
+        let mut events = app.all_events();
+        events.retain(|event| event.location == place);
+        events.len()
+    };
+    series::save(app.database(), &after, true, false, now()).unwrap();
+    assert_eq!((there(""), there("Room 2")), (3, 2));
+    app.hub.push();
+    eventually("the series is cut", || masters().len() == 2 && sent()).await;
+    app.sync().await;
+    assert_eq!((there(""), there("Room 2")), (3, 2));
+    assert!(
+        app.all_events()
+            .iter()
+            .any(|event| event.time == after.time)
+    );
+    assert_eq!(shown("Exam").len(), 1);
+
+    // All of the first part. A deletion can be undone for a moment.
+    let first = shown("Course")[0].id.unwrap();
+    let id = series::delete(app.database(), first, false, now()).unwrap();
+    assert_eq!((there(""), there("Room 2")), (0, 2));
+    app.sync().await;
+    assert_eq!((there(""), there("Room 2")), (0, 2));
+    assert!(app.database().undo_series(id, now()).unwrap());
+    assert_eq!((there(""), there("Room 2")), (3, 2));
+    series::delete(app.database(), first, false, now() - 60).unwrap();
+    app.hub.push();
+    eventually("the series is gone", || masters().len() == 1 && sent()).await;
+    app.sync().await;
+    assert_eq!((there(""), there("Room 2")), (0, 2));
+
+    // A refusal brings the old dates back.
+    let mut refused = shown("Course")[0].clone();
+    refused.title = "refuse".into();
+    series::save(app.database(), &refused, false, false, now()).unwrap();
+    assert_eq!(shown("refuse").len(), 2);
+    app.hub.push();
+    eventually("the title is back", || shown("Course").len() == 2 && sent()).await;
+    assert!(app.notices().contains("no such title"));
+
+    // The series ends, and only the opened date stays.
+    let mut single = shown("Course")[1].clone();
+    single.repeat = String::new();
+    app.sync().await;
+    single.id = shown("Course")[1].id;
+    series::save(app.database(), &single, false, true, now()).unwrap();
+    app.hub.push();
+    eventually("the rule is gone", || masters().is_empty() && sent()).await;
+    app.sync().await;
+    let left = app.all_events();
+    assert_eq!((left.len(), left[0].series.as_deref()), (1, None));
+    // And it can repeat again.
+    let mut again = left[0].clone();
+    again.repeat = "FREQ=WEEKLY;COUNT=3".into();
+    series::save(app.database(), &again, false, true, now()).unwrap();
+    app.hub.push();
+    eventually("it repeats", || masters().len() == 1 && sent()).await;
+    app.sync().await;
+    assert_eq!(app.all_events().len(), 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]

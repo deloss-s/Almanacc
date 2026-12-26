@@ -10,6 +10,7 @@
     calendar,
     calendarOf,
     canEdit,
+    dayOf,
     edit,
     remove,
     save,
@@ -20,6 +21,7 @@
   import Popup from './Popup.svelte'
   import ReminderList from './ReminderList.svelte'
   import { reminderText } from './reminders'
+  import { ruleText } from './repeat'
 
   let { popover }: { popover: Popover } = $props()
 
@@ -125,6 +127,12 @@
         <p class="when">{timeText(event, true)}</p>
       </div>
     </div>
+    {#if event.series !== null}
+      <p class="line">
+        <Icon name="repeat" size={20} />
+        <span>{event.repeat ? ruleText(event.repeat, dayOf(event)) : t('repeat.irregular')}</span>
+      </p>
+    {/if}
     {#if event.location}<p class="line"><Icon name="place" size={20} /><LinkedText text={event.location} /></p>{/if}
     {#if event.guests}<p class="line"><Icon name="people" size={20} />{event.guests}</p>{/if}
     {#if event.description}<p class="line"><Icon name="notes" size={20} /><LinkedText text={event.description} /></p>{/if}

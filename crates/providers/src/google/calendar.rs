@@ -1,7 +1,7 @@
 //! Google Calendar through its own API.
 //!
-//! Google expands repeating events itself, so every occurrence is an event here. A change of one
-//! concerns only this occurrence.
+//! Google expands repeating events itself, so every occurrence is an event here. See `series` for
+//! changes of all of them.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -13,7 +13,9 @@ use almanacc_core::{
     Error, Result, mime,
     model::{Event, EventTime, reminders},
     provider::{CalendarProvider, Pushed},
-    storage::{Database, EventChange, Imported, NewCalendar, RemoteCalendar, RemoteEvent},
+    storage::{
+        Database, EventChange, Imported, NewCalendar, RemoteCalendar, RemoteEvent, SeriesChange,
+    },
     sync::now,
 };
 use async_trait::async_trait;
@@ -28,7 +30,10 @@ use crate::caldav::{
     import,
 };
 
-use super::api::{Api, Failure, Request, escaped, list, text};
+use super::{
+    api::{Api, Failure, Request, escaped, list, text},
+    series,
+};
 
 const POLL: Duration = Duration::from_secs(60);
 /// Which part of the calendar is kept on this device.
@@ -41,7 +46,7 @@ const COLOR: &str = "#0b57d0";
 const MOST_REMINDERS: usize = 5;
 
 pub struct GoogleCalendar {
-    api: Arc<Api>,
+    pub(super) api: Arc<Api>,
 }
 
 impl GoogleCalendar {
@@ -60,11 +65,11 @@ impl GoogleCalendar {
         format!("{base}/users/me/calendarList/{}", escaped(calendar))
     }
 
-    fn events_url(&self, calendar: &str) -> String {
+    pub(super) fn events_url(&self, calendar: &str) -> String {
         format!("{}/events", self.calendar_url(calendar))
     }
 
-    fn event_url(&self, calendar: &str, event: &str) -> String {
+    pub(super) fn event_url(&self, calendar: &str, event: &str) -> String {
         format!("{}/{}", self.events_url(calendar), escaped(event))
     }
 
@@ -147,7 +152,43 @@ impl GoogleCalendar {
         if complete {
             calendar.compared_at = Some(now);
         }
-        database.apply_remote_events(&calendar, &events, &removed, complete)
+        let rules = self.rules(&calendar, &events, complete).await?;
+        let changed = database.apply_remote_events(&calendar, &events, &removed, complete)?;
+        Ok(database.set_series(calendar.id, &rules, complete)? || changed)
+    }
+
+    /// How the series of the events repeat. The occurrences do not tell it.
+    async fn rules(
+        &self,
+        calendar: &RemoteCalendar,
+        events: &[RemoteEvent],
+        complete: bool,
+    ) -> Result<Vec<(String, String)>> {
+        let series = events.iter().filter_map(|event| event.event.series.clone());
+        let series: HashSet<String> = series.collect();
+        let mut rules = Vec::new();
+        if complete && !series.is_empty() {
+            for item in self.everything(&calendar.remote_id).await? {
+                let id = text(&item["id"]);
+                if series.contains(&id) {
+                    rules.push((id, series::repeat(&item)));
+                }
+            }
+        } else {
+            for id in series {
+                let request = Request::get(self.event_url(&calendar.remote_id, &id));
+                match self.api.call(request).await {
+                    Ok(item) => rules.push((id, series::repeat(&item))),
+                    // It has gone in this moment.
+                    Err(Failure {
+                        error: Error::NotFound,
+                        ..
+                    }) => {}
+                    Err(failure) => return Err(failure.error),
+                }
+            }
+        }
+        Ok(rules)
     }
 
     /// Repeating events as such, together with their exceptions.
@@ -302,6 +343,8 @@ impl GoogleCalendar {
         let server = read_event(item, base.calendar_id, &Defaults::same(&base.reminders))?;
         let same = Event {
             id: base.id,
+            series: base.series.clone(),
+            repeat: base.repeat.clone(),
             ..server.event.clone()
         } == *base;
         (!same).then_some(server)
@@ -450,6 +493,10 @@ impl CalendarProvider for GoogleCalendar {
         }
     }
 
+    async fn push_series(&self, change: &SeriesChange) -> Result<()> {
+        self.change_series(change).await
+    }
+
     async fn create_calendar(&self, name: &str, _color: &str) -> Result<NewCalendar> {
         let url = format!("{}/calendars", self.api.endpoints.calendar);
         let request = Request::new(Method::POST, url)
@@ -557,7 +604,7 @@ impl CalendarProvider for GoogleCalendar {
 }
 
 /// Google's events in the words of iCalendar.
-fn components(items: &[Value], reminders: &Defaults) -> Result<Vec<Component>> {
+pub(super) fn components(items: &[Value], reminders: &Defaults) -> Result<Vec<Component>> {
     let mut found = Vec::new();
     for item in items {
         let Some(event) = read_event(item, 0, reminders) else {
@@ -708,7 +755,7 @@ fn recurrence(root: &Component, component: &Component) -> Result<Vec<String>> {
 }
 
 /// When a part of a series was planned.
-fn planned(time: &Value) -> Option<When> {
+pub(super) fn planned(time: &Value) -> Option<When> {
     if let Some(day) = time["date"].as_str() {
         return NaiveDate::parse_from_str(day, "%Y-%m-%d")
             .ok()
@@ -784,7 +831,7 @@ fn next_etag(etag: &mut String, item: &Value) -> Result<()> {
 }
 
 /// Guests should learn of a change, but nobody gets mail about an event without any.
-fn updates(guests: &[&str]) -> &'static str {
+pub(super) fn updates(guests: &[&str]) -> &'static str {
     if guests.iter().any(|guests| !guests.trim().is_empty()) {
         "all"
     } else {
@@ -823,7 +870,11 @@ fn with_addresses(html: &str) -> String {
 }
 
 /// Returns `None` for events that are deleted or not worth showing.
-fn read_event(item: &Value, calendar_id: i64, defaults: &Defaults) -> Option<RemoteEvent> {
+pub(super) fn read_event(
+    item: &Value,
+    calendar_id: i64,
+    defaults: &Defaults,
+) -> Option<RemoteEvent> {
     // Google lists the place of work of every day as an event.
     if item["status"] == "cancelled" || item["eventType"] == "workingLocation" {
         return None;
@@ -861,6 +912,7 @@ fn read_event(item: &Value, calendar_id: i64, defaults: &Defaults) -> Option<Rem
         .collect();
     let own = &item["reminders"];
     let is_day = matches!(time, EventTime::AllDay { .. });
+    let (series, planned) = series::place(item);
     Some(RemoteEvent {
         remote_id: text(&item["id"]),
         etag: text(&item["etag"]),
@@ -886,13 +938,16 @@ fn read_event(item: &Value, calendar_id: i64, defaults: &Defaults) -> Option<Rem
             } else {
                 defaults.timed.clone()
             },
+            series,
+            repeat: String::new(),
         },
+        planned,
     })
 }
 
 /// The reminders of events that have none of their own.
 #[derive(Debug, Clone, Default)]
-struct Defaults {
+pub(super) struct Defaults {
     timed: Vec<i64>,
     days: Vec<i64>,
 }
@@ -922,7 +977,11 @@ fn minutes_of(found: &Value) -> Vec<i64> {
 
 /// The fields that the user has changed. Everything else on the server stays as it is. `current` is
 /// what the server has, if the guests or reminders are different.
-fn differences(base: Option<&Event>, event: &Event, current: &Value) -> Map<String, Value> {
+pub(super) fn differences(
+    base: Option<&Event>,
+    event: &Event,
+    current: &Value,
+) -> Map<String, Value> {
     let mut body = Map::new();
     let differs = |same: fn(&Event, &Event) -> bool| base.is_none_or(|base| !same(base, event));
     if differs(|a, b| a.title == b.title) {
@@ -989,7 +1048,7 @@ fn differences(base: Option<&Event>, event: &Event, current: &Value) -> Map<Stri
     body
 }
 
-fn date_time(seconds: i64) -> String {
+pub(super) fn date_time(seconds: i64) -> String {
     let time = DateTime::<Utc>::UNIX_EPOCH + TimeDelta::seconds(seconds);
     time.to_rfc3339_opts(SecondsFormat::Secs, true)
 }

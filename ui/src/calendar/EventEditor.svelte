@@ -8,12 +8,16 @@
   import TimePicker from '../lib/TimePicker.svelte'
   import { calendar, defaultReminders, edit, remove, save } from './calendar.svelte'
   import ReminderList from './ReminderList.svelte'
+  import { followRule } from './repeat'
+  import RepeatPicker from './RepeatPicker.svelte'
 
   let { event }: { event: CalendarEvent } = $props()
 
   // The form edits a copy, which starts from the event once.
   // svelte-ignore state_referenced_locally
   const { time } = event
+  // svelte-ignore state_referenced_locally
+  const original = $state.snapshot(event)
   const now = toSeconds(atMinutes(calendar.date, 9 * 60))
   const from = fromSeconds(time.kind === 'timed' ? time.startsAt : now)
   const to = fromSeconds(time.kind === 'timed' ? time.endsAt : now + 3600)
@@ -21,6 +25,14 @@
   const onOwnServer = $derived.by(() => {
     const own = calendar.calendars.find((item) => item.id === event.calendarId)
     return own && account(own.accountId)?.kind === 'caldav'
+  })
+
+  /** A series stays in its account. */
+  const targets = $derived.by(() => {
+    const own = calendar.calendars.find((item) => item.id === original.calendarId)
+    return calendar.calendars.filter(
+      (item) => !item.readOnly && (original.series === null || item.accountId === own?.accountId),
+    )
   })
 
   let allDay = $state(time.kind === 'allDay')
@@ -50,14 +62,15 @@
       const length = fromIso(endDate).getTime() - fromIso(startDate).getTime()
       endDate = toIso(new Date(fromIso(value).getTime() + length + 3_600_000))
     }
+    if (value && startDate) event.repeat = followRule(event.repeat, fromIso(startDate), fromIso(value))
     startDate = value
   }
 
   function onsubmit(submit: SubmitEvent) {
     submit.preventDefault()
     if (!complete || reversed) return
-    void save({
-      ...event,
+    const changed = {
+      ...$state.snapshot(event),
       reminders: allDay ? reminders.day : reminders.timed,
       time: allDay
         ? { kind: 'allDay', startDate, endDate }
@@ -66,7 +79,8 @@
             startsAt: moment(startDate, startTime),
             endsAt: moment(endDate, endTime),
           },
-    })
+    } satisfies CalendarEvent
+    void save(changed, original)
   }
 
   const heading = $derived(t(event.id === null ? 'calendar.new' : 'calendar.edit'))
@@ -111,11 +125,17 @@
       {/if}
     </div>
     {#if complete && reversed}<p class="error" role="alert">{t('calendar.reversed')}</p>{/if}
+    <RepeatPicker
+      rule={event.repeat}
+      day={fromIso(startDate)}
+      irregular={original.series !== null && original.repeat === ''}
+      onchange={(rule) => (event.repeat = rule)}
+    />
     <div>
       <label class="field">
         {t('calendar.calendar')}
         <select bind:value={event.calendarId}>
-          {#each calendar.calendars.filter((item) => !item.readOnly) as item (item.id)}
+          {#each targets as item (item.id)}
             <option value={item.id}>{accountTitle(account(item.accountId))} · {item.name}</option>
           {/each}
         </select>
@@ -144,7 +164,7 @@
     </label>
     <footer>
       {#if event.id !== null}
-        <button type="button" class="button text danger" onclick={() => remove(event)}>
+        <button type="button" class="button text danger" onclick={() => remove(original)}>
           {t('action.delete')}
         </button>
       {/if}

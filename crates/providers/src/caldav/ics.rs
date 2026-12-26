@@ -727,6 +727,53 @@ pub fn occurrences(root: &Component, from: i64, to: i64) -> Vec<Occurrence<'_>> 
     found
 }
 
+/// The first time that the rule of a component names. Its own beginning need not fit the rule.
+pub fn first_by_rule(root: &Component, component: &Component) -> Option<When> {
+    let first = Moment::read(root, component.get("DTSTART")?)?;
+    let rule = Rule::read(component, first.zone.as_ref().unwrap_or(&Zone::Utc));
+    let start = first.local.and_utc().with_timezone(&Tz::UTC);
+    let rule = rule.rules.first()?.parse::<RRule<Unvalidated>>().ok()?;
+    let set = RRuleSet::new(start).rrule(rule.validate(start).ok()?);
+    let found = set.all(1).dates.into_iter().next()?;
+    Some(first.at_local(found.naive_utc()).when())
+}
+
+/// How many times the rules of a series name before `when`.
+pub fn count_before(root: &Component, component: &Component, when: When) -> usize {
+    let start = component.get("DTSTART").and_then(|p| Moment::read(root, p));
+    let Some(first) = start else { return 0 };
+    let rule = Rule::read(component, first.zone.as_ref().unwrap_or(&Zone::Utc));
+    let until = first.local_of(when) - TimeDelta::seconds(1);
+    rule.times(first.local, first.local, until).len()
+}
+
+/// Whether a series has a date at `when`.
+pub fn has_date(root: &Component, component: &Component, when: When) -> bool {
+    let mut file = Component::new("VCALENDAR");
+    let zones = root.children.iter();
+    file.children = zones.filter(|c| c.name == "VTIMEZONE").cloned().collect();
+    file.children.push(component.clone());
+    occurrence(&file, Some(when)).is_some()
+}
+
+/// Writes properties such as `EXDATE` like the beginning of the component.
+pub fn set_times(root: &Component, component: &mut Component, name: &str, times: &[When]) {
+    component.remove(name);
+    for when in times {
+        let (params, value) = written_like(root, component.get("DTSTART"), *when);
+        component.add(name, &params, &value);
+    }
+}
+
+/// A moment on the clocks of a time zone, and back.
+pub fn local_time(at: i64, zone: chrono_tz::Tz) -> NaiveDateTime {
+    Zone::Named(zone).to_local(at)
+}
+
+pub fn utc_time(local: NaiveDateTime, zone: chrono_tz::Tz) -> i64 {
+    Zone::Named(zone).to_utc(local)
+}
+
 /// Finds one event: a part of a series, or the only one.
 pub fn occurrence(root: &Component, wanted: Option<When>) -> Option<Occurrence<'_>> {
     let (from, to) = match wanted {

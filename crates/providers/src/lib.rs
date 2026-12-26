@@ -11,6 +11,7 @@ pub mod news;
 pub mod profile;
 pub mod reminders;
 pub mod secrets;
+pub mod series;
 mod smtp;
 mod tls;
 mod transfer;

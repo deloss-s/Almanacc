@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-undo-series"
+description = "Enables the undo_series command without any pre-configured scope."
+commands.allow = ["undo_series"]
+
+[[permission]]
+identifier = "deny-undo-series"
+description = "Denies the undo_series command without any pre-configured scope."
+commands.deny = ["undo_series"]

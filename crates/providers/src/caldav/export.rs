@@ -63,6 +63,32 @@ pub fn file(name: &str, parts: impl IntoIterator<Item = Component>) -> String {
     root.write()
 }
 
+/// Adds a description of each official time zone in which an event of the file begins.
+pub fn describe_zones(root: &mut Component) {
+    let mut wanted: BTreeMap<String, i32> = BTreeMap::new();
+    for start in root
+        .children
+        .iter()
+        .filter_map(|child| child.get("DTSTART"))
+    {
+        if let Some(zone) = start.param("TZID") {
+            let year = start.value.get(..4).and_then(|year| year.parse().ok());
+            let first = wanted.entry(zone).or_insert(i32::MAX);
+            *first = year.unwrap_or(i32::MAX).min(*first);
+        }
+    }
+    for (name, year) in wanted {
+        let is_there = |child: &Component| {
+            child.name == "VTIMEZONE" && child.get("TZID").is_some_and(|id| id.value == name)
+        };
+        if !root.children.iter().any(is_there)
+            && let Ok(zone) = name.parse::<Tz>()
+        {
+            root.children.insert(0, describe(zone, year));
+        }
+    }
+}
+
 /// Lists every change of the clock from the year before `first` on.
 fn describe(zone: Tz, first: i32) -> Component {
     let last = Utc::now().year() + YEARS_AHEAD;

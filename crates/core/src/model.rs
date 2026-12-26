@@ -362,6 +362,12 @@ pub struct Event {
     /// Minutes before the start, or before the midnight with which a whole day begins. See
     /// `reminders`.
     pub reminders: Vec<i64>,
+    /// The server's name of the series that this is a date of. Only the storage sets it.
+    #[serde(default)]
+    pub series: Option<String>,
+    /// How the series repeats: the value of an `RRULE`. Empty if it has only single dates.
+    #[serde(default)]
+    pub repeat: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

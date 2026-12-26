@@ -122,8 +122,11 @@ another, so a thousand take about a quarter of an hour. You can use the app mean
 - **Refresh:** the button at the top right of every section asks all accounts for news.
 - **Keyboard:** press `?` to see all shortcuts.
 
-Not there yet: creating repeating events, and reminders that ring on a computer. Repeating events from Google appear, but a
-change applies only to the one date that you edit. Google gives apps only the day of a task, not its
+- **Repeating events:** choose under **Repeat** in an event how often it comes back, or **Custom…** for a rule of your own: every
+  two weeks on certain days, until a date or a number of times. When you change, drag or delete a date of a series, the app
+  asks whether you mean this event, this and the following ones, or all.
+
+Not there yet: reminders that ring on a computer. Google gives apps only the day of a task, not its
 time. Almanacc therefore writes the time into the notes as a line like `⏰ 18:00`. Your other devices with Almanacc read
 it and hide the line; Google Tasks shows it. You can also write such a line in Google Tasks yourself. A time that you set
 there in the usual way does not reach Almanacc.
@@ -324,7 +327,7 @@ Good to know:
 
 - A server without address books is fine. Create the first one under **Contacts**.
 - A collection that holds events and tasks appears both as a calendar and as a task list.
-- In a repeating event, a change or deletion applies only to the one date that you opened.
+- A repeating event can move to another calendar only as a whole, and only within its account.
 - Guests are saved, but the app sends them no invitations.
 - When you complete a repeating task, it moves on to its next date.
 - Tasks that were completed more than 90 days ago stay on the server and are not shown.
@@ -444,7 +447,7 @@ npm run tauri dev
 
 ### Check
 
-CI runs the same commands on every push.
+Nothing runs these on a server, so run them on your computer before a release.
 
 ```bash
 npm run check && npm run lint && npm test && npm run build

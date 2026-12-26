@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-delete-series"
+description = "Enables the delete_series command without any pre-configured scope."
+commands.allow = ["delete_series"]
+
+[[permission]]
+identifier = "deny-delete-series"
+description = "Denies the delete_series command without any pre-configured scope."
+commands.deny = ["delete_series"]

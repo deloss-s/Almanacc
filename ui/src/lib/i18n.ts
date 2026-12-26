@@ -30,6 +30,8 @@ export const formats = {
   full: (date: Date) => `${toIso(date)} ${time(date)}`,
   month: format({ month: "long", year: "numeric" }),
   weekday,
+  weekdayLong: format({ weekday: "long" }),
+  dayOfYear: format({ day: "numeric", month: "long" }),
   weekdayNarrow: format({ weekday: "narrow" }),
 };
 
