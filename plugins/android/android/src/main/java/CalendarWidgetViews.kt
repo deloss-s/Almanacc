@@ -56,7 +56,7 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
 
     private val selected = if (place == 0L) today else Day(place)
     private val month = selected.startOfMonth()
-    private val firstWeek = month.startOfWeek(settings.firstDay)
+    private val firstWeek = month.startOfWeek()
     private val both by lazy { load(firstWeek, maxOf(month + 38, selected + AHEAD)) }
 
     fun monthAndAgenda(width: Float, height: Float): RemoteViews {
@@ -92,7 +92,7 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
     }
 
     /** The first days of all weeks that a month touches. */
-    private fun weeksOf(month: Day) = generateSequence(month.startOfWeek(settings.firstDay)) { it + 7 }
+    private fun weeksOf(month: Day) = generateSequence(month.startOfWeek()) { it + 7 }
         .takeWhile { it < month.plusMonths(1) }.toList()
 
     private fun weekdays() = views(R.layout.widget_weekdays).apply {
@@ -181,13 +181,13 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
     private val count = if (view == WidgetSettings.DAYS) 3 else 7
     private val first = when (view) {
         WidgetSettings.DAYS -> today + place.toInt() * 3
-        WidgetSettings.WEEK -> today.startOfWeek(settings.firstDay) + place.toInt() * 7
+        WidgetSettings.WEEK -> today.startOfWeek() + place.toInt() * 7
         WidgetSettings.MONTH -> today.plusMonths(place.toInt())
         else -> today
     }
     private val shown by lazy {
         when (view) {
-            WidgetSettings.MONTH -> first.startOfWeek(settings.firstDay).let { load(it, it + 42) }
+            WidgetSettings.MONTH -> first.startOfWeek().let { load(it, it + 42) }
             WidgetSettings.AGENDA -> load(first, first + AHEAD)
             else -> load(first, first + count)
         }
@@ -230,7 +230,7 @@ internal class CalendarWidgetViews(context: Context, id: Int, settings: WidgetSe
 
     private fun RemoteViews.largeMonth(loaded: Loaded, height: Float) {
         show(R.id.body)
-        val start = first.startOfWeek(settings.firstDay)
+        val start = first.startOfWeek()
         val weeks = weeksOf(first)
         addView(R.id.body, views(R.layout.widget_weekdays).apply {
             for (index in 0 until 7) addView(R.id.week, views(R.layout.widget_weekday).apply {

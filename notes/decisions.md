@@ -359,7 +359,8 @@ fingers for itself only while a message is open, because its frame has no script
 
 ## 60. The first number is the main one
 
-The list shows it, and its order can be changed by dragging. Google does not promise to keep an order, but it keeps a
+The list shows it, and its order can be changed by dragging in the editor, so that nothing moves by accident while
+looking. Google does not promise to keep an order, but it keeps a
 primary number and a primary address. The app writes the first one there and reads it back as the first. The order of the
 others is sent too, but Google may change it. In a vCard the `PREF` mark moves with the first one.
 
@@ -410,3 +411,8 @@ moves with it.
 
 The owner had the Forgejo workflow removed. Every one of its runs had failed, and each built everything from nothing.
 The same checks run on the Mac before a release. This departs from `SPEC.md`, which asks for CI.
+
+## 65. A week begins with Monday
+
+In the calendar, in the choice of a date, in the rules of repeating events and in the widgets, whatever the language of
+the system. The owner asked for it, and it departs from `SPEC.md`. Rules in iCalendar count weeks from Monday too.

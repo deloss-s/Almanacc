@@ -3,7 +3,6 @@ import {
   addDays,
   addMonths,
   atMinutes,
-  firstDayOfWeek,
   fromIso,
   minutesOfDay,
   monthDays,
@@ -31,18 +30,15 @@ describe("dates", () => {
     expect(toIso(addMonths(fromIso("2026-01-15"), -1))).toBe("2025-12-15");
   });
 
-  it("follows the first day of the week", () => {
-    expect(firstDayOfWeek("en-US")).toBe(0);
-    expect(firstDayOfWeek("ru-RU")).toBe(1);
-    const thursday = fromIso("2026-12-24");
-    expect(toIso(startOfWeek(thursday, 1))).toBe("2026-12-21");
-    expect(toIso(startOfWeek(thursday, 0))).toBe("2026-12-20");
+  it("begins every week with Monday", () => {
+    for (const day of ["2026-12-21", "2026-12-24", "2026-12-27"])
+      expect(toIso(startOfWeek(fromIso(day)))).toBe("2026-12-21");
   });
 
   it("fills a month view with six weeks", () => {
-    const all = monthDays(fromIso("2026-02-10"), 0);
+    const all = monthDays(fromIso("2026-02-10"));
     expect(all).toHaveLength(42);
-    expect(toIso(all[0] as Date)).toBe("2026-02-01");
+    expect(toIso(all[0] as Date)).toBe("2026-01-26");
   });
 });
 

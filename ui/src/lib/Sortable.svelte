@@ -9,16 +9,15 @@
     items: T[]
     /** What the handle moves, for screen readers. */
     name: (item: T) => string
-    fixed?: boolean
     /** Must change `items` at once. */
     onmove: (from: number, to: number) => void
     row: Snippet<[T, number]>
   }
 
-  let { items, name, fixed = false, onmove, row }: Props = $props()
+  let { items, name, onmove, row }: Props = $props()
 
   let list = $state<HTMLUListElement>()
-  const canMove = $derived(!fixed && items.length > 1)
+  const canMove = $derived(items.length > 1)
   let dragged = $state<number>()
 
   const rows = () => [...(list?.children ?? [])] as HTMLElement[]
