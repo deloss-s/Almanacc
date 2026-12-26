@@ -1,5 +1,5 @@
-//! Events. Each time a series appears is an event here, as with Google, and a change of one
-//! concerns only this one.
+//! Events. Each time a series appears is an event here, as with Google. See `series` for changes of
+//! all of them.
 
 use std::{collections::HashSet, time::Duration};
 
@@ -7,7 +7,9 @@ use almanacc_core::{
     Error, Result, mime,
     model::{Event, EventTime, reminders},
     provider::{CalendarProvider, Pushed},
-    storage::{Database, EventChange, Imported, NewCalendar, RemoteCalendar, RemoteEvent},
+    storage::{
+        Database, EventChange, Imported, NewCalendar, RemoteCalendar, RemoteEvent, SeriesChange,
+    },
     sync::now,
 };
 use async_trait::async_trait;
@@ -15,7 +17,7 @@ use chrono::{Days, NaiveDate};
 
 use super::{
     ATTEMPTS, COLOR, CalDav, Collection, clash, dav::Changes, export, ics, ics::Component,
-    ics::Occurrence, ics::When, import, is_due, new_file, path_of, stamp, too_busy,
+    ics::Occurrence, ics::When, import, is_due, new_file, path_of, series, stamp, too_busy,
 };
 
 const POLL: Duration = Duration::from_secs(60);
@@ -24,7 +26,7 @@ const DAYS_BACK: i64 = 365;
 const DAYS_AHEAD: i64 = 730;
 /// After this time everything is compared again, which also moves the kept part along.
 const COMPARE_AFTER: i64 = 14 * 24 * 3600;
-pub(super) const KIND: &str = "VEVENT";
+pub(crate) const KIND: &str = "VEVENT";
 /// When a whole day rings on the day itself, as calendars of phones write it.
 const MORNING: &str = "PT9H";
 
@@ -76,7 +78,11 @@ impl CalDav {
         } = self.dav.changes(collection, known, KIND).await?;
         let (from, to) = (now - DAYS_BACK * 86_400, now + DAYS_AHEAD * 86_400);
         let mut events = Vec::new();
+        let mut rules = Vec::new();
         for file in &found {
+            if let Some(repeat) = series::repeat(&file.content) {
+                rules.push((file.id.clone(), repeat));
+            }
             for occurrence in ics::occurrences(&file.content, from, to) {
                 if occurrence.start.seconds() <= to
                     && occurrence.end.seconds() >= from
@@ -85,7 +91,11 @@ impl CalDav {
                     events.push(RemoteEvent {
                         remote_id: id_in(&file.id, occurrence.planned),
                         etag: file.etag.clone(),
-                        event,
+                        event: Event {
+                            series: occurrence.planned.map(|_| file.id.clone()),
+                            ..event
+                        },
+                        planned: occurrence.planned.map(When::key),
                     });
                 }
             }
@@ -102,7 +112,8 @@ impl CalDav {
         if complete {
             calendar.compared_at = Some(now);
         }
-        database.apply_remote_events(&calendar, &events, &removed, complete)
+        let changed = database.apply_remote_events(&calendar, &events, &removed, complete)?;
+        Ok(database.set_series(calendar.id, &rules, complete)? || changed)
     }
 
     /// The server's version of an event.
@@ -268,6 +279,10 @@ impl CalendarProvider for CalDav {
         }
     }
 
+    async fn push_series(&self, change: &SeriesChange) -> Result<()> {
+        self.change_series(change).await
+    }
+
     async fn export_calendar(&self, remote_id: &str, name: &str) -> Result<String> {
         let files = self.dav.everything(remote_id, KIND).await?;
         let parts = files.into_iter().flat_map(|file| file.content.children);
@@ -320,11 +335,16 @@ impl CalendarProvider for CalDav {
 }
 
 fn remote(content: &Component, id: &str, etag: String, calendar_id: i64) -> Option<RemoteEvent> {
-    let occurrence = ics::occurrence(content, parts(id).1)?;
+    let (file, planned) = parts(id);
+    let occurrence = ics::occurrence(content, planned)?;
     Some(RemoteEvent {
         remote_id: id.to_owned(),
         etag,
-        event: read(content, occurrence, calendar_id)?,
+        event: Event {
+            series: planned.map(|_| file.to_owned()),
+            ..read(content, occurrence, calendar_id)?
+        },
+        planned: planned.map(When::key),
     })
 }
 
@@ -367,6 +387,8 @@ pub(crate) fn read(
         description: component.text("DESCRIPTION"),
         guests: guests.join(", "),
         reminders: reminders(minutes),
+        series: None,
+        repeat: String::new(),
     })
 }
 
@@ -429,7 +451,7 @@ fn reminder(root: &Component, alarm: &Component, occurrence: Occurrence<'_>) -> 
 }
 
 /// Puts the fields of `event` that differ from `base` into the file.
-pub(super) fn edit(
+pub(crate) fn edit(
     root: &mut Component,
     planned: Option<When>,
     base: Option<&Event>,

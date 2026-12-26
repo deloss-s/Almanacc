@@ -465,6 +465,12 @@
           "markdownDescription": "Enables the delete_event command without any pre-configured scope."
         },
         {
+          "description": "Enables the delete_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-delete-series",
+          "markdownDescription": "Enables the delete_series command without any pre-configured scope."
+        },
+        {
           "description": "Enables the delete_task command without any pre-configured scope.",
           "type": "string",
           "const": "allow-delete-task",
@@ -633,6 +639,12 @@
           "markdownDescription": "Enables the save_event command without any pre-configured scope."
         },
         {
+          "description": "Enables the save_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-save-series",
+          "markdownDescription": "Enables the save_series command without any pre-configured scope."
+        },
+        {
           "description": "Enables the save_task command without any pre-configured scope.",
           "type": "string",
           "const": "allow-save-task",
@@ -771,6 +783,12 @@
           "markdownDescription": "Enables the ui_state command without any pre-configured scope."
         },
         {
+          "description": "Enables the undo_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-undo-series",
+          "markdownDescription": "Enables the undo_series command without any pre-configured scope."
+        },
+        {
           "description": "Enables the unread_counts command without any pre-configured scope.",
           "type": "string",
           "const": "allow-unread-counts",
@@ -901,6 +919,12 @@
           "type": "string",
           "const": "deny-delete-event",
           "markdownDescription": "Denies the delete_event command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the delete_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-delete-series",
+          "markdownDescription": "Denies the delete_series command without any pre-configured scope."
         },
         {
           "description": "Denies the delete_task command without any pre-configured scope.",
@@ -1071,6 +1095,12 @@
           "markdownDescription": "Denies the save_event command without any pre-configured scope."
         },
         {
+          "description": "Denies the save_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-save-series",
+          "markdownDescription": "Denies the save_series command without any pre-configured scope."
+        },
+        {
           "description": "Denies the save_task command without any pre-configured scope.",
           "type": "string",
           "const": "deny-save-task",
@@ -1207,6 +1237,12 @@
           "type": "string",
           "const": "deny-ui-state",
           "markdownDescription": "Denies the ui_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the undo_series command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-undo-series",
+          "markdownDescription": "Denies the undo_series command without any pre-configured scope."
         },
         {
           "description": "Denies the unread_counts command without any pre-configured scope.",

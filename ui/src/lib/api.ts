@@ -265,6 +265,10 @@ export interface CalendarEvent {
   guests: string;
   /** Minutes before the start, or before the midnight with which a whole day begins. */
   reminders: number[];
+  /** Set for a date of a series. */
+  series: string | null;
+  /** How the series repeats: the value of an `RRULE`. Empty if it has only single dates. */
+  repeat: string;
 }
 
 export interface TaskList {
@@ -461,6 +465,18 @@ export const events = (
 export const saveEvent = (event: CalendarEvent) =>
   invoke<number>("save_event", { event });
 export const deleteEvent = (id: number) => invoke("delete_event", { id });
+/** Saves a repeating event: all dates, or this one and the following. With `newRule` they get another rule. */
+export const saveSeries = (
+  event: CalendarEvent,
+  following: boolean,
+  newRule: boolean,
+) => invoke<number>("save_series", { event, following, newRule });
+/** Returns an id for `undoSeries`. */
+export const deleteSeries = (id: number, following: boolean) =>
+  invoke<number>("delete_series", { id, following });
+/** Returns false when it is too late. */
+export const undoSeries = (id: number) =>
+  invoke<boolean>("undo_series", { id });
 
 export const taskLists = () => invoke<TaskList[]>("task_lists");
 export const tasks = () => invoke<Task[]>("tasks");

@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod contacts;
 pub mod gmail;
 mod oauth;
+mod series;
 pub mod tasks;
 
 use almanacc_core::{Error, Result};

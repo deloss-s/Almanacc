@@ -231,6 +231,8 @@ mod tests {
             description: String::new(),
             guests: String::new(),
             reminders: minutes.to_vec(),
+            series: None,
+            repeat: String::new(),
         }
     }
 

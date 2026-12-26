@@ -1372,11 +1372,12 @@ impl Context {
     async fn round_of_calendar(&self, provider: &dyn CalendarProvider, sync: bool) -> Result<()> {
         let (database, id) = (&self.store.database, self.account_id);
         let _own_turn = self.calendar_turn.lock().await;
-        if calendar::push(database, provider, id, now()).await? {
+        let sent = calendar::push(database, provider, id, now()).await?;
+        if sent.any {
             self.tell(Event::CalendarChanged);
             self.tell(Event::Notices);
         }
-        if !sync {
+        if !sync && !sent.series {
             return Ok(());
         }
         let _turn = AT_ONCE.acquire().await;

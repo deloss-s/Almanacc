@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-series"
+description = "Enables the save_series command without any pre-configured scope."
+commands.allow = ["save_series"]
+
+[[permission]]
+identifier = "deny-save-series"
+description = "Denies the save_series command without any pre-configured scope."
+commands.deny = ["save_series"]

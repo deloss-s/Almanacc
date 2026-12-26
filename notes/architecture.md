@@ -68,6 +68,8 @@ Android WorkManager ──JNI─────┘   (no Activity, no WebView)
 - `CalendarProvider` has `sync` and `push`. A changed event keeps its server version in `events.base`, and is
   sent with `If-Match`. If somebody else was faster, their version stays and a notice shows the user's own.
 - A deletion waits 8 seconds before it goes out, so that it can be undone.
+- `series.rs` in the providers changes whole series, `storage/series.rs` keeps the queue, and `push_series` sends it.
+  `ui/src/calendar/repeat.ts` reads and writes the rules. See decision 63.
 - `accounts.calendars_visible` hides a whole account in the calendar and keeps the choice of its calendars.
 - `accounts.mail`, `accounts.calendar`, `accounts.tasks` and `accounts.contacts`: `NULL` means that the account does not have the service, 0 off, 1 on.
   A service that is off is hidden and not synced, but keeps its data.

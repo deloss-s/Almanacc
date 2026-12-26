@@ -14,14 +14,22 @@ use crate::{
     storage::{Database, EventChange},
 };
 
-/// Sends all changes of events that are due. Returns whether there were any, or an error when the
-/// connection or the sign-in failed.
+/// What was sent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sent {
+    pub any: bool,
+    /// A series has changed, so the server has dates that are not here yet.
+    pub series: bool,
+}
+
+/// Sends all changes of events that are due, or returns an error when the connection or the sign-in
+/// failed.
 pub async fn push(
     database: &Database,
     provider: &dyn CalendarProvider,
     account_id: i64,
     now: Timestamp,
-) -> Result<bool> {
+) -> Result<Sent> {
     let mut any = false;
     while let Some(mut change) = database.next_event_change(account_id, now)? {
         any = true;
@@ -58,7 +66,38 @@ pub async fn push(
             }
         }
     }
-    Ok(any)
+    let mut series = false;
+    while let Some(change) = database.next_series_change(account_id, now)? {
+        series = true;
+        let refused = |reason: &str| {
+            let action = match change.event {
+                Some(_) => "Not saved",
+                None => "Not deleted",
+            };
+            let event = change.event.as_ref().or(change.before.as_ref());
+            let title = event.map_or("", |event| &event.title);
+            let notice = format!("{action}: “{title}”. Reason: {reason}");
+            database.reject_series_change(account_id, change.id, &notice)
+        };
+        match provider.push_series(&change).await {
+            Ok(()) => database.finish_series_change(change.id)?,
+            Err(Error::Refused(reason)) => refused(&reason)?,
+            Err(error @ (Error::Invalid(_) | Error::NotFound)) => refused(&error.to_string())?,
+            Err(Error::Provider(reason)) if change.attempts + 1 >= MOST_ATTEMPTS => {
+                refused(&reason)?;
+            }
+            Err(error) => {
+                database.postpone_series_change(change.id, now + pause(change.attempts))?;
+                if !matches!(error, Error::Provider(_)) {
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Ok(Sent {
+        any: any || series,
+        series,
+    })
 }
 
 fn conflict(change: &EventChange, still_there: bool) -> String {

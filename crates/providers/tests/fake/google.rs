@@ -147,6 +147,69 @@ impl State {
         entry.1.clone()
     }
 
+    fn show_event(&mut self, calendar: &str, id: &str) -> Answer {
+        let key = (calendar.to_owned(), id.to_owned());
+        (200, self.events[&key].1.clone())
+    }
+
+    /// Makes the dates of a series from its rules. Those that were changed or cancelled stay, unless
+    /// the series no longer has them.
+    fn expand(&mut self, calendar: &str, id: &str) {
+        let (_, master) = self.show_event(calendar, id);
+        let zone: chrono_tz::Tz = master["start"]["timeZone"]
+            .as_str()
+            .map_or(chrono_tz::UTC, |zone| zone.parse().unwrap());
+        let mut wanted = std::collections::BTreeMap::new();
+        if master["status"] != "cancelled" && !master["recurrence"].is_null() {
+            let local = |name: &str| {
+                let text = master[name]["dateTime"].as_str().unwrap();
+                let at = chrono::DateTime::parse_from_rfc3339(text).unwrap();
+                at.with_timezone(&zone).naive_local()
+            };
+            let (start, length) = (local("start"), local("end") - local("start"));
+            let lines = master["recurrence"].as_array().unwrap().iter();
+            let lines: Vec<_> = lines.map(|line| line.as_str().unwrap()).collect();
+            let start = start.format("%Y%m%dT%H%M%S");
+            let text = format!("DTSTART;TZID={zone}:{start}\n{}", lines.join("\n"));
+            let set: rrule::RRuleSet = text.parse().unwrap();
+            for at in set.all(1000).dates {
+                let time = |at: chrono::DateTime<rrule::Tz>| json!({ "dateTime": at.to_rfc3339(), "timeZone": zone.name() });
+                let name = at.naive_utc().format("%Y%m%dT%H%M%SZ");
+                let part = json!({ "recurringEventId": id, "originalStartTime": time(at),
+                                   "start": time(at), "end": time(at + length) });
+                wanted.insert(format!("{id}_{name}"), part);
+            }
+        }
+        let known = self.events.iter().filter(|((of, _), (_, item))| {
+            of == calendar && item["recurringEventId"] == id && item["status"] != "cancelled"
+        });
+        let known: Vec<_> = known.map(|((_, id), _)| id.clone()).collect();
+        for old in known.iter().filter(|old| !wanted.contains_key(*old)) {
+            self.put_event(
+                calendar,
+                old,
+                &json!({ "status": "cancelled", "byRule": true }),
+            );
+        }
+        for (name, mut part) in wanted {
+            for field in [
+                "summary",
+                "description",
+                "location",
+                "attendees",
+                "reminders",
+            ] {
+                part[field] = master[field].clone();
+            }
+            let known = self.events.get(&(calendar.to_owned(), name.clone()));
+            if known.is_none_or(|(_, item)| item["byRule"] == true) {
+                part["status"] = json!("confirmed");
+                part["byRule"] = Value::Null;
+                self.put_event(calendar, &name, &part);
+            }
+        }
+    }
+
     /// Letters with a header or text, for looking at what has arrived.
     pub fn find(&self, text: &str) -> Vec<Letter> {
         let found = self.letters.values().filter(|l| l.raw.contains(text));
@@ -401,7 +464,10 @@ impl State {
                 return (410, json!({}));
             }
             let items = self.events.iter().filter(|((of, _), (at, item))| {
-                *of == calendar && *at > from && (from > 0 || item["status"] != "cancelled")
+                *of == calendar
+                    && *at > from
+                    && item["recurrence"].is_null()
+                    && (from > 0 || item["status"] != "cancelled")
             });
             let items: Vec<_> = items.map(|(_, (_, item))| item.clone()).collect();
             let token = self.clock.to_string();
@@ -447,7 +513,9 @@ impl State {
             if self.events.contains_key(&(calendar.clone(), id.clone())) {
                 return (409, json!({}));
             }
-            return (200, self.put_event(&calendar, &id, &body));
+            self.put_event(&calendar, &id, &body);
+            self.expand(&calendar, &id);
+            return self.show_event(&calendar, &id);
         }
         let key = (calendar.clone(), rest[0].to_owned());
         let Some((_, item)) = self.events.get(&key).cloned() else {
@@ -463,11 +531,16 @@ impl State {
             ("GET", [_]) => (200, item),
             _ if item["status"] == "cancelled" => (410, json!({})),
             ("PATCH", [id]) if body["summary"] != "refuse" => {
-                (200, self.put_event(&calendar, id, &body))
+                self.put_event(&calendar, id, &body);
+                if body.get("recurrence").is_some() {
+                    self.expand(&calendar, id);
+                }
+                self.show_event(&calendar, id)
             }
             ("PATCH", _) => (400, json!({ "error": { "message": "no such title" } })),
             ("DELETE", [id]) => {
                 self.put_event(&calendar, id, &gone);
+                self.expand(&calendar, id);
                 (204, Value::Null)
             }
             ("POST", [id, "move"]) => {

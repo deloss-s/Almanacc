@@ -26,6 +26,7 @@ import { textOn } from "../lib/colors";
 import { formats, t } from "../lib/i18n";
 import type { MenuItem } from "../lib/Menu.svelte";
 import { createTask, tasks } from "../tasks/tasks.svelte";
+import { followRule } from "./repeat";
 
 export const weekStart = firstDayOfWeek();
 const AGENDA_DAYS = 30;
@@ -34,6 +35,15 @@ export interface Popover {
   x: number;
   y: number;
   event: api.CalendarEvent;
+}
+
+/** What a change of a repeating event concerns. */
+export type Scope = "one" | "following" | "all";
+
+export interface Question {
+  isDeletion: boolean;
+  scopes: Scope[];
+  answer: (scope: Scope | undefined) => void;
 }
 
 /** The task whose card is open, and where it was clicked. */
@@ -54,6 +64,7 @@ export const calendar = $state({
   popover: undefined as Popover | undefined,
   task: undefined as TaskPlace | undefined,
   editing: undefined as api.CalendarEvent | undefined,
+  question: undefined as Question | undefined,
 });
 
 setInterval(() => (calendar.now = new Date()), 30_000);
@@ -260,16 +271,17 @@ export const defaultReminders = (isDay: boolean): number[] => [
   ...(isDay ? app.prefs.dayReminders : app.prefs.timedReminders),
 ];
 
-/** Changes the reminders of an event while its card stays open. */
+/** Changes the reminders of an event. Its card stays open, unless all dates of a series are replaced. */
 export async function setReminders(
   event: api.CalendarEvent,
   reminders: number[],
 ) {
-  const before = event.reminders;
+  const before = $state.snapshot(event);
   event.reminders = reminders;
   if (event.id === null) return;
-  const saved = await attempt(() => api.saveEvent($state.snapshot(event)));
-  if (!saved) event.reminders = before;
+  const scope = await commit($state.snapshot(event), before);
+  if (!scope) event.reminders = before.reminders;
+  else if (scope !== "one") calendar.popover = undefined;
   await attempt(refreshCalendar);
 }
 
@@ -297,6 +309,8 @@ export function newEvent(time?: api.EventTime): api.CalendarEvent | undefined {
     description: "",
     guests: "",
     reminders: defaultReminders(time?.kind === "allDay"),
+    series: null,
+    repeat: "",
   };
 }
 
@@ -306,32 +320,89 @@ export function edit(event: api.CalendarEvent | undefined) {
   calendar.editing = event && structuredClone($state.snapshot(event));
 }
 
-export function save(event: api.CalendarEvent) {
-  const plain = $state.snapshot(event);
-  return attempt(async () => {
-    await api.saveEvent({
-      ...plain,
-      title: plain.title.trim() || t("calendar.noTitle"),
-    });
-    calendar.popover = undefined;
-    calendar.editing = undefined;
-    await refreshCalendar();
+/** The first day of an event. */
+export const dayOf = (event: api.CalendarEvent) =>
+  event.time.kind === "allDay"
+    ? fromIso(event.time.startDate)
+    : startOfDay(fromSeconds(event.time.startsAt));
+
+function ask(scopes: Scope[], isDeletion = false): Promise<Scope | undefined> {
+  calendar.question?.answer(undefined);
+  return new Promise((resolve) => {
+    const answer = (scope: Scope | undefined) => {
+      calendar.question = undefined;
+      resolve(scope);
+    };
+    calendar.question = { scopes, isDeletion, answer };
   });
 }
+
+/** Saves an event. For a date of a series the user says what the change concerns. */
+async function commit(
+  event: api.CalendarEvent,
+  before: api.CalendarEvent,
+): Promise<Scope | undefined> {
+  const isSeries = event.id !== null && event.series !== null;
+  let scope: Scope | undefined = "one";
+  let newRule = event.repeat !== "";
+  if (isSeries) {
+    if (JSON.stringify(event) === JSON.stringify(before)) return "one";
+    newRule =
+      event.repeat !== followRule(before.repeat, dayOf(before), dayOf(event));
+    // Only a whole series can move, and one date alone has no rule.
+    if (event.calendarId !== before.calendarId) scope = await ask(["all"]);
+    else if (newRule) scope = await ask(["following", "all"]);
+    else scope = await ask(["one", "following", "all"]);
+    if (!scope) return undefined;
+  } else if (event.repeat) scope = "all";
+  const saved = await attempt(() =>
+    scope === "one"
+      ? api.saveEvent(event)
+      : api.saveSeries(event, scope === "following", newRule),
+  );
+  return saved ? scope : undefined;
+}
+
+/** `before` is the event as it was opened. Returns what was saved, or nothing. */
+export async function save(
+  event: api.CalendarEvent,
+  before: api.CalendarEvent = event,
+): Promise<Scope | undefined> {
+  const plain = $state.snapshot(event);
+  const title = plain.title.trim() || t("calendar.noTitle");
+  const scope = await commit({ ...plain, title }, $state.snapshot(before));
+  if (!scope) return undefined;
+  calendar.popover = undefined;
+  calendar.editing = undefined;
+  await attempt(refreshCalendar);
+  return scope;
+}
+
+/** Brings an event back as it was, without questions. */
+const restore = (event: api.CalendarEvent) =>
+  attempt(async () => {
+    await api.saveEvent(event);
+    await refreshCalendar();
+  });
 
 /** Saves a moved or resized event and offers to undo it. */
 export async function reschedule(
   before: api.CalendarEvent,
-  after: api.CalendarEvent,
+  moved: api.CalendarEvent,
 ) {
+  const repeat = followRule(before.repeat, dayOf(before), dayOf(moved));
+  const after = { ...moved, repeat };
   // Show the new place at once. A failure loads the old state again.
   calendar.events = calendar.events.map((event) =>
     event.id === after.id ? after : event,
   );
-  if (!(await save(after))) return refreshCalendar();
+  const scope = await save(after, before);
+  if (!scope) return refreshCalendar();
   showSnackbar({
     text: t("calendar.moved", { time: timeText(after, true) }),
-    action: { label: t("action.undo"), run: () => save(before) },
+    ...(scope === "one" && {
+      action: { label: t("action.undo"), run: () => restore(before) },
+    }),
   });
 }
 
@@ -339,14 +410,30 @@ export async function remove(event: api.CalendarEvent) {
   const { id } = event;
   if (id === null) return;
   const copy = $state.snapshot(event);
+  const scope = copy.series
+    ? await ask(["one", "following", "all"], true)
+    : "one";
+  if (!scope) return;
   await attempt(async () => {
-    await api.deleteEvent(id);
+    let undo: () => Promise<unknown>;
+    if (scope === "one") {
+      await api.deleteEvent(id);
+      undo = () => restore(copy);
+    } else {
+      const change = await api.deleteSeries(id, scope === "following");
+      undo = () =>
+        attempt(async () => {
+          const isBack = await api.undoSeries(change);
+          await refreshCalendar();
+          if (!isBack) showSnackbar({ text: t("series.tooLate") });
+        });
+    }
     calendar.popover = undefined;
     calendar.editing = undefined;
     await refreshCalendar();
     showSnackbar({
-      text: t("calendar.deleted"),
-      action: { label: t("action.undo"), run: () => save(copy) },
+      text: t(scope === "one" ? "calendar.deleted" : "series.deleted"),
+      action: { label: t("action.undo"), run: undo },
     });
   });
 }
@@ -425,7 +512,7 @@ export function eventMenu(
       {
         icon: "copy",
         label: t("action.duplicate"),
-        run: () => edit({ ...event, id: null }),
+        run: () => edit({ ...event, id: null, series: null, repeat: "" }),
       },
       { icon: "trash", label: t("action.delete"), run: () => remove(event) },
     );

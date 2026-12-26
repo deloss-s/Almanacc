@@ -23,6 +23,7 @@ use almanacc_providers::{
     hub::{AccountInput, Event as HubEvent, Hub, WantedServices},
     local,
     profile::{AppSettings, Profile},
+    series,
 };
 use percent_encoding::percent_decode_str;
 use serde::{Serialize, Serializer};
@@ -212,6 +213,11 @@ database_commands! {
 server_commands! {
     save_event(event: Event) -> i64 = |db, event| db.save_event(&event, now());
     delete_event(id: i64) -> () = |db, id| db.delete_event(id, now());
+    save_series(event: Event, following: bool, new_rule: bool) -> i64 =
+        |db, event, following, new_rule| series::save(db, &event, following, new_rule, now());
+    delete_series(id: i64, following: bool) -> i64 =
+        |db, id, following| series::delete(db, id, following, now());
+    undo_series(id: i64) -> bool = |db, id| db.undo_series(id, now());
     save_task(task: Task) -> i64 = |db, task| db.save_task(&task, now());
     delete_task(id: i64) -> () = |db, id| db.delete_task(id, now());
     save_contact(contact: Contact) -> i64 = |db, contact| db.save_contact(&contact, now());

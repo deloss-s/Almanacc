@@ -12,7 +12,7 @@ use crate::{
     query::Term,
     storage::{
         ContactChange, Database, EventChange, Imported, NewCalendar, NewContactList, NewTaskList,
-        RemoteContact, RemoteEvent, RemoteTask, TaskChange,
+        RemoteContact, RemoteEvent, RemoteTask, SeriesChange, TaskChange,
     },
 };
 
@@ -196,6 +196,10 @@ pub trait CalendarProvider: Send + Sync {
 
     /// Saves or deletes an event on the server. Repeating it must not create a second event.
     async fn push(&self, change: &EventChange) -> Result<Pushed>;
+
+    /// Creates, changes or deletes a series or the rest of it. Repeating it must not change anything
+    /// twice. The calendar is read again afterwards.
+    async fn push_series(&self, change: &SeriesChange) -> Result<()>;
 
     /// Creates a calendar and returns it as the server has it, perhaps with another color.
     async fn create_calendar(&self, name: &str, color: &str) -> Result<NewCalendar>;

@@ -9,6 +9,7 @@ mod remote;
 mod remote_calendar;
 mod remote_contacts;
 mod remote_tasks;
+mod series;
 mod tasks;
 
 pub use contacts::Imported;
@@ -19,6 +20,7 @@ pub use remote_contacts::{
     ContactChange, NewContactList, RemoteContact, RemoteContactList, ReportScope,
 };
 pub use remote_tasks::{NewTaskList, RemoteTask, RemoteTaskList, TaskChange};
+pub use series::{NewSeriesChange, Planned, SeriesChange, SeriesDates};
 
 use std::{
     path::Path,
@@ -48,6 +50,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0011_event_links.sql"),
     include_str!("../../migrations/0012_event_reminders.sql"),
     include_str!("../../migrations/0013_google_task_times.sql"),
+    include_str!("../../migrations/0014_event_series.sql"),
 ];
 
 /// How many finished sync runs to keep for diagnostics.

@@ -15,6 +15,7 @@ chrono.workspace = true
 chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false }
 hickory-resolver = "0.26"
+iana-time-zone = "0.1"
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
 reqwest = { version = "0.13", default-features = false, features = ["form", "query", "rustls-no-provider"] }
 roxmltree = "0.21"

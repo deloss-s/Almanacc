@@ -18,6 +18,7 @@ use almanacc_providers::{
     hub::{AccountInput, Hub},
     profile::{Profile, Store},
     secrets::MemorySecrets,
+    series,
 };
 use reqwest::{Client, Method, StatusCode};
 use support::{Network, PASSWORD, Radicale};
@@ -399,6 +400,8 @@ async fn events_go_both_ways_without_losses() {
         description: "Zeile 1\nZeile 2".into(),
         guests: "Ben <ben@example.com>".into(),
         reminders: Vec::new(),
+        series: None,
+        repeat: String::new(),
     };
     app.save(&new).await;
     app.sync().await;
@@ -449,6 +452,109 @@ async fn events_go_both_ways_without_losses() {
     app.database().delete_event(id, now() - 60).unwrap();
     app.pushed().await;
     assert!(!other.all("/me/a/").await.contains("lunch"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whole_series_are_created_changed_and_deleted() {
+    let Some(server) = Radicale::start().await else {
+        return;
+    };
+    let network = Network::start(server.port).await;
+    let other = Other::new(&server);
+    other.send("MKCALENDAR", "/me/a/", "").await;
+    other.send("MKCALENDAR", "/me/b/", "").await;
+    let app = App::start(&network).await;
+    app.sync().await;
+    let calendars = app.database().calendars().unwrap();
+    let starts_at = now() / 3600 * 3600 + 86_400;
+    let new = Event {
+        id: None,
+        calendar_id: calendars[0].id,
+        title: "Course".into(),
+        time: EventTime::Timed {
+            starts_at,
+            ends_at: starts_at + 3600,
+        },
+        location: String::new(),
+        description: String::new(),
+        guests: String::new(),
+        reminders: vec![10],
+        series: None,
+        repeat: "FREQ=DAILY;COUNT=6".into(),
+    };
+    let save = |event: Event, following: bool, new_rule: bool| {
+        series::save(app.database(), &event, following, new_rule, now()).unwrap()
+    };
+    let titles = || {
+        let events = app.events().into_iter();
+        events
+            .map(|event| event.title)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    save(new, false, true);
+    app.pushed().await;
+    app.sync().await;
+    assert_eq!(titles(), "Course Course Course Course Course Course");
+    assert!(
+        app.events()
+            .iter()
+            .all(|event| event.repeat == "FREQ=DAILY;COUNT=6")
+    );
+    let mut exam = app.events()[4].clone();
+    exam.title = "Exam".into();
+    app.save(&exam).await;
+    app.sync().await;
+
+    // The rest gets another name, except the date that has its own already.
+    let mut class = app.events()[3].clone();
+    class.title = "Class".into();
+    save(class, true, false);
+    assert_eq!(titles(), "Course Course Course Class Exam Class");
+    app.pushed().await;
+    app.sync().await;
+    assert_eq!(titles(), "Course Course Course Class Exam Class");
+    let files = other.all("/me/a/").await;
+    assert_eq!(files.matches("RRULE:").count(), 2);
+    assert!(
+        files.contains("COUNT=3") && files.contains("UNTIL="),
+        "{files}"
+    );
+
+    // All of the first part move to the other calendar and to every second day.
+    let mut moved = app.events()[1].clone();
+    moved.calendar_id = calendars[1].id;
+    moved.repeat = "FREQ=DAILY;INTERVAL=2;COUNT=2".into();
+    save(moved, false, true);
+    app.pushed().await;
+    app.sync().await;
+    assert_eq!(app.events().len(), 5);
+    assert!(other.all("/me/b/").await.contains("INTERVAL=2"));
+    assert_eq!(other.all("/me/a/").await.matches("RRULE:").count(), 1);
+
+    // Without a connection it is shown at once and sent later.
+    network.set_online(false);
+    let last = app
+        .events()
+        .into_iter()
+        .rfind(|event| event.title == "Class");
+    series::delete(app.database(), last.unwrap().id.unwrap(), true, now() - 60).unwrap();
+    assert_eq!(app.events().len(), 4);
+    app.hub.push();
+    sleep(Duration::from_millis(300)).await;
+    network.set_online(true);
+    app.database().hurry_event_changes(app.account).unwrap();
+    app.pushed().await;
+    app.sync().await;
+    assert_eq!(app.events().len(), 4);
+
+    let one = app.event("Course").id.unwrap();
+    series::delete(app.database(), one, false, now() - 60).unwrap();
+    app.pushed().await;
+    app.sync().await;
+    assert_eq!(titles(), "Class Exam");
+    assert_eq!(app.notices(), [""; 0]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

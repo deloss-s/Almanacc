@@ -24,6 +24,7 @@
   import CalendarPanel from './CalendarPanel.svelte'
   import EventEditor from './EventEditor.svelte'
   import EventPopover from './EventPopover.svelte'
+  import ScopeDialog from './ScopeDialog.svelte'
   import MonthGrid from './MonthGrid.svelte'
   import { gestures, turnPage } from './gestures'
   import TaskPopover from './TaskPopover.svelte'
@@ -187,6 +188,7 @@
 {#if calendar.popover}<EventPopover popover={calendar.popover} />{/if}
 {#if calendar.task}<TaskPopover place={calendar.task} />{/if}
 {#if calendar.editing}<EventEditor event={calendar.editing} />{/if}
+{#if calendar.question}<ScopeDialog question={calendar.question} />{/if}
 
 <style>
   .space {

@@ -1,6 +1,6 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{Database, remote_calendar};
+use super::{Database, remote_calendar, series};
 use crate::{
     Error, Result,
     model::{Calendar, Event, EventTime, Timestamp, reminders},
@@ -8,16 +8,17 @@ use crate::{
 
 /// Columns of an `Event` in the table alias `e`.
 pub(super) const EVENT_COLUMNS: &str = "e.id, e.calendar_id, e.title, e.starts_at, e.ends_at, e.start_date, e.end_date, e.location, \
-     e.description, e.guests, e.reminders";
+     e.description, e.guests, e.reminders, e.series, \
+     (SELECT s.repeat FROM series s WHERE s.calendar_id = e.calendar_id AND s.id = e.series)";
 
 /// Undo is possible for a few seconds. The server learns of a deletion only after that.
 pub(super) const DELETE_DELAY: i64 = 8;
 
 /// What a calendar allows.
-struct Rights {
-    account_id: i64,
+pub(super) struct Rights {
+    pub account_id: i64,
     read_only: bool,
-    is_remote: bool,
+    pub is_remote: bool,
 }
 
 impl Database {
@@ -127,7 +128,7 @@ impl Database {
             "SELECT {EVENT_COLUMNS}
              FROM events e JOIN calendars c ON c.id = e.calendar_id
              JOIN accounts a ON a.id = c.account_id
-             WHERE {shown} AND a.calendar AND e.change IS NOT 'delete'
+             WHERE {shown} AND a.calendar AND e.change IS NOT 'delete' AND e.hidden_by IS NULL
                AND ((e.starts_at < ?2 AND (e.ends_at > ?1 OR e.starts_at >= ?1))
                  OR (e.start_date < ?4 AND e.end_date >= ?3))
              ORDER BY e.start_date IS NULL, e.start_date, e.starts_at, e.ends_at DESC, e.id"
@@ -141,7 +142,7 @@ impl Database {
         let connection = self.lock();
         let mut statement = connection.prepare(&format!(
             "SELECT {EVENT_COLUMNS} FROM events e
-             WHERE e.calendar_id = ?1 AND e.change IS NOT 'delete'
+             WHERE e.calendar_id = ?1 AND e.change IS NOT 'delete' AND e.hidden_by IS NULL
              ORDER BY coalesce(e.start_date, date(e.starts_at, 'unixepoch')), e.id"
         ))?;
         let rows = statement.query_map([calendar_id], event)?;
@@ -160,6 +161,9 @@ impl Database {
         };
         if let Some(old) = &before {
             let source = writable(&transaction, old.calendar_id)?;
+            if let (true, Some(id)) = (source.is_remote, old.id) {
+                series::check_date(&transaction, id)?;
+            }
             if source.account_id != target.account_id {
                 // The other account knows nothing of this event, so it gets a new one.
                 remove(&transaction, old, &source, now)?;
@@ -188,13 +192,16 @@ impl Database {
         let transaction = guard.transaction()?;
         let event = find_event(&transaction, id)?.ok_or(Error::NotFound)?;
         let rights = writable(&transaction, event.calendar_id)?;
+        if rights.is_remote {
+            series::check_date(&transaction, id)?;
+        }
         remove(&transaction, &event, &rights, now + DELETE_DELAY)?;
         transaction.commit()?;
         Ok(())
     }
 }
 
-fn writable(connection: &Connection, calendar_id: i64) -> Result<Rights> {
+pub(super) fn writable(connection: &Connection, calendar_id: i64) -> Result<Rights> {
     let rights = connection
         .query_row(
             "SELECT account_id, read_only, remote_id IS NOT NULL FROM calendars WHERE id = ?1",
@@ -231,7 +238,7 @@ fn remove(
     }
 }
 
-fn find_event(connection: &Connection, id: i64) -> Result<Option<Event>> {
+pub(super) fn find_event(connection: &Connection, id: i64) -> Result<Option<Event>> {
     Ok(connection
         .query_row(
             &format!("SELECT {EVENT_COLUMNS} FROM events e WHERE e.id = ?1"),
@@ -259,8 +266,8 @@ pub(super) fn write_event(connection: &Connection, event: &Event) -> Result<i64>
     let written = written.join(",");
     Ok(connection.query_row(
         "INSERT INTO events (id, calendar_id, title, starts_at, ends_at, start_date, end_date,
-                             location, description, guests, reminders)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                             location, description, guests, reminders, series)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT (id) DO UPDATE SET
              calendar_id = excluded.calendar_id, title = excluded.title,
              starts_at = excluded.starts_at, ends_at = excluded.ends_at,
@@ -280,6 +287,7 @@ pub(super) fn write_event(connection: &Connection, event: &Event) -> Result<i64>
             event.description,
             event.guests,
             written,
+            event.series,
         ],
         |row| row.get(0),
     )?)
@@ -306,6 +314,8 @@ pub(super) fn event(row: &Row<'_>) -> rusqlite::Result<Event> {
         description: row.get(8)?,
         guests: row.get(9)?,
         reminders: written.split(',').flat_map(str::parse).collect(),
+        series: row.get(11)?,
+        repeat: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
     })
 }
 
@@ -325,6 +335,8 @@ mod tests {
             description: String::new(),
             guests: String::new(),
             reminders: vec![10],
+            series: None,
+            repeat: String::new(),
         }
     }
 
