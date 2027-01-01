@@ -46,7 +46,7 @@ tools() {
 # The app itself is always compiled anew, the libraries stay.
 clean() {
   local target
-  rm -rf dist target/release/bundle target/*/release/bundle src-tauri/gen/android/app/build
+  remove dist target/release/bundle target/*/release/bundle src-tauri/gen/android/app/build
   for target in x86_64-pc-windows-gnu aarch64-linux-android; do
     own_crates --target "$target"
   done
@@ -136,6 +136,9 @@ android_sdk() {
   done
 }
 newest() { ls -d "$1"/* | sort -V | tail -1; }
+
+# Gradle may still be writing there for a moment after a build.
+remove() { rm -rf "$@" 2>/dev/null || { sleep 3; rm -rf "$@"; } || echo "Not everything could be deleted: $*" >&2; }
 
 # Puts a finished file into installers/.
 publish() { # <built file> <platform>
