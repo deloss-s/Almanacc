@@ -28,7 +28,7 @@ installer() {
   esac
 }
 # Not in the app. The packages are in package-lock.json, package.json also has the names of scripts.
-not_in_app=(':!*.md' ':!docs' ':!notes' ':!package.json')
+not_in_app=(':!*.md' ':!docs' ':!notes' ':!scripts' ':!package.json')
 
 tools() {
   npm_packages
