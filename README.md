@@ -515,6 +515,16 @@ To build only one of them, add its name: `npm run installers -- windows`, `macos
   with the same key.
 - None of the installers is signed by a registered developer, so the systems warn when you open them.
 
+### Release
+
+1. Raise `version` in `src-tauri/tauri.conf.json`, commit and push `main` to both git servers, `origin` (Forgejo) and
+   `origin-gh` (GitHub).
+2. `npm run installers`
+3. `npm run release` publishes the three files as release `v<version>` on both servers. The notes are the message of the
+   last commit, or your own: `npm run release -- "Notes"`. It needs `jq` and a signed-in `gh`.
+
+Forgejo keeps only the latest release, GitHub keeps all of them.
+
 ### Project structure
 
 | Folder | Contents |

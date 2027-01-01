@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "installers": "scripts/installers.sh",
+    "release": "scripts/release.sh",
     "tauri": "tauri"
   },
   "devDependencies": {
