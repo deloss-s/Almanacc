@@ -9,8 +9,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "lint": "eslint .",
     "test": "vitest run",
-    "installers": "scripts/installers.sh",
-    "release": "scripts/release.sh",
+    "installers": "ci-cd-exec/build.sh",
+    "release": "ci-cd-exec/push.sh",
     "tauri": "tauri"
   },
   "devDependencies": {

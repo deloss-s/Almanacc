@@ -494,12 +494,13 @@ cargo run -p almanacc --features mail-probe
 
 ### Build
 
-One command on a Mac builds the installers of all systems and puts them into `/installers`. A new build replaces
-the old file, and only if it has worked. The folder is not committed.
+One command on a Mac builds the installers of all systems and puts them into `/installers`. The folder is not committed.
 
 ```bash
-npm run installers
+ci-cd-exec/build.sh
 ```
+
+It installs the tools that are missing, **deletes the old build first**, builds a new one from `main` and cleans up after itself. Downloaded packages and compiled libraries stay for the next build.
 
 | File | For |
 |---|---|
@@ -507,23 +508,24 @@ npm run installers
 | `Almanacc-<version>-Windows-setup.exe` | 64-bit Windows |
 | `Almanacc-<version>-Android.apk` | 64-bit phones |
 
-To build only one of them, add its name: `npm run installers -- windows`, `macos` or `android`.
+To build only one of them, add its name: `ci-cd-exec/build.sh windows`, `macos` or `android`.
 
-- The Windows installer needs `brew install makensis mingw-w64` and `rustup target add x86_64-pc-windows-gnu`.
-  **It has never been started on Windows yet.**
+- **The Windows installer has never been started on Windows yet.**
 - The APK is signed with the debug key of your computer, `~/.android/debug.keystore`. A phone accepts updates only
   with the same key.
 - None of the installers is signed by a registered developer, so the systems warn when you open them.
 
 ### Release
 
-1. Raise `version` in `src-tauri/tauri.conf.json`, commit and push `main` to both git servers, `origin` (Forgejo) and
-   `origin-gh` (GitHub).
-2. `npm run installers`
-3. `npm run release` publishes the three files as release `v<version>` on both servers. The notes are the message of the
-   last commit, or your own: `npm run release -- "Notes"`. It needs `jq` and a signed-in `gh`.
+Raise `version` in `src-tauri/tauri.conf.json`, commit, then:
 
-Forgejo keeps only the latest release, GitHub keeps all of them.
+```sh
+ci-cd-exec/push.sh             # or: ci-cd-exec/push.sh "Notes"
+```
+
+It pushes `main` and publishes the three files as release `v<version>` on both git servers, `origin` (Forgejo) and `origin-gh` (GitHub). If `installers/` has no build of this commit, it builds first. Without new notes, the message of the commit that set the version is used. If the version is out already and the app has not changed, only the code is pushed. It needs `jq` and a signed-in `gh`.
+
+Forgejo and this Mac keep only the latest release, GitHub keeps all of them.
 
 ### Project structure
 
